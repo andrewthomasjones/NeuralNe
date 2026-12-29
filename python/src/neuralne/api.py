@@ -476,6 +476,7 @@ def _train(
     remove_outdated(root)
     if cache and (found := find_model(root, request)):
         logger.info("%s: using the model already trained in %s", dataset.label, found.directory)
+        _warn_if_cut_short(found)
         return found
     home = root / "models" / plan.key(options, seed)
     logger.info("%s: training a model", dataset.label)
@@ -499,10 +500,19 @@ def _train(
     )
     save_request(home, request)
     trained = NeModel.load(fit.directory, reused=False)
-    if limit := CUT_SHORT.get(trained.stop_reason):
+    _warn_if_cut_short(trained)
+    return trained
+
+
+def _warn_if_cut_short(model: NeModel) -> None:
+    """Warn if a limit stopped a model's training before it was finished.
+
+    Args:
+        model: The model.
+    """
+    if limit := CUT_SHORT.get(model.stop_reason):
         warn("training_cut_short", f"training reached {limit} while it was still improving: the "
              "estimate may be less precise than it could be, so allow more")  # fmt: skip
-    return trained
 
 
 def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
@@ -525,6 +535,11 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
     tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
     ends = posterior_quantiles(posterior, tails)
     described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+    simulator = model.meta["simulator"]
+    if described.missing_rate and not simulator["missing_rate"] and not simulator["missing_range"]:
+        warn("missing_rate_outside_model", f"{described.missing_rate:.1%} of genotypes are "
+             "missing, but the model was trained on complete data: treat the estimate with "
+             "caution")  # fmt: skip
     return NeEstimate(
         label=dataset.label,
         estimate=result.estimate,

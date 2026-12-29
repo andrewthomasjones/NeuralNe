@@ -1,5 +1,6 @@
 import ast
 import logging
+import pickle
 import warnings
 from pathlib import Path
 
@@ -8,7 +9,9 @@ import pytest
 
 import neuralne
 from neuralne import events
+from neuralne.datasets import load_datasets
 from neuralne.io import from_alleles, from_counts, read_genepop, write_genepop
+from neuralne.settings import ModelSettings, plan_model
 
 SOURCE = Path(neuralne.__file__).parent
 
@@ -72,7 +75,7 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     assert len(by_code) == len(found)  # each said once
     assert {"individuals_dropped", "loci_dropped", "training_cut_short"} <= set(by_code)
     assert str(by_code["individuals_dropped"]) == (
-        "a.gen: left out 1 individual of sample 1, missing over 50% of their loci: s1_4 66%"
+        "a.gen: left out 1 individual, missing over 50% of their loci: s1_4"
     )
     assert by_code["loci_dropped"].label == "a.gen"
     assert by_code["loci_dropped"].message.startswith("left out 1 locus with no variation")
@@ -83,6 +86,61 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     assert training[1].elapsed > 0
     assert np.isfinite(training[1].loss)
     assert {p.label for p in seen} == {"a.gen"}
+
+
+def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
+    counts = np.random.default_rng(1).integers(0, 3, (2, 10, 30)).astype(np.int8)
+    counts[1, 3, :20] = -1
+    path = write_genepop(tmp_path / "a.gen", from_counts(list(counts)))
+    for generations, expected in [
+        (None, "a.gen, population 2: left out 1 individual, missing over 50% of their loci: s2_4"),
+        ([0, 1], "a.gen: left out 1 individual of sample 2, missing over 50% of their loci: s2_4"),
+    ]:
+        _, found = caught(load_datasets, path, generations)
+        assert [str(w) for w in found] == [expected]
+
+
+def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
+    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    for reused in (False, True):
+        (model,), found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
+        assert model.reused is reused
+        assert "training_cut_short" in [w.code for w in found]
+
+
+def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
+    monkeypatch.setattr("neuralne.train.fit.SIMULATION_BOUND", -1.0)  # always "slow"
+    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
+        warnings.simplefilter("error", neuralne.NeWarning)
+        neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path)
+    assert len(neuralne.cached_models(tmp_path)) == 1
+
+
+def test_few_missing_genotypes_warn_once_and_many_warn_of_the_model(tmp_path, quick):
+    counts = np.random.default_rng(1).integers(0, 3, (20, 150)).astype(np.int8)
+    settings = {"maf": 0.0, "cache_dir": tmp_path}
+    counts[0, 0] = -1  # 1 of 3,000 genotypes: rounds to a rate of 0
+    few = write_genepop(tmp_path / "few.gen", from_counts([counts]))
+    (estimate,), found = caught(neuralne.estimate_ne, few, training=quick, **settings)
+    assert [w.code for w in found if "missing" in w.code] == ["missing_rate_rounded"]
+    _, found = caught(plan_model, load_datasets(few)[0], ModelSettings(missing_range=(0, 0.1)))
+    assert found == []
+    counts[1, :60] = -1
+    many = write_genepop(tmp_path / "many.gen", from_counts([counts]))
+    _, found = caught(neuralne.estimate_ne, many, model=estimate.model)
+    assert [w.code for w in found if "missing" in w.code] == ["missing_rate_outside_model"]
+
+
+def test_one_warning_when_few_simulated_loci_pass(tmp_path):
+    path = neuralne.simulate_genepop(20, 10, 20, maf=0.4, path=tmp_path / "a.gen").path
+    _, found = caught(neuralne.check_data, path, maf=0.4, prior=(2, 200), n=60)
+    assert [w.code for w in found] == ["few_loci_pass"]
+
+
+def test_a_warning_survives_pickling():
+    warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen")))
+    assert (warning.code, warning.label, str(warning)) == ("a_code", "a.gen", "a.gen: text")
 
 
 def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
@@ -107,6 +165,14 @@ def test_the_users_own_log_is_left_as_it_was(tmp_path, quick, caplog):
     assert (logger.level, logger.filters) == before
 
 
+def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
+    """Regression: without progress, the user's own INFO messages were lost."""
+    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    with caplog.at_level(logging.DEBUG, logger="neuralne"):
+        caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
+    assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)
+
+
 def test_low_diversity_microsatellites_are_pointed_out(tmp_path):
     codes = np.random.default_rng(3).integers(100, 102, (8, 6, 2))
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
@@ -115,6 +181,9 @@ def test_low_diversity_microsatellites_are_pointed_out(tmp_path):
         ("maybe_microsatellites", "m.gen")
     ]
     assert "up to 101" in found[0].message
+    two = write_genepop(tmp_path / "two.gen", from_alleles([codes, codes]))
+    _, found = caught(neuralne.check_data, two, generations=[0, 1], n=10)
+    assert [w.label for w in found if w.code == "maybe_microsatellites"] == ["two.gen"]
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])

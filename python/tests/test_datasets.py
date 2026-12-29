@@ -139,9 +139,7 @@ def test_too_few_individuals_left(tmp_path):
     sample = counts(3, 10, 4)
     sample[:2, :8] = -1
     path = write(tmp_path / "a.gen", [sample, counts(5, 10, 5)])
-    with pytest.raises(
-        ValueError, match=r"a\.gen, population 1: sample 1 keeps 1 .* missing_cutoff"
-    ):
+    with pytest.raises(ValueError, match=r"a\.gen, population 1: keeps 1 .* missing_cutoff"):
         load_datasets(path, maf=0.0)
 
 

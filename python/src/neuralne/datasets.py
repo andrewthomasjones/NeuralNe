@@ -279,11 +279,20 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
             f"frequency of {maf} or more"
         )
     try:
-        with about(dataset.label):
-            kept, dropped = drop_near_empty(data, maf, missing_cutoff)
+        kept, dropped = drop_near_empty(data, maf, missing_cutoff)
     except ValueError as error:
-        raise ValueError(f"{dataset.label}: {error}") from error
+        text = str(error)
+        if len(data.populations) == 1:
+            text = text.removeprefix("sample 1 ")
+        raise ValueError(f"{dataset.label}: {text}") from error
     names = tuple(
         tuple(block[i] for i in out) for block, out in zip(data.names, dropped, strict=True)
     )
+    with about(dataset.label):
+        for k, out in enumerate(names):
+            if out:
+                sample = f" of sample {k + 1}" if len(names) > 1 else ""
+                people = "individual" if len(out) == 1 else "individuals"
+                warn("individuals_dropped", f"left out {len(out)} {people}{sample}, missing over "
+                     f"{missing_cutoff:.0%} of their loci: {', '.join(out)}")  # fmt: skip
     return replace(dataset, data=kept, maf=maf, dropped=names)
