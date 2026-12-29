@@ -75,7 +75,7 @@ test_that("Python is stopped when the call is interrupted", {
   skip_on_cran()
   local_stand_in()
   pid_file <- withr::local_tempfile()
-  local_mocked_bindings(listen = function(process, on_progress) {
+  local_mocked_bindings(listen = function(process, on_progress, on_wait) {
     while (!file.exists(pid_file) || !length(readLines(pid_file))) Sys.sleep(0.05)
     return(rlang::interrupt())
   })
@@ -165,4 +165,19 @@ test_that("the real Python package answers", {
   folder <- withr::local_tempdir()
   expect_identical(call_python("cached_models", list(cache_dir = folder))$bytes, list())
   expect_error(call_python("check_data", list(files = "none.gen")), class = "NeuralNe_error_file_not_found")
+})
+
+test_that("Python's words for values become R's, but not in names and paths", {
+  expect_identical(
+    as_r_words("a must be True or False, got None: see /None/True.gen, 'None' and None."),
+    "a must be TRUE or FALSE, got NULL: see /None/True.gen, 'None' and NULL."
+  )
+})
+
+test_that("waiting is called on whether or not there is news", {
+  local_stand_in()
+  seen <- new.env()
+  seen$waits <- 0L
+  call_python("echo", on_wait = function() assign("waits", seen$waits + 1L, envir = seen))
+  expect_gt(seen$waits, 1L)
 })

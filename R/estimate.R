@@ -1,0 +1,220 @@
+#FIXME_AI
+#' Estimate contemporary effective population size
+#'
+#' **AI-written draft, awaiting review.**
+#' `estimate_ne()` estimates contemporary effective population size (Ne) from
+#' genepop files. A model is trained on simulations that match the data's
+#' sample sizes, loci and missing genotypes, then gives a posterior for Ne.
+#'
+#' Training takes up to `max_time` for each population. The model is kept, and
+#' used again for data and settings that it suits. If a run is interrupted, the
+#' same call continues it.
+#'
+#' The computing is done in 'Python': run [install_neuralne()] once first.
+#'
+#' @param files One genepop file or several.
+#' @param generations For samples taken over time: when each was taken, in
+#'   whole generations, in the order of the files and the populations in them.
+#'   Convert from years yourself. Without it, every population is estimated
+#'   separately.
+#' @param markers What the loci are: `"microsatellites"`, `"snps"` or `"auto"`.
+#'   `"auto"` goes by a tag in the file's title line, `[microsatellites]` or
+#'   `[SNPs]`, and without one by the alleles. If they leave it unclear, an
+#'   error asks you to say which they are.
+#' @param ci Level of the credible interval, or several levels.
+#' @param sampling How samples over time were taken. `"I"`: those sampled could
+#'   be among the parents of the next generation. `"II"`: they could not. Choose
+#'   one of these if you can. `"unknown"` uses a model that does not look for
+#'   relatives between samples, and takes the change in allele frequencies to be
+#'   that of `"II"`. If the samples were `"I"`, Ne may then come out too high,
+#'   most of all when they are only one to three generations apart.
+#' @param missing_cutoff Leave out individuals missing more than this fraction
+#'   of their loci.
+#' @param missing_range Lowest and highest rate of missing genotypes to train
+#'   over. By default the model is trained at the data's own rate.
+#' @param linkage `"unlinked"`, the number of chromosomes, the lowest and
+#'   highest number it may be, or a file with columns `locus` and `chromosome`.
+#' @param prior Smallest and largest population size to simulate, from 2 to
+#'   100000. The posterior of Ne is cut off there, with a warning if a visible
+#'   part of it lay outside. Set the limits well beyond the values you think
+#'   likely. A larger upper limit takes more time and memory.
+#' @param maf Leave out loci with a rarer allele below this frequency: by
+#'   default 0.05 for SNPs, and no filter for microsatellites.
+#' @param min_sample_size Smallest sample size that the model should also cover,
+#'   or `"exact"` to train for the data's own sizes only.
+#' @param max_sims Most datasets to simulate for training, `NULL` for no limit,
+#'   or `"auto"`.
+#' @param founders Allele frequencies of the simulated founders:
+#'   `"independent"`, or `"coalescent"` for linked loci. Chosen to suit
+#'   `linkage` by default.
+#' @param max_time Longest training time for each population, in seconds, or
+#'   `NULL` for no limit. Some datasets are simulated before training starts,
+#'   which takes extra time: most for microsatellites and linked loci, unless
+#'   `max_sims` is a number.
+#' @param cores Processor cores to use.
+#' @param seed Seed of the simulations and the network, a whole number from 0 to
+#'   2147483647. R's own random numbers are neither used nor changed. 1000003
+#'   and 1000033 are kept for testing models, and refused.
+#' @param training Other training options, from [train_control()].
+#' @param cache Use a model already trained with these settings, if one suits
+#'   the data? `FALSE` trains again.
+#' @param cache_dir Folder for models and simulations: by default
+#'   [ne_cache_dir()].
+#' @param model Trained models to use in place of training: the `models` of an
+#'   earlier result, or the folders they are in. Give one for everything, or one
+#'   for each estimate. Settings that describe training are then checked, but
+#'   not used.
+#' @param verbose Show progress?
+#' @return A list of class `ne_estimates`, with one estimate for each population
+#'   or, if `generations` is given, one in all:
+#'   - `estimates`: a data frame with a row for each: the `dataset` and
+#'     `population`; `estimate`, the posterior median of Ne; the ends of each
+#'     credible interval, such as `lower_95` and `upper_95`; and `below_prior`
+#'     and `above_prior`, the shares of the posterior cut off at the limits of
+#'     the prior.
+#'   - `posteriors`: a data frame of the posterior of Ne in steps of half a
+#'     percent, with columns `dataset`, `population`, `probability` and `ne`.
+#'   - `samples`: a data frame with a row for each sample: how many
+#'     `individuals` and `loci` were used, its `generation`, and the
+#'     `missing_rate` of the genotypes used.
+#'   - `dropped`: two data frames, the `individuals` and the `loci` left out.
+#'   - `models`: for each estimate, the model that made it: its `directory`,
+#'     whether it was `reused`, the `settings` it was trained for, its
+#'     `calibration` on simulated data, the `history` of its training, and the
+#'     `stop_reason`.
+#'   - `call`: the call.
+#' @seealso [train_control()] for more training options.
+#' @examplesIf interactive() && NeuralNe:::has_neuralne()
+#' # Training takes a few minutes or more
+#' estimate_ne("my_samples.gen", max_time = 600)
+#' @export
+estimate_ne <- function(
+  files, generations = NULL, markers = "auto", ci = 0.95, sampling = "unknown", missing_cutoff = 0.5,
+  missing_range = NULL, linkage = "unlinked", prior = c(10.0, 2000.0), maf = NULL, min_sample_size = "exact",
+  max_sims = "auto", founders = NULL, max_time = 3600.0, cores = 2L, seed = 0L, training = train_control(),
+  cache = TRUE, cache_dir = NULL, model = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
+) {
+  if (!rlang::is_bool(verbose)) {
+    abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.")
+  }
+  arguments <- list(
+    files = as_files(files, "files"), generations = generations, markers = markers, ci = ci, sampling = sampling,
+    missing_cutoff = missing_cutoff, missing_range = missing_range,
+    linkage = if (is.character(linkage)) path.expand(linkage) else linkage, prior = prior, maf = maf,
+    min_sample_size = min_sample_size, max_sims = max_sims, founders = founders, max_time = max_time,
+    cores = cores, seed = seed, training = as_training(training), cache = cache,
+    cache_dir = as_cache_dir(cache_dir), model = model_folders(model)
+  )
+  if (verbose && length(generations) > 1L && identical(sampling, "unknown")) {
+    cli::cli_inform(c(
+      i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
+           see {.help NeuralNe::estimate_ne}."
+    ))
+  }
+  progress <- if (verbose) show_progress(max_time)
+  value <- call_python("estimate_ne", arguments, on_progress = progress$event, on_wait = progress$wait)
+  result <- new_ne_estimates(value, sys.call())
+  if (verbose && is.null(model)) {
+    say_reused(result)
+  }
+  return(result)
+}
+
+# Say which estimates came from a model that was there, since they then come at once.
+say_reused <- function(result) {
+  reused <- vapply(result$models, function(each) isTRUE(each$reused), logical(1L))
+  for (dataset in result$estimates$dataset[reused]) {
+    cli::cli_inform(c(i = "{dataset}: used a model already trained."))
+  }
+  return(invisible(NULL))
+}
+
+#FIXME_AI
+#' Options for training a model
+#'
+#' **AI-written draft, awaiting review.**
+#' How the network is trained, for the `training` argument of [estimate_ne()].
+#' The defaults suit most data.
+#'
+#' @param network Network size: `"small"`, `"default"` or `"large"`.
+#' @param learning_rate Starting learning rate.
+#' @param lr_cuts Times the learning rate is cut before a plateau ends training.
+#' @param lr_factor What each cut multiplies the learning rate by.
+#' @param patience Checks without improvement before a cut, or before stopping.
+#' @param eval_every Training steps between checks on the validation data.
+#' @param max_steps Most training steps, or `NULL` for no limit but time.
+#' @param grad_clip Largest gradient norm, or `NULL` for no limit.
+#' @param batch_size Simulated datasets per training step.
+#' @param n_validation Simulated datasets that decide when to stop.
+#' @param n_calibration Simulated datasets kept back to measure accuracy and
+#'   coverage.
+#' @param augment Changes to simulations that are used again, which leave Ne as
+#'   it is: `"flip"`, `"permute"`, both or none.
+#' @param device `"cpu"`, `"cuda"` (an NVIDIA graphics card) or `"mps"` (one of
+#'   Apple's).
+#' @param resume Continue an interrupted run that had the same settings?
+#' @return A list of class `ne_train_control`. The options are checked when they
+#'   are used.
+#' @examples
+#' train_control(network = "small", max_steps = 5000)
+#' @export
+train_control <- function(
+  network = "default", learning_rate = 0.001, lr_cuts = 3L, lr_factor = 0.5, patience = 5L, eval_every = 100L,
+  max_steps = NULL, grad_clip = 1.0, batch_size = 64L, n_validation = 1024L, n_calibration = 1024L,
+  augment = character(), device = "cpu", resume = TRUE
+) {
+  control <- mget(names(formals()))
+  class(control) <- "ne_train_control"
+  return(control)
+}
+
+#' @export
+print.ne_train_control <- function(x, ...) {
+  shown <- vapply(x, function(value) if (length(value)) toString(value) else "none", character(1L))
+  cat(paste(format(paste0(names(x), ":")), shown), sep = "\n")
+  return(invisible(x))
+}
+
+# Arguments as Python takes them. Python checks their values, so that both packages have one set of rules.
+
+as_files <- function(files, name, call = rlang::caller_env()) {
+  if (!is.character(files) || length(files) == 0L || anyNA(files)) {
+    abort_neuralne("invalid_input", "{.arg {name}} must be the path of a file, or several.", call)
+  }
+  return(path.expand(files))
+}
+
+as_training <- function(training, call = rlang::caller_env()) {
+  if (!inherits(training, "ne_train_control")) {
+    abort_neuralne("invalid_input", "{.arg training} must come from {.fn train_control}.", call)
+  }
+  return(unclass(training))
+}
+
+as_cache_dir <- function(cache_dir, call = rlang::caller_env()) {
+  if (is.null(cache_dir)) {
+    return(ne_cache_dir())
+  }
+  if (!rlang::is_string(cache_dir) || !nzchar(cache_dir)) {
+    abort_neuralne("invalid_input", "{.arg cache_dir} must be the path of one folder.", call)
+  }
+  return(path.expand(cache_dir))
+}
+
+# The folders of models, given as folders, as one model or as a list of either.
+model_folders <- function(model, call = rlang::caller_env()) {
+  if (is.null(model)) {
+    return(NULL)
+  }
+  if (inherits(model, "ne_model")) {
+    return(model$directory)
+  }
+  folders <- if (is.list(model)) unlist(lapply(model, model_folders, call = call)) else model
+  if (!is.character(folders) || length(folders) == 0L || anyNA(folders)) {
+    abort_neuralne("invalid_input", c(
+      "{.arg model} must be trained models, or the folders they are in.",
+      i = "For those of an earlier result {.code x}, use {.code x$models}."
+    ), call)
+  }
+  return(path.expand(folders))
+}

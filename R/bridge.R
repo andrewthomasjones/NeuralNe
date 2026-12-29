@@ -11,7 +11,10 @@ stop_wait <- 10L
 #
 # arguments: a named list; NULL is Python's None. A list argument of length one needs I().
 # on_progress: called with each progress event, a list with `label`, `stage`, `done` and so on.
-call_python <- function(name, arguments = list(), on_progress = NULL, call = rlang::caller_env()) {
+# on_wait: called several times a second, whether or not there is news.
+call_python <- function(
+  name, arguments = list(), on_progress = NULL, on_wait = NULL, call = rlang::caller_env()
+) {
   python <- require_python(call)
   folder <- tempfile("neuralne-")
   dir.create(folder)
@@ -20,7 +23,7 @@ call_python <- function(name, arguments = list(), on_progress = NULL, call = rla
   write_request(name, arguments, files[["request"]])
   process <- start_python(python, files)
   on.exit(stop_python(process), add = TRUE)
-  given <- listen(process, on_progress)
+  given <- listen(process, on_progress, on_wait)
 
   if (!file.exists(files[["result"]])) {
     # The result repeats every warning, but there is none.
@@ -96,7 +99,7 @@ start_python <- function(python, files) {
 }
 
 # Read what Python says until it ends. Returns the warnings it gave.
-listen <- function(process, on_progress) {
+listen <- function(process, on_progress, on_wait = NULL) {
   given <- list()
   ended <- FALSE
   while (!ended) {
@@ -111,6 +114,9 @@ listen <- function(process, on_progress) {
       } else if (identical(event$event, "warning")) {
         given <- c(given, list(event))
       }
+    }
+    if (!is.null(on_wait)) {
+      on_wait()
     }
     # Not until the output closes: if the system ended Python, its workers would hold that open.
     ended <- !alive && length(said) == 0L
@@ -157,7 +163,17 @@ abort_from_python <- function(error, log, call) {
   hint <- if (identical(error$code, "internal")) {
     c(i = "This is probably a mistake in NeuralNe. Details are in {.path {log}}, until R is closed.")
   }
-  return(abort_neuralne(error$code, c(as_text(error$message), hint), call))
+  return(abort_neuralne(error$code, c(as_text(as_r_words(error$message)), hint), call))
+}
+
+# Python's words for values as R has them, but not where they are part of a name or a path.
+as_r_words <- function(message) {
+  words <- c(None = "NULL", True = "TRUE", False = "FALSE")
+  for (word in names(words)) {
+    alone <- paste0("(?<![\\w/\\\\.'\"-])", word, "(?![\\w/\\\\'\"-]|\\.\\w)")
+    message <- gsub(alone, words[[word]], message, perl = TRUE)
+  }
+  return(message)
 }
 
 # Python ended without an answer: it lacks the package, could not start, or was ended by the system.
