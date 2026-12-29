@@ -42,6 +42,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/neuralne"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["tests/test_r_version.py"]  # it reads the R package's DESCRIPTION
+
 [tool.uv]
 # Resolve only versions released at least a week ago: a compromised release is usually caught by
 # then. A security fix that can't wait: `uv lock --upgrade-package <name> --exclude-newer <date>`.
