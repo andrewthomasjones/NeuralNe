@@ -300,6 +300,14 @@ def test_links_of_one_name_to_different_files_are_told_apart(tmp_path):
     assert [d.label for d in load_datasets(links, markers="snps")] == ["a/x.gen", "b/x.gen"]
     with pytest.raises(ValueError, match="twice"):
         load_datasets([links[0], tmp_path / "one.gen"])
+    # Regression: these two looked the same without the "..", and the search never ended.
+    (tmp_path / "real" / "sub").mkdir(parents=True)
+    write(tmp_path / "real" / "x.gen", [counts(8, 10, 5)])
+    write(tmp_path / "x.gen", [counts(8, 10, 6)])
+    (tmp_path / "link").symlink_to(tmp_path / "real" / "sub")
+    around = [tmp_path / "x.gen", tmp_path / "link" / ".." / "x.gen"]
+    first, second = (d.label for d in load_datasets(around, markers="snps"))
+    assert (first, second) == (f"{tmp_path.name}/x.gen", "../x.gen")
 
 
 def test_a_file_in_the_home_folder(tmp_path, monkeypatch):

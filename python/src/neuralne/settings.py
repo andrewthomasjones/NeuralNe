@@ -104,7 +104,9 @@ class TrainingOptions:
             ValueError: If an option can't be used.
         """
         choice("network", self.network, NETWORKS)
-        if not re.fullmatch(r"cuda:\d+", str(self.device)):  # one of several GPUs
+        if not (
+            isinstance(self.device, str) and re.fullmatch(r"cuda:\d+", self.device)
+        ):  # one of several GPUs
             choice("device", self.device, DEVICES)
         flag("resume", self.resume)
         for name, low in COUNTS.items():

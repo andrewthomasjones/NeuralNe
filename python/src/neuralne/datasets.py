@@ -1,7 +1,6 @@
 """The user's genepop files as the datasets to estimate: one per population, or one over time."""
 
 import logging
-import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -174,8 +173,9 @@ def _labels(paths: Sequence[Path]) -> list[str]:
     Returns:
         Their names, with as many of the folders they are in as it takes.
     """
-    # As the user knows them: links to different files can have the same name too.
-    full = [Path(os.path.abspath(each)).parts for each in paths]
+    # Links are not followed, as different files can be linked to by the same name. Any ".." stays,
+    # or two paths could look the same though one goes through a link.
+    full = [each.absolute().parts for each in paths]
     out = []
     for parts in full:
         length = 1
