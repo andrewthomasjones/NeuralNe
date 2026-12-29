@@ -8,6 +8,7 @@ from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import platformdirs
 
 from neuralne.datasets import Dataset
@@ -25,6 +26,9 @@ Linkage = str | Path | int | tuple[int, int]
 # Slow simulators (linked loci, microsatellites) simulate this many datasets once and replay them.
 AUTO_POOL = 10_000
 NETWORKS = ("small", "default", "large")
+
+# "No limit", as the training loop insists on one: 30 years. Infinity could not be saved as JSON.
+NO_LIMIT_SECONDS = 1e9
 
 # Training options that don't change what a model is, only how long and where it trains.
 BUDGETS = ("max_steps", "device", "resume")
@@ -99,7 +103,7 @@ class TrainingOptions:
             patience=self.patience,
             eval_every=self.eval_every,
             max_steps=self.max_steps,
-            max_seconds=max_time,
+            max_seconds=NO_LIMIT_SECONDS if max_time is None else max_time,
             grad_clip=self.grad_clip,
             device=self.device,
             seed=seed,
@@ -236,7 +240,9 @@ def plan_model(
     with about(dataset.label):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
         linked = linkage_fields(settings.linkage, dataset.data.loci)
-        any_missing = any((block[..., 0] == 0).any() for block in dataset.data.populations)
+        # Only the loci the model sees count: others may miss many calls without mattering.
+        seen = np.isin(dataset.data.loci, described.loci)
+        any_missing = any((block[:, seen, 0] == 0).any() for block in dataset.data.populations)
         if any_missing and not described.missing_rate and not settings.missing_range:
             warn("missing_rate_rounded", "very few genotypes are missing, so the model is trained "
                  "on complete data")  # fmt: skip
@@ -290,11 +296,12 @@ def cache_root(cache_dir: str | Path | None = None) -> Path:
     """Where models, simulations and checkpoints are kept.
 
     Args:
-        cache_dir: The folder to use, or None for the user's cache folder.
+        cache_dir: The folder to use ("~" is the home folder), or None for the user's cache folder.
 
     Returns:
         The folder, which may not exist yet.
     """
     if cache_dir is not None:
-        return Path(cache_dir)
+        # In full, as the folder of a model is returned and may be used from somewhere else.
+        return Path(cache_dir).expanduser().resolve()
     return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))

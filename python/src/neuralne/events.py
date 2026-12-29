@@ -7,11 +7,13 @@ test checks that every warning in the package is listed here, as handled or as i
 """
 
 import logging
+import sys
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from types import FrameType
 from typing import Any, Literal
 
 _label: ContextVar[str] = ContextVar("label", default="")
@@ -24,6 +26,8 @@ class NeWarning(Warning):
     """Something about the data or the training that a user should know.
 
     **AI-written draft, awaiting review.**
+
+    Most come from the package's log messages, so `logging.disable()` silences them.
 
     Attributes:
         code: What kind of warning it is, such as "loci_dropped". Codes stay the same when the
@@ -123,9 +127,6 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         f"could not read the saved simulations in {path}; simulating them again")),
     "Pool part %s is unreadable": ("cache_damaged", lambda path, _: (
         f"could not read the saved simulations in {path}; simulating them again")),
-    # In training this is logged in other processes and not seen: "slow_simulation" covers it.
-    "Simulated %d loci to keep %d": ("few_loci_pass", lambda *_: (
-        "few simulated loci pass the filters, so simulation is slow")),
     "No frequency-change statistic": ("no_change_statistic", lambda: (
         "the check has no statistic for change between samples of microsatellites")),
     "Ignoring the cached model in %s": ("cache_damaged", lambda path, error: (
@@ -141,6 +142,7 @@ IGNORED = {
     "%d missing genotype(s) round to": "plan_model says it, if the rate is used",
     "Sample %d: dropping %d individual(s)": "filter_dataset says it",
     "%d missing genotype(s): the model was": "_estimate says it, unless they are very few",
+    "Simulated %d loci to keep": "for one dataset of many; slow_simulation says if it matters",
     "No git commit available": "installed copies have none",
     "Training from a checkout with": "for research runs from a checkout",
     "%d chromosomes is outside": "for networks the public functions don't train",
@@ -168,6 +170,7 @@ _PROGRESS: dict[str, Callable[..., dict[str, Any]]] = {
         "stage": "trained", "done": steps, "loss": loss, "elapsed": elapsed},
 }  # fmt: skip
 
+_INSIDE = {"neuralne", "logging", "contextlib"}
 _LOGGERS = [
     f"neuralne.{name}"
     for name in (
@@ -190,7 +193,23 @@ def warn(code: str, message: str) -> None:
         if (code, str(warning)) in given:
             return
         given.add((code, str(warning)))
-    warnings.warn(warning, stacklevel=2)
+    # Not warnings.warn(), which by default gives the same warning from the same line only once in a
+    # session: a second estimate would look as if it had no problems.
+    frame = _caller()
+    module = frame.f_globals.get("__name__", "")
+    warnings.warn_explicit(warning, None, frame.f_code.co_filename, frame.f_lineno, module)
+
+
+def _caller() -> FrameType:
+    """Where this package was called from, for the line a warning shows.
+
+    Returns:
+        The nearest frame outside the package and the logging it listens to, or the outermost one.
+    """
+    frame = sys._getframe(1)
+    while frame.f_back and frame.f_globals.get("__name__", "").partition(".")[0] in _INSIDE:
+        frame = frame.f_back
+    return frame
 
 
 @contextmanager
@@ -215,6 +234,7 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
     """Turn the package's log messages in this block into warnings and progress.
 
     It changes the package's loggers while it lasts, so it is not for several threads at once.
+    After `logging.disable()` there are no messages, and so no warnings or progress either.
 
     Args:
         progress: Called with each `Progress`; None if it isn't wanted.
@@ -226,12 +246,14 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
     raised: list[NeWarning] = []
     for name in _LOGGERS:
         logger = logging.getLogger(name)
-        watcher = _Watcher(logger.getEffectiveLevel(), progress, raised)
+        watcher = _Watcher(logger.getEffectiveLevel(), progress, raised, logger.disabled)
         filters.append((logger, logger.level, watcher))
     wanted = logging.INFO if progress else logging.WARNING
     for logger, _, watcher in filters:
         logger.addFilter(watcher)
         logger.setLevel(min(watcher.level, wanted))
+        # Setting up logging with dictConfig() or fileConfig() disables loggers made before.
+        logger.disabled = False
     token = _given.set(set())
     try:
         yield
@@ -240,6 +262,7 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
         for logger, level, watcher in filters:
             logger.removeFilter(watcher)
             logger.setLevel(level)
+            logger.disabled = watcher.silent
     if raised:
         raise raised[0]
 
@@ -251,7 +274,9 @@ class _Watcher(logging.Filter):
     fill the user's own log.
     """
 
-    def __init__(self, level: int, progress: Listener | None, raised: list[NeWarning]) -> None:
+    def __init__(
+        self, level: int, progress: Listener | None, raised: list[NeWarning], silent: bool
+    ) -> None:
         """Watch a logger.
 
         Args:
@@ -259,11 +284,13 @@ class _Watcher(logging.Filter):
             progress: Called with each `Progress`, or None.
             raised: Where to keep warnings that the user turned into errors. Raised at once, one
                 would stop the copied code halfway, and lose a model that is about to be saved.
+            silent: Whether the logger was disabled, so that nothing is let through.
         """
         super().__init__()
         self.level = level
         self.progress = progress
         self.raised = raised
+        self.silent = silent
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Pass a message on as a warning or progress.
@@ -284,7 +311,7 @@ class _Watcher(logging.Filter):
                     self.raised.append(error)
         elif self.progress and (read := _match(_PROGRESS, record.msg)):
             self.progress(Progress(_label.get(), **read(*args)))
-        return record.levelno >= self.level
+        return record.levelno >= self.level and not self.silent
 
 
 def _match(table: dict[str, Any], text: object) -> Any:

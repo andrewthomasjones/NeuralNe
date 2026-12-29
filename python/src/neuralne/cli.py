@@ -20,15 +20,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         The exit status.
     """
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        # In a file or a pipe Windows uses an old encoding, and a name it lacks would be an error.
+        sys.stdout.reconfigure(encoding="utf-8")
     options = vars(_parser().parse_args(argv))
     command = options.pop("command")
-    if command == "run":
-        from neuralne import remote
+    from neuralne import remote
 
+    if argv is None:  # the program itself, not another one calling this function
+        remote.interrupt_when_stopped()
+    if command == "run":
         if options["stop_with_parent"]:
             remote.stop_with_parent()
         return remote.run(options["request"], options["result"])
-    options = {name: value for name, value in options.items() if value is not None}
     with warnings.catch_warnings():
         warnings.simplefilter("always", neuralne.NeWarning)
         warnings.showwarning = _show_warning
@@ -102,7 +106,7 @@ def _cache(options: dict[str, Any]) -> None:
         options: `cache_dir`, and `clear`.
     """
     folder = options.get("cache_dir")
-    if options["clear"]:
+    if options.get("clear"):
         print(f"freed {neuralne.clear_cache(folder) / 1e6:.1f} MB")
         return
     print(neuralne.cached_models(folder).to_csv(sep="\t", index=False), end="")
@@ -194,6 +198,18 @@ def _linkage(text: str) -> Any:
     return _number_or_word(text)
 
 
+def _most(text: str) -> int | str | None:
+    """The value of --max-sims.
+
+    Args:
+        text: A number, "auto" or "none".
+
+    Returns:
+        The value `estimate_ne` takes; None for no limit.
+    """
+    return None if text == "none" else _number_or_word(text)
+
+
 def _limit(text: str) -> float | None:
     """The value of --max-time.
 
@@ -201,9 +217,9 @@ def _limit(text: str) -> float | None:
         text: Seconds, or "none".
 
     Returns:
-        Seconds; infinity for no limit.
+        Seconds; None for no limit.
     """
-    return float("inf") if text == "none" else float(text)
+    return None if text == "none" else float(text)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -218,8 +234,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=version("neuralne"))
     commands = parser.add_subparsers(dest="command", required=True)
 
-    data = argparse.ArgumentParser(add_help=False)
-    data.add_argument("files", nargs="+", type=Path, help="genepop files")
+    # Options that are not given are left out, so that the functions' own defaults apply.
+    unset = {"argument_default": argparse.SUPPRESS}
+    data = argparse.ArgumentParser(add_help=False, **unset)
+    data.add_argument("files", nargs="+", type=Path, help="genepop files, before any options")
     data.add_argument("--generations", nargs="+", type=int, metavar="G",
                       help="when each sample was taken, in whole generations")  # fmt: skip
     data.add_argument("--markers", choices=("auto", "microsatellites", "snps"),
@@ -235,32 +253,36 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("--prior", nargs=2, type=float, metavar=("LOW", "HIGH"),
                       help="smallest and largest Ne considered")  # fmt: skip
     data.add_argument("--maf", type=float, help="leave out loci with a rarer allele below this")
+    data.add_argument("--founders", choices=("independent", "coalescent"),
+                      help="how the founders' allele frequencies are simulated")  # fmt: skip
     data.add_argument("--seed", type=int, help="seed of the simulations")
 
-    train = argparse.ArgumentParser(add_help=False)
+    train = argparse.ArgumentParser(add_help=False, **unset)
     train.add_argument("--min-sample-size", type=_number_or_word, metavar="N",
                        help="smallest sample size to cover as well, or exact")  # fmt: skip
-    train.add_argument("--max-sims", type=_number_or_word, metavar="N",
-                       help="most datasets to simulate, or auto")  # fmt: skip
+    train.add_argument("--max-sims", type=_most, metavar="N",
+                       help="most datasets to simulate, auto or none")  # fmt: skip
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
                        help="longest training time, or none")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
-    train.add_argument("--no-cache", dest="cache", action="store_false", default=None,
+    train.add_argument("--no-cache", dest="cache", action="store_false",
                        help="train even if a model that suits the data is saved")  # fmt: skip
     train.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where models are kept")
 
-    estimate = commands.add_parser("estimate", parents=[data, train], help="estimate Ne")
+    estimate = commands.add_parser("estimate", parents=[data, train], help="estimate Ne", **unset)
     estimate.add_argument("--ci", nargs="+", type=float, metavar="LEVEL",
                           help="levels of the credible intervals, such as 0.95")  # fmt: skip
     estimate.add_argument("--model", nargs="+", type=Path, metavar="FOLDER",
                           help="trained models to use")  # fmt: skip
-    commands.add_parser("train", parents=[data, train], help="train a model and keep it")
-    check = commands.add_parser("check", parents=[data], help="compare data with simulations")
+    commands.add_parser("train", parents=[data, train], help="train a model and keep it", **unset)
+    check = commands.add_parser(
+        "check", parents=[data], help="compare data with simulations", **unset
+    )
     check.add_argument("-n", type=int, help="datasets to simulate")
 
-    simulate = commands.add_parser("simulate", help="simulate a genepop file")
+    simulate = commands.add_parser("simulate", help="simulate a genepop file", **unset)
     simulate.add_argument("path", type=Path, help="file to write")
     simulate.add_argument("--ne", type=float, required=True, help="population size")
     simulate.add_argument("--sample-size", nargs="+", type=int, required=True, metavar="N",
@@ -270,14 +292,14 @@ def _parser() -> argparse.ArgumentParser:
                           help="when each sample is taken")  # fmt: skip
     simulate.add_argument("--sampling", choices=("I", "II"), help="sampling plan")
     simulate.add_argument("--alleles", type=int, metavar="N",
-                          help="alleles at each locus, for microsatellites")  # fmt: skip
+                          help="any number simulates microsatellites, not SNPs")  # fmt: skip
     simulate.add_argument("--missing-rate", type=float, metavar="F",
                           help="chance that a genotype is missing")  # fmt: skip
     simulate.add_argument("--linkage", type=_linkage, help="chromosome number or range")
     simulate.add_argument("--maf", type=float, help="lowest frequency of the rarer allele")
     simulate.add_argument("--seed", type=int, help="seed of the simulation")
 
-    cache = commands.add_parser("cache", help="list or clear what is kept")
+    cache = commands.add_parser("cache", help="list or clear what is kept", **unset)
     cache.add_argument("--clear", action="store_true", help="delete it all")
     cache.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where it is kept")
 

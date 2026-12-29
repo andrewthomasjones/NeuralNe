@@ -6,12 +6,18 @@ file means that Python could not start, was stopped, or could not write there. M
 warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there
 is not ours. Tracebacks go to stderr.
 
-JSON has no NaN or infinity, so those are the strings "NaN", "Inf" and "-Inf".
+JSON has no NaN or infinity, so those are the strings "NaN", "Inf" and "-Inf". An argument that is
+None in Python is `null`.
+
+The exit status is 0, 1 after an error, 130 if interrupted, 3 if the caller went away
+(`--stop-with-parent`), or 2 if the command line itself was wrong.
 """
 
 import json
 import math
+import multiprocessing
 import os
+import signal
 import sys
 import threading
 import traceback
@@ -56,6 +62,7 @@ def run(request: Path, result: Path) -> int:
     draft = result.with_name(f"{result.name}.partial")
     try:
         draft.touch()  # now, rather than find out after an hour of training
+        result.unlink(missing_ok=True)  # an old one would look like this run's if it is stopped
     except OSError as error:
         print(f"neuralne: can't write the result: {error}", file=sys.stderr)
         return 1
@@ -90,7 +97,10 @@ def _call(request: dict[str, Any]) -> Any:
     """
     if not isinstance(request, dict):
         raise ValueError("a request is an object with a function and its arguments")
-    name, arguments = request.get("function"), dict(request.get("arguments") or {})
+    name, arguments = request.get("function"), request.get("arguments") or {}
+    if not isinstance(arguments, dict):
+        raise ValueError("a request's arguments are an object, each by its name")
+    arguments = dict(arguments)
     if name not in FUNCTIONS:
         raise ValueError(f"no function {name!r}: choose from {', '.join(FUNCTIONS)}")
     try:
@@ -162,12 +172,26 @@ def stop_with_parent() -> None:
         return
 
     def wait() -> None:
-        """Read stdin to its end, then exit at once; PyTorch's workers then stop by themselves."""
+        """Read stdin to its end, then exit at once."""
         while os.read(0, 1024):  # not sys.stdin, whose lock would be held at a normal exit
             pass
+        # Workers don't notice for as long as they are busy, or waiting to hand over a batch.
+        for worker in multiprocessing.active_children():
+            worker.kill()
         os._exit(3)
 
     threading.Thread(target=wait, daemon=True).start()
+
+
+def interrupt_when_stopped() -> None:
+    """Treat being told to stop, or losing the terminal, as Ctrl-C.
+
+    By default either ends Python at once, and the workers it started carry on without it.
+    """
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)  # Windows has no SIGHUP
+        if number is not None and signal.getsignal(number) is signal.SIG_DFL:  # not under nohup
+            signal.signal(number, signal.default_int_handler)
 
 
 def _send(event: str, content: dict[str, Any]) -> None:
