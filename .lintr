@@ -7,12 +7,7 @@ linters: linters_with_tags(tags = c("default", "best_practices", "package_develo
     todo_comment_linter(except_regex = "FIXME_AI$")
   )
 exclusions: list(
-    "renv",
-    "dev",
-    ".cache",
-    ".claude",
     "R/RcppExports.R",
-    "python",
     "tests/testthat.R"
   )
 encoding: "UTF-8"
