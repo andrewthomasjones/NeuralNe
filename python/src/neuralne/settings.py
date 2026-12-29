@@ -1,0 +1,262 @@
+"""What model to train for a dataset, and how: one typed place for the public API's settings."""
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Literal
+
+import platformdirs
+
+from neuralne.datasets import Dataset
+from neuralne.design import SamplingDesign
+from neuralne.io.describe import count_chromosomes, describe
+from neuralne.nets import NetConfig, preset
+from neuralne.simulate import LogUniformPrior, SimulatorConfig
+from neuralne.train import TrainConfig
+
+Sampling = Literal["unknown", "I", "II"]
+Linkage = str | Path | int | tuple[int, int]
+
+# Slow simulators (linked loci, microsatellites) simulate this many datasets once and replay them.
+AUTO_POOL = 10_000
+
+
+# FIXME_AI
+@dataclass(frozen=True)
+class TrainingOptions:
+    """How the network is trained. The defaults suit most data.
+
+    **AI-written draft, awaiting review.**
+
+    Attributes:
+        network: Network size: "small", "default" or "large".
+        learning_rate: Starting learning rate.
+        lr_cuts: Times the learning rate is cut before a plateau ends training.
+        lr_factor: What each cut multiplies the learning rate by.
+        patience: Checks without improvement before a cut, or before stopping.
+        eval_every: Training steps between checks on the validation data.
+        max_steps: Most training steps, or None for no limit but time.
+        grad_clip: Largest gradient norm, or None for no limit.
+        batch_size: Simulated datasets per training step.
+        n_validation: Simulated datasets that decide when to stop.
+        n_calibration: Simulated datasets kept back to measure accuracy and coverage.
+        augment: Changes to replayed simulations that leave Ne as it is: "flip", "permute".
+        device: "cpu", "cuda" or "mps".
+        resume: Continue an interrupted run that had the same settings.
+    """
+
+    network: str = "default"
+    learning_rate: float = 1e-3
+    lr_cuts: int = 3
+    lr_factor: float = 0.5
+    patience: int = 5
+    eval_every: int = 100
+    max_steps: int | None = None
+    grad_clip: float | None = 1.0
+    batch_size: int = 64
+    n_validation: int = 1024
+    n_calibration: int = 1024
+    augment: tuple[str, ...] = ()
+    device: str = "cpu"
+    resume: bool = True
+
+    def train_config(self, max_time: float | None, seed: int) -> TrainConfig:
+        """The training loop's own settings.
+
+        Args:
+            max_time: Longest training time in seconds, or None.
+            seed: Seed of the network's starting weights.
+
+        Returns:
+            The settings.
+        """
+        return TrainConfig(
+            lr=self.learning_rate,
+            lr_cuts=self.lr_cuts,
+            lr_factor=self.lr_factor,
+            patience=self.patience,
+            eval_every=self.eval_every,
+            max_steps=self.max_steps,
+            max_seconds=max_time,
+            grad_clip=self.grad_clip,
+            device=self.device,
+            seed=seed,
+        )
+
+
+@dataclass(frozen=True)
+class ModelSettings:
+    """The public API's choices about the simulations a model learns from.
+
+    Attributes:
+        sampling: Temporal data's sampling plan; "unknown" trains a model that does not depend
+            on relatives between the samples.
+        missing_range: Lowest and highest missing rate to train over; None is the data's own rate.
+        linkage: "unlinked", a chromosome number, a (low, high) range of them, or a map file.
+        prior: Smallest and largest Ne considered.
+        min_sample_size: "exact" for the data's own sample sizes, or the smallest size to cover.
+        max_sims: "auto", the most datasets to simulate for training, or None for no limit.
+        founders: Founders' allele frequencies: "independent", "coalescent", or None to choose.
+    """
+
+    sampling: Sampling = "unknown"
+    missing_range: tuple[float, float] | None = None
+    linkage: Linkage = "unlinked"
+    prior: tuple[float, float] = (10, 2000)
+    min_sample_size: int | Literal["exact"] = "exact"
+    max_sims: int | Literal["auto"] | None = "auto"
+    founders: str | None = None
+
+    def __post_init__(self) -> None:
+        """Check the choices that are words.
+
+        Raises:
+            ValueError: If a choice is not one of those allowed.
+        """
+        if self.sampling not in ("unknown", "I", "II"):
+            raise ValueError(f"sampling must be 'unknown', 'I' or 'II', got {self.sampling!r}")
+        if isinstance(self.min_sample_size, str) and self.min_sample_size != "exact":
+            raise ValueError(f"min_sample_size must be 'exact' or a number, "
+                             f"got {self.min_sample_size!r}")  # fmt: skip
+        if isinstance(self.max_sims, str) and self.max_sims != "auto":
+            raise ValueError(f"max_sims must be 'auto', a number or None, got {self.max_sims!r}")
+
+
+@dataclass(frozen=True)
+class ModelPlan:
+    """Everything that decides what a model learns from, for one dataset.
+
+    Attributes:
+        design: Sample sizes, loci and gaps.
+        network: The network.
+        simulator: The simulations it trains on.
+        prior: Prior on Ne.
+        pool: Datasets to simulate once and replay, or None.
+        simulation_cap: Datasets after which training replays what it has seen, or None.
+    """
+
+    design: SamplingDesign
+    network: NetConfig
+    simulator: SimulatorConfig
+    prior: LogUniformPrior
+    pool: int | None = None
+    simulation_cap: int | None = None
+
+    def key(self, options: TrainingOptions, seed: int) -> str:
+        """A name for the model these settings give.
+
+        Budgets (time, steps) and the device are left out, as in the research package: a model
+        already trained is reused whatever time it was given.
+
+        Args:
+            options: Training options.
+            seed: The run's seed.
+
+        Returns:
+            16 hexadecimal digits.
+        """
+        training = asdict(options)
+        for budget in ("max_steps", "device", "resume"):
+            del training[budget]
+        settings = {**asdict(self), "training": training, "seed": seed}
+        text = json.dumps(settings, sort_keys=True)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
+    """The simulator's chromosome settings.
+
+    Args:
+        linkage: "unlinked", a chromosome number, a (low, high) range, or a map file.
+        loci: The data's locus names, to look up in a map.
+
+    Returns:
+        `SimulatorConfig` fields; empty for unlinked loci.
+
+    Raises:
+        ValueError: If a chromosome number is below 1.
+    """
+    if linkage == "unlinked":
+        return {}
+    if isinstance(linkage, str | Path):
+        if not Path(linkage).is_file():
+            raise ValueError(f"linkage must be 'unlinked', a number, a range or a map file; "
+                             f"there is no file {str(linkage)!r}")  # fmt: skip
+        return {"chromosomes": count_chromosomes(linkage, loci)}
+    if isinstance(linkage, int):
+        if linkage < 1:
+            raise ValueError(f"the chromosome number must be at least 1, got {linkage}")
+        return {"chromosomes": linkage}
+    low, high = linkage
+    return {"chromosome_range": (low, high)}
+
+
+def plan_model(dataset: Dataset, settings: ModelSettings, network: str = "default") -> ModelPlan:
+    """The model to train for a dataset.
+
+    Args:
+        dataset: The dataset.
+        settings: The user's choices.
+        network: Network preset.
+
+    Returns:
+        The plan.
+
+    Raises:
+        ValueError: If the settings don't suit the data.
+    """
+    about = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+    design = about.design
+    linked = linkage_fields(settings.linkage, dataset.data.loci)
+    if linked and design.is_microsat:
+        raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
+    smallest = 0
+    if settings.min_sample_size != "exact":
+        smallest = int(settings.min_sample_size)
+        if not 2 <= smallest < min(design.sample_sizes):
+            raise ValueError(
+                f"min_sample_size must be at least 2 and below the smallest sample "
+                f"({min(design.sample_sizes)}), got {smallest}"
+            )
+    temporal = design.n_samples > 1
+    net = preset(network)
+    if temporal and settings.sampling == "unknown" and "cross" in net.temporal:
+        # The cross-sample branch sees relatives between samples, which only Plan I data have.
+        net = preset(f"{network}-no-cross")
+    # A model over a range of sample sizes needs each sample's size as an input.
+    net = replace(net, sample_size_input=bool(smallest))
+    simulator = SimulatorConfig(
+        maf=dataset.maf,
+        missing_rate=0.0 if settings.missing_range else about.missing_rate,
+        missing_range=settings.missing_range,
+        founders=settings.founders or ("coalescent" if linked else "independent"),
+        min_sample_size=smallest,
+        # The plans differ only in relatives between samples, so one sample is always "I".
+        sampling_plan="II" if temporal and settings.sampling != "I" else "I",
+        **linked,
+    )
+    slow = bool(linked) or design.is_microsat
+    automatic = settings.max_sims == "auto"
+    return ModelPlan(
+        design=design,
+        network=net,
+        simulator=simulator,
+        prior=LogUniformPrior(*settings.prior),
+        pool=AUTO_POOL if automatic and slow else None,
+        simulation_cap=None if automatic or settings.max_sims is None else int(settings.max_sims),
+    )
+
+
+def cache_root(cache_dir: str | Path | None = None) -> Path:
+    """Where models, simulations and checkpoints are kept.
+
+    Args:
+        cache_dir: The folder to use, or None for the user's cache folder.
+
+    Returns:
+        The folder, which may not exist yet.
+    """
+    if cache_dir is not None:
+        return Path(cache_dir)
+    return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))
