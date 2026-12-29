@@ -105,12 +105,26 @@ jobs:
           OMP_NUM_THREADS: 1  # one PyTorch thread per test process, or they fight for the cores
         run: uv run --frozen pytest -n auto --dist worksteal -m '' --durations=25 --cov --cov-report=term-missing --cov-fail-under="$(head -n1 ../.github/coverage-baseline-python.txt)"
 
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - name: Build the Python package, install it afresh and use it
+        run: .github/scripts/check-wheel.sh "$RUNNER_TEMP/wheel"
+
   report:
-    needs: [checks, R-CMD-check, python]
+    needs: [checks, R-CMD-check, python, wheel]
     # Whatever kept a job from succeeding. failure() misses jobs that GitHub cancels, and conditions
     # on what cancelled them were skipped when one never got a runner (run 52463875669, cause not
     # known). So a run that a person cancels is reported too.
-    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success') }}
+    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success' || needs.wheel.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

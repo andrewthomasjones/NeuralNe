@@ -24,11 +24,16 @@ dependencies = [
     "tskit>=0.5.6",
 ]
 
+[project.urls]
+Homepage = "https://github.com/andrewthomasjones/NeuralNe"
+Issues = "https://github.com/andrewthomasjones/NeuralNe/issues"
+
 [project.scripts]
 neuralne = "neuralne.cli:main"
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "pytest-xdist", "ruff"]
+release = ["twine"]  # not installed by default
 
 [build-system]
 requires = ["hatchling>=1.25"]
