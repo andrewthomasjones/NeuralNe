@@ -4,12 +4,11 @@ import logging
 import math
 import multiprocessing
 import os
-from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -58,8 +57,6 @@ from neuralne.settings import (
     plan_model,
 )
 from neuralne.simulate import SimulatorConfig, simulate_dataset
-from neuralne.simulate.filters import passing_loci
-from neuralne.simulate.microsat import polymorphic_loci
 from neuralne.train import CoreBudget
 from neuralne.train.fit import fit_design
 
@@ -67,6 +64,7 @@ logger = logging.getLogger(__name__)
 
 Files = str | Path | Sequence[str | Path]
 Model = NeModel | str | Path
+T = TypeVar("T")
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
@@ -179,13 +177,9 @@ def estimate_ne(
         if model is not None:
             return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        # Every plan is made before any training: a mistake in the last file shows up at once.
-        plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
-        out = []
-        for dataset, plan in zip(datasets, plans, strict=True):
-            with about(dataset.label, dataset.population):
-                out.append(_estimate(dataset, _train(dataset, plan, run), levels))
-        return out
+        return _train_each(
+            datasets, settings, run, lambda dataset, model: _estimate(dataset, model, levels)
+        )
 
 
 # FIXME_AI
@@ -253,12 +247,7 @@ def train_ne_model(
     run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
     with listening(progress), _threads(run.cores):
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
-        out = []
-        for dataset, plan in zip(datasets, plans, strict=True):
-            with about(dataset.label, dataset.population):
-                out.append(_train(dataset, plan, run))
-        return out
+        return _train_each(datasets, settings, run, lambda _, model: model)
 
 
 # FIXME_AI
@@ -326,9 +315,10 @@ def check_data(
     with listening():
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
             plan = plan_model(dataset, settings)
+            samples = [sample[:, dataset.seen] for sample in dataset.samples]
             with about(dataset.label, dataset.population):
                 table = prior_predictive_check(
-                    _samples_seen(dataset), plan.design, plan.prior, plan.simulator, n=n, seed=seed
+                    samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
                 )
             table.insert(0, "dataset", dataset.label)
             # As objects, so that a missing number is None and the others stay whole.
@@ -608,21 +598,30 @@ def _levels(ci: float | Sequence[float]) -> tuple[float, ...]:
     return levels
 
 
-def _samples_seen(dataset: Dataset) -> list[np.ndarray]:
-    """The genotypes at the loci a model sees.
+def _train_each(
+    datasets: Sequence[Dataset],
+    settings: ModelSettings,
+    run: RunSettings,
+    use: Callable[[Dataset, NeModel], T],
+) -> list[T]:
+    """Train a model for each dataset, and use it.
 
     Args:
-        dataset: The dataset.
+        datasets: The datasets.
+        settings: The user's choices about the simulations.
+        run: How to train, and where models are kept.
+        use: What to do with a dataset and its model, before the next one is trained.
 
     Returns:
-        One array per sample.
+        What `use` gives, for each dataset.
     """
-    samples = dataset.samples
-    if samples[0].ndim == 3:
-        keep = polymorphic_loci(samples)
-    else:
-        keep = passing_loci(samples, maf=dataset.maf, min_call_rate=0.0)
-    return [sample[:, keep] for sample in samples]
+    # Every plan is made before any training: a mistake in the last file shows up at once.
+    plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
+    out = []
+    for dataset, plan in zip(datasets, plans, strict=True):
+        with about(dataset.label, dataset.population):
+            out.append(use(dataset, _train(dataset, plan, run)))
+    return out
 
 
 def _train(
@@ -753,8 +752,6 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
         warn("missing_rate_outside_model", f"{described.missing_rate:.1%} of genotypes are "
              "missing, but the model was trained on complete data: treat the estimate with "
              "caution")  # fmt: skip
-    # Counted, not looked up, as a file can repeat a locus name.
-    dropped_loci = Counter(dataset.data.loci) - Counter(described.loci)
     return NeEstimate(
         label=dataset.label,
         population=dataset.population,
@@ -771,6 +768,8 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
         missing_rate=described.missing_rate,
         missing_cutoff=dataset.missing_cutoff,
         dropped=dataset.dropped,
-        dropped_loci=tuple(dropped_loci.elements()),
+        dropped_loci=tuple(
+            locus for locus, kept in zip(dataset.data.loci, dataset.seen, strict=True) if not kept
+        ),
         model=model,
     )

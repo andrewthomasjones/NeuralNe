@@ -15,6 +15,7 @@ from neuralne.events import about, warn
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
 from neuralne.simulate.filters import passing_loci
+from neuralne.simulate.microsat import polymorphic_loci
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,16 @@ class Dataset:
     def samples(self) -> list[np.ndarray]:
         """One genotype array per sample, as the estimator takes them."""
         return to_alleles(self.data) if is_microsat(self.data) else to_counts(self.data)
+
+    @property
+    def seen(self) -> np.ndarray:
+        """Which loci a model sees, as a mask: those that vary, and for SNPs pass the filter.
+
+        `describe` and the estimator choose with the same two functions.
+        """
+        if is_microsat(self.data):
+            return polymorphic_loci(self.samples)
+        return passing_loci(self.samples, maf=self.maf, min_call_rate=0.0)
 
 
 def load_datasets(
@@ -410,7 +421,7 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
             raise ValueError(f"{dataset.label}: {where} only one individual: at least two are "
                              "needed")  # fmt: skip
     maf = _maf(data, maf)
-    if not is_microsat(data) and not passing_loci(to_counts(data), maf, 0.0).any():
+    if not is_microsat(data) and not replace(dataset, maf=maf).seen.any():
         raise ValueError(
             f"{dataset.label}: none of the {len(data.loci)} loci has a minor allele at a "
             f"frequency of {maf} or more"
