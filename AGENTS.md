@@ -252,13 +252,18 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    its hooks, agent specs, settings and sync tool since the last one (its tag `reviewed`, moved once the
    findings are dealt with; they are reported to Andrew, not in the public PR).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
-   "Citations for review" with, for each, the full reference, where and for what it is cited, and
-   whether the paper itself was read (§7). It lists every citation in each passage the PR touches, not
-   only those reworded, and any source the passage relies on without citing it; one not read is
-   listed as such. Work without a PR lists them in the message to Andrew.
-   **A PR that adds or changes a citation also gets a `maths-reviewer` run**, asked specifically whether the code matches
-   each cited publication mathematically. Its findings are dealt with and posted like the
-   `pr-reviewer`'s.
+   "Citations for review": the output of `dev/hooks/citations.py table <worktree>`, which gives the full
+   reference, where and for what it is cited, and what was read (§7), for every citation in each passage
+   the PR touches. Add by hand any citation the script misses, and any source a passage relies on without
+   citing it.
+   Work without a PR lists them in the message to Andrew.
+   **A PR that adds a citation, or changes code under one, also gets a `maths-reviewer` run**, with the
+   five questions in its spec for each citation. Its findings are dealt with and posted like the
+   `pr-reviewer`'s. In a PR it has already reviewed, a later change to a citation's wording alone goes
+   back to the same reviewer as a follow-up question; in any other PR, a change to what a source is
+   cited for gets a run.
+   **A commit that changes only comments and docstrings** in a PR already reviewed needs no new
+   `pr-reviewer` run, once `dev/hooks/same-code.py` shows that the code is the same.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
 9. **Merge with `gh pr merge --merge`** (merge commits only, D-02), as a command of its own. Every PR waits for Andrew's OK before it is merged.
 10. **At most three open PRs.** At the cap, finish and merge before opening another.
@@ -310,7 +315,7 @@ session runs the agents.
 | `full-review` | Fable | when `tidy.sh` says one is due, or on demand | whole-repo review: code, documents' consistency, progress, CI cost |
 | `plan-auditor` | Fable | when a plan phase is finished | checks every plan item and decision is implemented, documented and working |
 | `chores` | Sonnet | when `tidy.sh` or `check-docs.sh` flags something, or on demand | report-only: exact doc and bibliography edits for the next PR; leftovers |
-| `maths-reviewer` | Fable (most capable) | every PR that adds or changes a citation (§4.7); on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
+| `maths-reviewer` | Fable (most capable) | every PR that adds a citation or changes code under one (§4.7); on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
 | `after-action-report` | Fable | when the project (or a major phase) is complete | learnings to feed back into the project template |
 
 A review's findings become TODO jobs (with estimates) and plan/decision edits in a normal PR.
@@ -326,8 +331,11 @@ except those §4.7 requires on a PR.
   reference details and a `note` on the version held. Check it before searching for a paper.
 - Every new file in `literature/` gets an entry in the same PR (`dev/hooks/check-docs.sh` checks).
 - **A paper is read before it is cited**, and checked against what it is cited for; its details, its
-  abstract or another paper's summary are not enough. It is saved in `literature/`, and its
-  entry's `note` says when it was read and what it was found to say. If a paper can't be got, ask Andrew, who will supply it.
+  abstract or another paper's summary are not enough. It is saved in `literature/`, and its entry's
+  `read` field says when it was read and what it was found to say, and `citedfor` what each file cites
+  it for (`dev/hooks/citations.py check`, run by `check-docs.sh`). If a paper can't be got, ask Andrew, who will supply it.
+- **Papers are read by a subagent**, which reports those two fields for each; the main session reads
+  only the passages it relies on. This is a standing request from Andrew to use one.
 
 ## 8. Commands
 
