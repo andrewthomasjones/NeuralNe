@@ -18,6 +18,9 @@ __version__ = version("neuralne")
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 _HOMES = {
+    "cache_size": "cache",
+    "cached_models": "cache",
+    "clear_cache": "cache",
     "check_data": "api",
     "estimate_ne": "api",
     "simulate_genepop": "api",
