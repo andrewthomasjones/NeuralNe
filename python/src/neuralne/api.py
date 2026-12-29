@@ -102,9 +102,13 @@ def estimate_ne(
             the file's title line, "[microsatellites]" or "[SNPs]", and without one by the
             alleles: microsatellites if any locus has more than two.
         ci: Level of the credible interval, or several levels.
-        sampling: How samples over time were taken. "I": those sampled could still breed.
-            "II": they could not. "unknown", the safer choice when unsure, uses a model that does
-            not rely on finding relatives between samples.
+        sampling: How samples over time were taken. "I": those sampled could be among the
+            parents of the next generation. "II": they could not. Choose one of these if you can.
+            "unknown" uses a model that does not look for relatives between samples, since only
+            under "I" can they be parents and offspring. It still takes the change in allele
+            frequencies to be that of "II". If the samples were "I", that change is smaller, and
+            Ne may come out too high, most of all when the samples are only one to three
+            generations apart.
         missing_cutoff: Leave out individuals missing more than this fraction of their loci.
         missing_range: Lowest and highest rate of missing genotypes to train over. By default the
             model is trained at the data's own rate.
@@ -310,7 +314,7 @@ def simulate_genepop(
         sample_size: Individuals sampled, or one number for each sample over time.
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
-        sampling: "I" if those sampled can still breed, "II" if not.
+        sampling: "I" if those sampled can be among the next generation's parents, "II" if not.
         alleles: Any number, or one for each locus, simulates microsatellites in place of SNPs.
             How many alleles a locus has is left to chance: the number itself is not used yet.
         missing_rate: Chance that a genotype is missing.

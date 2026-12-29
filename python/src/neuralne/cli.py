@@ -243,7 +243,8 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("--markers", choices=("auto", "microsatellites", "snps"),
                       help="what the loci are; auto goes by the file")  # fmt: skip
     data.add_argument("--sampling", choices=("unknown", "I", "II"),
-                      help="how samples over time were taken")  # fmt: skip
+                      help="how samples over time were taken: I, those sampled could be among "
+                      "the next generation's parents; II, they could not")  # fmt: skip
     data.add_argument("--missing-cutoff", type=float, metavar="F",
                       help="leave out individuals missing more than this fraction")  # fmt: skip
     data.add_argument("--missing-range", nargs=2, type=float, metavar=("LOW", "HIGH"),

@@ -115,8 +115,8 @@ class ModelSettings:
     """The public API's choices about the simulations a model learns from.
 
     Attributes:
-        sampling: Temporal data's sampling plan; "unknown" trains a model that does not depend
-            on relatives between the samples.
+        sampling: Temporal data's sampling plan; "unknown" trains on Plan II simulations, with a
+            network that has no branch for relatives between the samples.
         missing_range: Lowest and highest missing rate to train over; None is the data's own rate.
         linkage: "unlinked", a chromosome number, a (low, high) range of them, or a map file.
         prior: Smallest and largest Ne considered.
@@ -260,7 +260,8 @@ def plan_model(
     temporal = design.n_samples > 1
     net = preset(network)
     if temporal and settings.sampling == "unknown" and "cross" in net.temporal:
-        # The cross-sample branch sees relatives between samples, which only Plan I data have.
+        # The cross-sample branch sees relatives between samples. Which there can be depends on the
+        # plan: only Plan I samples can hold the parents of later ones.
         net = preset(f"{network}-no-cross")
     # A model over a range of sample sizes needs each sample's size as an input.
     net = replace(net, sample_size_input=bool(smallest))
@@ -273,7 +274,7 @@ def plan_model(
         missing_range=missing_range,
         founders=settings.founders or ("coalescent" if linked else "independent"),
         min_sample_size=smallest,
-        # The plans differ only in relatives between samples, so one sample is always "I".
+        # The plans differ only in how one sample bears on the next, so one alone is always "I".
         sampling_plan="II" if temporal and settings.sampling != "I" else "I",
         **linked,
     )
