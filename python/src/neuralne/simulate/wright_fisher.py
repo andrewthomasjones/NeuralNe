@@ -44,8 +44,9 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
   (sampling after reproduction, or non-destructive and returned). Plan II (`sampling_plan="II"`):
   each sample is S_i extra offspring of the previous generation's breeders, who never breed
   (sampling before reproduction, destructive): Waples's independent binomial draw from the
-  gamete pool, so no sampled individual is a parent of a later one. The truth is the same
-  (realized Ne of the breeders; the extra offspring are left out of the offspring counts).
+  gamete pool, so no sampled individual is a parent of a later one. The truth is still realized Ne
+  of the breeders (the extra offspring are left out of the offspring counts), but over the
+  transitions one generation earlier: see `target_ne`.
 
 Targets are realized, not nominal, Ne (Jones, Ovenden & Wang 2016, Heredity 117:217, after
 Waples & Faulkner 2009): realized Ne varies around N between generations, so each transition's
@@ -772,11 +773,17 @@ def target_ne(pedigree: Pedigree, per_transition: np.ndarray) -> float:
 
     Returns:
         Realized Ne of the parents of the (single) sampled generation, or the harmonic mean
-        of realized Ne over the transitions between the first and last samples.
+        of realized Ne over the transitions between the first and last samples. Under Plan II
+        those are the transitions between the two samples' parents.
     """
     first, last = pedigree.sample_generations[0], pedigree.sample_generations[-1]
     if first == last:
         return float(per_transition[first - 1])
+    if pedigree.extra and not pedigree.breeders_by_generation:
+        # A Plan II sample shows its parents' allele frequencies, so the drift between samples is
+        # that from generation first - 1 to last - 1. Not when the size changes: drift goes by the
+        # number of offspring, and realized Ne by the number of parents, one generation before.
+        first, last = first - 1, last - 1
     # Transitions producing generations first + 1 .. last.
     return harmonic_mean(per_transition[first:last])
 
