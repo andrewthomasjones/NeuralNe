@@ -231,8 +231,8 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 4. **Small, logically scoped commits.** Commit regularly; push once per round of work, not per
    commit: each push to an open PR starts a CI run, and a superseded run holds a runner until cancelled.
 5. **Open the PR with `gh pr create`**, as a draft (`--draft`) while more pushes are coming: CI
-   skips drafts, and `gh pr ready` runs it once. The title says what changed and ends with the jobs it covers,
-   e.g. `Fix NaN handling (T-31, T-32)`, or a decisions-only PR's `D-` IDs. The body uses the
+   skips drafts, and `gh pr ready` runs it once. The title says what changed,
+   e.g. `Fix NaN handling`, with no `T-` or `D-` IDs; `TODO.md` links each job to its PR. The body uses the
    template's two sections: `## Summary` (what and why, tactical choices) and `## Test plan` (a
    checklist of what was actually run). It says nothing about queue changes: the queue is private.
    The same PR updates `TODO.md`, `plan.md` and `decisions.md` to match the change (the pre-push hook refuses a
