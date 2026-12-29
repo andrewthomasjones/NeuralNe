@@ -179,8 +179,8 @@ def test_every_setting_reaches_training(simulated, tmp_path, monkeypatch):
         neuralne.train_ne_model(simulated.path, linkage=3, cache_dir=tmp_path)
     assert (asked["pool"], asked["simulation_cap"]) == (10_000, None)
     assert asked["simulator"].chromosomes == 3
-    assert asked["pool_dir"] == tmp_path / "simulations"
-    assert asked["checkpoint_dir"] == tmp_path / "checkpoints"
+    assert asked["pool_dir"] == tmp_path / "v1" / "simulations"
+    assert asked["checkpoint_dir"] == tmp_path / "v1" / "checkpoints"
 
 
 def test_a_folder_without_a_model(tmp_path):

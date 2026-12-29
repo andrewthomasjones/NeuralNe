@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from neuralne.cache import describe_request, find_model, remove_outdated, save_request
+from neuralne.cache import current_cache, remove_outdated
 from neuralne.checks import choice, number, several, whole
 from neuralne.datacheck import prior_predictive_check
 from neuralne.datasets import (
@@ -42,6 +42,7 @@ from neuralne.results import (
     outside_prior,
     posterior_quantiles,
 )
+from neuralne.reuse import describe_request, find_model, load_network, save_request
 from neuralne.settings import (
     MAX_NE,
     MIN_NE,
@@ -650,7 +651,8 @@ def _train(
         _warn_if_cut_short(found)
         return found
     check_computer(options, run.cores)
-    home = root / "models" / plan.key(options, run.seed)
+    kept = current_cache(root)
+    home = kept / "models" / plan.key(options, run.seed)
     logger.info("%s: training a model", dataset.label)
     try:
         fit = fit_design(
@@ -666,9 +668,9 @@ def _train(
             simulator=plan.simulator,
             budget=CoreBudget.auto(run.cores),
             pool=plan.pool,
-            pool_dir=root / "simulations",
+            pool_dir=kept / "simulations",
             augment=options.augment,
-            checkpoint_dir=root / "checkpoints" if options.resume else None,
+            checkpoint_dir=kept / "checkpoints" if options.resume else None,
             simulation_cap=plan.simulation_cap,
         )
     except RuntimeError as error:
@@ -736,7 +738,7 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
     Returns:
         The estimate.
     """
-    result = NPEEstimator.from_registry(model.directory).estimate(dataset.samples, dataset.gaps)
+    result = NPEEstimator(load_network(model.directory)).estimate(dataset.samples, dataset.gaps)
     posterior = {
         "weights": result.raw["weights"],
         "means": result.raw["means_log10"],

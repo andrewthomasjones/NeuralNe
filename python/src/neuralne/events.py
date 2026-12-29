@@ -182,7 +182,7 @@ _INSIDE = {"neuralne", "logging", "contextlib"}
 _LOGGERS = [
     f"neuralne.{name}"
     for name in (
-        "cache", "datacheck", "estimators.npe", "io.describe", "io.genepop",
+        "cache", "datacheck", "estimators.npe", "io.describe", "io.genepop", "reuse",
         "simulate.wright_fisher", "train.fit", "train.loop",
     )
 ]  # fmt: skip

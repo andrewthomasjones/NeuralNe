@@ -1,16 +1,20 @@
 import json
 import os
+import subprocess
+import sys
 import time
 from copy import deepcopy
 
 import numpy as np
 import pytest
+import torch
 
 import neuralne
-from neuralne.cache import covers, describe_request, find_model, remove_outdated
+from neuralne.cache import current_cache, remove_outdated
 from neuralne.design import SamplingDesign
 from neuralne.io import GenepopData, read_genepop, write_genepop
-from neuralne.nets import preset
+from neuralne.nets import NeNetwork, NetConfig, preset
+from neuralne.reuse import covers, describe_request, find_model, load_network
 from neuralne.settings import ModelPlan, TrainingOptions
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
 
@@ -86,21 +90,23 @@ def test_a_model_cut_short_is_not_reused_with_a_larger_budget(stop_reason, kept,
     assert covers(request(**kept), meta, request(**wanted)) is expected
 
 
-def fake_model(root, key, wanted, version=neuralne.__version__, registry_format=1):
-    """A cache entry with a model's records but no network."""
-    directory = root / "models" / key / "S20_L50" / "small"
+def fake_model(root, key, wanted, registry_format=1):
+    """A cache entry with an untrained network."""
+    directory = current_cache(root) / "models" / key / "S20_L50" / "small"
     directory.mkdir(parents=True)
+    plan = wanted["plan"]
     meta = {
         "registry_format": registry_format,
-        "neuralne_version": version,
+        "neuralne_version": neuralne.__version__,
         "created": f"2026-01-0{key[0]}T00:00:00+00:00",
-        **{part: wanted["plan"][part] for part in ("design", "network", "prior", "simulator")},
+        **{part: plan[part] for part in ("design", "network", "prior", "simulator")},
         "training_seed": wanted["seed"],
         **record(),
     }
-    (directory / "model.pt").write_bytes(b"weights")
+    network = NeNetwork(NetConfig.from_dict(plan["network"]), SamplingDesign(**plan["design"]))
+    torch.save(network.state_dict(), directory / "model.pt")
     (directory / "meta.json").write_text(json.dumps(meta))
-    (root / "models" / key / "request.json").write_text(json.dumps(wanted))
+    (current_cache(root) / "models" / key / "request.json").write_text(json.dumps(wanted))
     return directory
 
 
@@ -115,7 +121,7 @@ def test_the_closest_model_is_chosen(tmp_path):
 
 def test_damaged_records_are_passed_over(tmp_path, caplog):
     fake_model(tmp_path, "1" * 16, request())
-    (tmp_path / "models" / ("1" * 16) / "request.json").write_text("{")
+    (current_cache(tmp_path) / "models" / ("1" * 16) / "request.json").write_text("{")
     assert find_model(tmp_path, request()) is None
     assert "Ignoring the cached model" in caplog.text
 
@@ -126,16 +132,85 @@ def age(folder, days):
         os.utime(path, (then, then))
 
 
-@pytest.mark.parametrize("stale", [{"version": "0.0.0"}, {"registry_format": 0}])
-def test_models_from_other_versions_are_not_used_and_removed_when_old(tmp_path, stale):
-    fake_model(tmp_path, "1" * 16, request(), **stale)
+def test_another_versions_cache_is_not_used_and_goes_when_old(tmp_path, monkeypatch):
+    """Regression: every new version of the package trained everything again (or, before that,
+    simulations and unfinished training of an incompatible one were used)."""
+    name = f"S20_L50_{'a' * 16}.pt"
+    model = fake_model(tmp_path, "1" * 16, request())
+    others = [old(tmp_path / "v1" / kind / name, 0) for kind in ("simulations", "checkpoints")]
+    monkeypatch.setattr("neuralne.__version__", "99.0")
+    assert find_model(tmp_path, request()).directory == model
+    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", 2)
     assert find_model(tmp_path, request()) is None
+    assert neuralne.cached_models(tmp_path).empty
+    assert neuralne.cache_size(tmp_path)["simulations"] == 5
     current = fake_model(tmp_path, "2" * 16, request())
     assert remove_outdated(tmp_path) == 0  # another installation may still be using it
-    age(tmp_path / "models", 31)
+    age(tmp_path, 31)
     assert remove_outdated(tmp_path) > 0
-    assert [p.name for p in (tmp_path / "models").iterdir()] == ["2" * 16]
+    assert not any(path.exists() for path in (model, *others))
     assert find_model(tmp_path, request()).directory == current
+
+
+def test_clearing_takes_every_version(tmp_path, monkeypatch):
+    fake_model(tmp_path, "1" * 16, request())
+    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", 2)
+    fake_model(tmp_path, "1" * 16, request())
+    before = neuralne.cache_size(tmp_path)["models"]
+    assert before > neuralne.cached_models(tmp_path)["bytes"].sum() > 0
+    assert neuralne.clear_cache(tmp_path) == before
+
+
+def damaged(directory, how):
+    weights = directory / "model.pt"
+    if how == "cut short":
+        weights.write_bytes(weights.read_bytes()[:5000])
+    elif how == "empty":
+        weights.write_bytes(b"")
+    elif how == "another network":
+        torch.save({"weight": torch.zeros(2)}, weights)
+    else:
+        weights.write_bytes(b"not a model at all")
+
+
+@pytest.mark.parametrize("how", ["cut short", "empty", "another network", "nonsense"])
+def test_a_model_with_damaged_weights_is_passed_over(tmp_path, how, caplog):
+    """Regression: every run stopped with an error from PyTorch until the cache was cleared."""
+    damaged(fake_model(tmp_path, "1" * 16, request(low=10)), how)
+    assert find_model(tmp_path, request(low=10)) is None
+    assert "Ignoring the cached model" in caplog.text
+    second = fake_model(tmp_path, "2" * 16, request(low=10, sizes=(22,)))
+    assert find_model(tmp_path, request(low=10)).directory == second
+
+
+def test_a_damaged_model_that_was_given_is_named(tmp_path):
+    directory = fake_model(tmp_path, "1" * 16, request())
+    assert load_network(directory).design.n_loci == 50
+    damaged(directory, "another network")
+    with pytest.raises(ValueError, match=r"small can't be read: train it again \([^\n]+\)$"):
+        load_network(directory)
+
+
+def test_a_damaged_model_is_trained_again(tmp_path):
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    options = neuralne.TrainingOptions(network="small", max_steps=2, eval_every=2, batch_size=8,
+                                       n_validation=8, n_calibration=8)  # fmt: skip
+    keep = {"training": options, "cache_dir": tmp_path}
+    (first,) = neuralne.train_ne_model(simulated.path, **keep)
+    damaged(first.directory, "cut short")
+    with pytest.warns(neuralne.NeWarning, match="could not read the saved model") as found:
+        (second,) = neuralne.estimate_ne(simulated.path, **keep)
+    assert "cache_damaged" in [getattr(w.message, "code", None) for w in found]
+    assert not second.model.reused
+    assert neuralne.train_ne_model(simulated.path, **keep)[0].reused
+
+
+@pytest.mark.parametrize("call", ["cached_models()", "cache_size()", "clear_cache()"])
+def test_looking_after_the_cache_does_not_load_pytorch(tmp_path, call):
+    fake_model(tmp_path, "1" * 16, request())
+    call = call.replace("()", f"({str(tmp_path)!r})")
+    script = f"import sys, neuralne; neuralne.{call}; sys.exit('torch' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", script], timeout=60).returncode == 0
 
 
 def test_the_closest_missing_rate_is_chosen(tmp_path):
@@ -147,16 +222,16 @@ def test_the_closest_missing_rate_is_chosen(tmp_path):
 def test_a_model_without_its_weights_or_record_is_not_used_but_is_cleared(tmp_path):
     (fake_model(tmp_path, "1" * 16, request()) / "model.pt").unlink()
     fake_model(tmp_path, "2" * 16, request())
-    (tmp_path / "models" / ("2" * 16) / "request.json").unlink()
+    (current_cache(tmp_path) / "models" / ("2" * 16) / "request.json").unlink()
     assert find_model(tmp_path, request()) is None
     assert neuralne.cache_size(tmp_path)["models"] > 0
     neuralne.clear_cache(tmp_path)
-    assert not (tmp_path / "models" / ("2" * 16)).exists()
+    assert not (current_cache(tmp_path) / "models" / ("2" * 16)).exists()
 
 
 def test_files_that_vanish_are_passed_over(tmp_path, monkeypatch):
     """Regression: another session renaming a file it was writing stopped an estimate."""
-    gone = tmp_path / "simulations" / f"S20_L50_{'a' * 16}.pt.0123456789ab.partial"
+    gone = current_cache(tmp_path) / "simulations" / f"S20_L50_{'a' * 16}.pt.0123456789ab.partial"
     monkeypatch.setattr("neuralne.cache._entries", lambda root, kind: [gone])
     assert neuralne.cache_size(tmp_path) == {"models": 0, "simulations": 0, "checkpoints": 0}
     assert remove_outdated(tmp_path) == 0
@@ -187,13 +262,13 @@ def old(path, days):
 def test_old_simulations_and_checkpoints_are_removed(tmp_path):
     name = f"S20_L50_{'a' * 16}"
     gone = [
-        old(tmp_path / "checkpoints" / f"{name}.pt", 31),
-        old(tmp_path / "simulations" / f"{name}.parts" / "000000.pt", 31),
-        old(tmp_path / "checkpoints" / f"{name}.pt.0123456789ab.partial", 31),
+        old(current_cache(tmp_path) / "checkpoints" / f"{name}.pt", 31),
+        old(current_cache(tmp_path) / "simulations" / f"{name}.parts" / "000000.pt", 31),
+        old(current_cache(tmp_path) / "checkpoints" / f"{name}.pt.0123456789ab.partial", 31),
     ]
     kept = [
-        old(tmp_path / "simulations" / f"{name}.pt", 29),
-        old(tmp_path / "simulations" / "mine.pt", 90),
+        old(current_cache(tmp_path) / "simulations" / f"{name}.pt", 29),
+        old(current_cache(tmp_path) / "simulations" / "mine.pt", 90),
     ]
     assert remove_outdated(tmp_path) == 15
     assert not any(path.exists() for path in gone)
@@ -202,11 +277,11 @@ def test_old_simulations_and_checkpoints_are_removed(tmp_path):
 
 def test_clearing_leaves_other_files_alone(tmp_path):
     fake_model(tmp_path, "1" * 16, request())
-    simulated = old(tmp_path / "simulations" / f"S20_L50_{'b' * 16}.pt", 0)
+    simulated = old(current_cache(tmp_path) / "simulations" / f"S20_L50_{'b' * 16}.pt", 0)
     others = [
-        old(tmp_path / "models" / "my-regression" / "fit.rds", 0),
-        old(tmp_path / "models" / ("c" * 16) / "not-ours.txt", 0),
-        old(tmp_path / "simulations" / "notes.txt", 0),
+        old(current_cache(tmp_path) / "models" / "my-regression" / "fit.rds", 0),
+        old(current_cache(tmp_path) / "models" / ("c" * 16) / "not-ours.txt", 0),
+        old(current_cache(tmp_path) / "simulations" / "notes.txt", 0),
         old(tmp_path / "data.gen", 0),
     ]
     assert neuralne.cache_size(tmp_path)["simulations"] == 5
@@ -275,9 +350,9 @@ def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monk
     quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
              "n_calibration": 8}  # fmt: skip
     long, short = (neuralne.TrainingOptions(max_steps=steps, **quick) for steps in (4, 2))
-    old(tmp_path / "simulations" / f"S9_L9_{'d' * 16}.pt", 31)
+    unused = old(current_cache(tmp_path) / "simulations" / f"S9_L9_{'d' * 16}.pt", 31)
     neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path)
-    assert not (tmp_path / "simulations" / f"S9_L9_{'d' * 16}.pt").exists()  # tidied on the way
+    assert not unused.exists()  # tidied on the way
 
     def interrupted(home, request):
         raise KeyboardInterrupt
