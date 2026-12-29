@@ -88,7 +88,7 @@ def _check(options: dict[str, Any]) -> None:
 
 
 def _simulate(options: dict[str, Any]) -> None:
-    """Write a simulated file and print its Ne.
+    """Write a simulated file and print the Ne asked for and realized.
 
     Args:
         options: Arguments of `simulate_genepop`.
@@ -96,7 +96,8 @@ def _simulate(options: dict[str, Any]) -> None:
     sizes = options.pop("sample_size")
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
     simulated = neuralne.simulate_genepop(**options)
-    print(f"{simulated.path}\tNe {simulated.ne:.1f}")
+    print("data\tne\trealized_ne")
+    print(f"{simulated.path}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
 
 
 def _cache(options: dict[str, Any]) -> None:
@@ -292,8 +293,8 @@ def _parser() -> argparse.ArgumentParser:
     simulate.add_argument("--generations", nargs="+", type=int, metavar="G",
                           help="when each sample is taken")  # fmt: skip
     simulate.add_argument("--sampling", choices=("I", "II"), help="sampling plan")
-    simulate.add_argument("--alleles", type=int, metavar="N",
-                          help="any number simulates microsatellites, not SNPs")  # fmt: skip
+    simulate.add_argument("--markers", choices=("snps", "microsatellites"),
+                          help="what to simulate")  # fmt: skip
     simulate.add_argument("--missing-rate", type=float, metavar="F",
                           help="chance that a genotype is missing")  # fmt: skip
     simulate.add_argument("--linkage", type=_linkage, help="chromosome number or range")

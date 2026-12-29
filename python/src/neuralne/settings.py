@@ -18,7 +18,8 @@ from neuralne.io.describe import count_chromosomes, describe
 from neuralne.nets import NetConfig, preset
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
 from neuralne.train import TrainConfig
-from neuralne.train.data import AUGMENTATIONS
+from neuralne.train.data import AUGMENTATIONS, VALIDATION_SEED
+from neuralne.train.fit import CALIBRATION_SEED
 
 Sampling = Literal["unknown", "I", "II"]
 Linkage = str | Path | int | tuple[int, int]
@@ -29,6 +30,9 @@ NETWORKS = ("small", "default", "large")
 
 # "No limit", as the training loop insists on one: 30 years. Infinity could not be saved as JSON.
 NO_LIMIT_SECONDS = 1e9
+
+# The largest whole number R has.
+MAX_SEED = 2**31 - 1
 
 # Training options that don't change what a model is, only how long and where it trains.
 BUDGETS = ("max_steps", "device", "resume")
@@ -291,6 +295,27 @@ def plan_model(
         pool=AUTO_POOL if automatic and slow else None,
         simulation_cap=None if automatic or settings.max_sims is None else int(settings.max_sims),
     )
+
+
+def check_seed(seed: int) -> int:
+    """The seed as a plain whole number, if it is one that can be used.
+
+    Args:
+        seed: The seed given.
+
+    Returns:
+        The seed.
+
+    Raises:
+        ValueError: If it is not a whole number from 0 to `MAX_SEED`, or is reserved.
+    """
+    whole = isinstance(seed, Integral) or (isinstance(seed, float) and seed.is_integer())
+    if isinstance(seed, bool) or not whole or not 0 <= seed <= MAX_SEED:
+        raise ValueError(f"seed must be a whole number from 0 to {MAX_SEED}, got {seed!r}")
+    if seed in (VALIDATION_SEED, CALIBRATION_SEED):
+        # Training on the datasets that a model is scored on would hide that it is overfitted.
+        raise ValueError(f"seed {int(seed)} is kept for testing models: choose another")
+    return int(seed)
 
 
 def cache_root(cache_dir: str | Path | None = None) -> Path:

@@ -94,8 +94,8 @@ def fake_model(root, key, wanted, version=neuralne.__version__, registry_format=
         "registry_format": registry_format,
         "neuralne_version": version,
         "created": f"2026-01-0{key[0]}T00:00:00+00:00",
-        "design": wanted["plan"]["design"],
-        "prior": wanted["plan"]["prior"],
+        **{part: wanted["plan"][part] for part in ("design", "network", "prior", "simulator")},
+        "training_seed": wanted["seed"],
         **record(),
     }
     (directory / "model.pt").write_bytes(b"weights")
@@ -227,7 +227,7 @@ def test_listing(tmp_path):
     table = neuralne.cached_models(tmp_path)
     assert table["directory"].tolist() == [str(first), str(second)]
     assert table["sample_sizes"].tolist() == [(20,), (20, 30)]
-    assert table["generation_gaps"].tolist() == [(), (2,)]
+    assert table["generations"].tolist() == [(), (0, 2)]
     assert table["prior"].tolist() == [(10, 2000)] * 2
     assert table["bytes"].sum() == neuralne.cache_size(tmp_path)["models"]
 

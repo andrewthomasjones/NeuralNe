@@ -40,6 +40,17 @@ def test_every_logged_warning_is_handled_or_ignored():
     assert unused == []
 
 
+def test_every_warning_code_is_published():
+    direct = {
+        ast.literal_eval(node.args[0])
+        for path in SOURCE.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "warn"
+        and isinstance(node.args[0], ast.Constant)
+    }  # fmt: skip
+    assert direct | {code for code, _ in events.WARNINGS.values()} == set(neuralne.WARNING_CODES)
+
+
 def test_every_explanation_takes_the_values_logged():
     numbers = (3, 7, 60.0, "x", "y", 6)
     for module, text, n_values in warning_formats():

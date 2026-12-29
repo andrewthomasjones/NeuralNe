@@ -1,10 +1,18 @@
 """Run one function for another program, such as the R package, that starts Python as a process.
 
-The caller writes a JSON request, `{"function": ..., "arguments": {...}}`, and reads a JSON result:
-`{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`. No result
-file means that Python could not start, was stopped, or could not write there. Meanwhile
-warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there
-is not ours. Tracebacks go to stderr.
+The caller writes a JSON request, `{"format", "caller", "function", "arguments"}`, and reads a JSON
+result: `{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`, both
+with `format`, `version` (this package's) and `warnings` (all those given, each with `code`, `label`
+and `message`). `neuralne.ERROR_CODES` and `neuralne.WARNING_CODES` explain the codes. No result
+file means that Python could not start, was stopped, or could not write there. Meanwhile warnings
+and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there is not
+ours. Tracebacks go to stderr.
+
+`format` is the number of the message format, `FORMAT`. A request in another format is refused
+before any work, whatever the two packages' versions are; `caller` is the caller's name and version,
+for that error. The number goes up only when a change would break the other side: new fields and
+new warning codes don't. In every format, the request keeps `format` and `caller`, and the result
+`format`, `version`, `ok` and `error`, so that the two sides can always tell each other.
 
 JSON has no NaN or infinity, so those are the strings "NaN", "Inf" and "-Inf". An argument that is
 None in Python is `null`.
@@ -24,6 +32,7 @@ import traceback
 import warnings
 from collections.abc import Callable
 from dataclasses import asdict, fields, is_dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -35,14 +44,22 @@ from neuralne.events import NeWarning, Progress
 from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
+FORMAT = 1
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
              "simulate_genepop", "train_ne_model")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
+
+
+class VersionMismatchError(ValueError):
+    """The caller and this package use different message formats."""
+
+
 # The first that fits an error gives its code.
 ERRORS: tuple[tuple[type[BaseException], str], ...] = (
     (KeyboardInterrupt, "interrupted"),
     (FileNotFoundError, "file_not_found"),
     (OSError, "file_error"),
+    (VersionMismatchError, "version_mismatch"),
     (ValueError, "invalid_input"),
     (SimulationError, "simulation_failed"),
     (MemoryError, "out_of_memory"),
@@ -67,9 +84,10 @@ def run(request: Path, result: Path) -> int:
         print(f"neuralne: can't write the result: {error}", file=sys.stderr)
         return 1
     status = 0
+    given: list[dict[str, str]] = []
     with warnings.catch_warnings():
         warnings.simplefilter("always", NeWarning)
-        warnings.showwarning = _show_warning
+        warnings.showwarning = partial(_show_warning, given)
         try:
             answer = {"ok": True, "value": plain(_call(json.loads(request.read_text("utf-8"))))}
         except (Exception, KeyboardInterrupt) as error:
@@ -78,6 +96,7 @@ def run(request: Path, result: Path) -> int:
             detail = {"code": code, "type": type(error).__name__, "message": str(error)}
             answer = {"ok": False, "error": detail}
             status = 130 if code == "interrupted" else 1
+    answer |= {"format": FORMAT, "version": neuralne.__version__, "warnings": given}
     draft.write_text(json.dumps(answer, allow_nan=False), encoding="utf-8")
     draft.replace(result)  # so that a result that is there is a whole one
     return status
@@ -94,9 +113,11 @@ def _call(request: dict[str, Any]) -> Any:
 
     Raises:
         ValueError: If there is no such function, or it does not take those arguments.
+        VersionMismatchError: If the request is in another message format.
     """
     if not isinstance(request, dict):
         raise ValueError("a request is an object with a function and its arguments")
+    _check_format(request)
     name, arguments = request.get("function"), request.get("arguments") or {}
     if not isinstance(arguments, dict):
         raise ValueError("a request's arguments are an object, each by its name")
@@ -113,6 +134,33 @@ def _call(request: dict[str, Any]) -> Any:
     except TypeError as error:
         raise ValueError(str(error)) from error
     return call(**arguments)
+
+
+def _check_format(request: dict[str, Any]) -> None:
+    """Check that the caller uses this package's message format.
+
+    Args:
+        request: The request.
+
+    Raises:
+        ValueError: If it does not say which format it is in.
+        VersionMismatchError: If it is another one.
+    """
+    number, caller = request.get("format"), request.get("caller") or "the calling program"
+    if isinstance(number, bool) or not isinstance(number, int):
+        raise ValueError("a request gives the number of its message format")
+    if number == FORMAT:
+        return
+    ours = f"the Python package neuralne {neuralne.__version__} (message format {FORMAT})"
+    theirs = f"{caller} (message format {number})"
+    if number < FORMAT:
+        raise VersionMismatchError(
+            f"{theirs} is older than {ours}, and they can't work together: update the R package"
+        )
+    raise VersionMismatchError(
+        f"{ours} is older than {theirs}, and they can't work together: run install_neuralne() in R "
+        "or, if you use a Python of your own, pip install --upgrade neuralne there"
+    )
 
 
 def _check_arguments(call: Callable[..., Any], arguments: dict[str, Any]) -> None:
@@ -138,7 +186,7 @@ def plain(value: Any) -> Any:
 
     Returns:
         Dictionaries, lists, strings, numbers, booleans and None. A data frame is a dictionary
-        of columns.
+        of columns. An object is a dictionary of its fields, or of what its class lists in `SENT`.
     """
     if isinstance(value, np.generic):
         value = value.item()
@@ -149,7 +197,8 @@ def plain(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if is_dataclass(value):
-        return {field.name: plain(getattr(value, field.name)) for field in fields(value)}
+        names = getattr(value, "SENT", [field.name for field in fields(value)])
+        return {name: plain(getattr(value, name)) for name in names}
     if isinstance(value, pd.DataFrame):
         return {str(name): plain(list(value[name])) for name in value.columns}
     if isinstance(value, dict):
@@ -213,16 +262,20 @@ def _show_progress(progress: Progress) -> None:
     _send("progress", asdict(progress))
 
 
-def _show_warning(message: Warning | str, category: type[Warning], *rest: Any) -> None:
+def _show_warning(
+    given: list[dict[str, str]], message: Warning | str, category: type[Warning], *rest: Any
+) -> None:
     """Send this package's warnings to the caller, and others to stderr.
 
     Args:
+        given: Where to add one of this package's, for the result.
         message: The warning.
         category: Its class.
         rest: Where it came from.
     """
     if isinstance(message, NeWarning):
         text = {"code": message.code, "label": message.label, "message": message.message}
+        given.append(text)
         _send("warning", text)
     else:
         print(warnings.formatwarning(message, category, *rest[:2]), file=sys.stderr)

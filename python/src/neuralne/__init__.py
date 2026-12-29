@@ -21,6 +21,8 @@ __version__ = version("neuralne")
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 _HOMES = {
+    "ERROR_CODES": "codes",
+    "WARNING_CODES": "codes",
     "cache_size": "cache",
     "cached_models": "cache",
     "clear_cache": "cache",

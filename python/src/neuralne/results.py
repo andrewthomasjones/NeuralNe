@@ -2,13 +2,18 @@
 
 import json
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import torch
 
 from neuralne.io import GenepopData
 from neuralne.nets.mixture import Mixture
+
+# With less of the posterior than this within the prior's limits, rounding error decides where its
+# quantiles fall, so all of them are put at the limit it lies beyond.
+NOTHING_INSIDE = 1e-9
 
 
 # FIXME_AI
@@ -20,9 +25,15 @@ class NeModel:
 
     Attributes:
         directory: Folder holding the model.
-        meta: The model's record: design, prior, simulator and training settings, and results.
+        meta: The model's full record. What it holds can change from version to version: use
+            `settings` and the other properties where they will do.
         reused: Whether it was already trained, rather than trained by this call.
     """
+
+    # What another program is sent: `meta` is left out, as nothing should depend on its layout.
+    SENT: ClassVar[tuple[str, ...]] = (
+        "directory", "reused", "settings", "calibration", "history", "stop_reason"
+    )  # fmt: skip
 
     directory: Path
     meta: dict[str, Any]
@@ -48,13 +59,50 @@ class NeModel:
         return cls(Path(directory), json.loads(record.read_text()), reused)
 
     @property
+    def settings(self) -> dict[str, Any]:
+        """What the model was trained for, under the names `estimate_ne` gives its arguments.
+
+        `generations` counts from the first sample. For a model of one sample it is empty and
+        `sampling` is None. `missing_rate` is None if a range was trained over. Also here:
+        `sample_sizes`, `n_loci`, `network`, `created` and `neuralne_version`.
+        """
+        meta = self.meta
+        design, simulator, network = meta["design"], meta["simulator"], meta["network"]
+        temporal = bool(design["gaps"])
+        # The network for an unknown plan is the one that does not compare individuals over time.
+        sampling = simulator["sampling_plan"] if "cross" in network["temporal"] else "unknown"
+        spread = simulator["chromosome_range"]
+        missing = simulator["missing_range"]
+        return {
+            "sample_sizes": tuple(design["sample_sizes"]),
+            "min_sample_size": simulator["min_sample_size"] or "exact",
+            "n_loci": design["n_loci"],
+            "markers": "microsatellites" if design["alleles"] else "snps",
+            "generations": tuple(accumulate(design["gaps"], initial=0)) if temporal else (),
+            "sampling": sampling if temporal else None,
+            "prior": self.prior,
+            "maf": simulator["maf"],
+            "missing_rate": None if missing else simulator["missing_rate"],
+            "missing_range": tuple(missing) if missing else None,
+            "linkage": tuple(spread) if spread else simulator["chromosomes"] or "unlinked",
+            "founders": simulator["founders"],
+            "network": network["name"].removesuffix("-no-cross"),
+            "seed": meta["training_seed"],
+            "created": meta["created"],
+            "neuralne_version": meta["neuralne_version"],
+        }
+
+    @property
     def prior(self) -> tuple[float, float]:
         """Smallest and largest Ne the model was trained on."""
         return self.meta["prior"]["low"], self.meta["prior"]["high"]
 
     @property
     def calibration(self) -> dict[str, float]:
-        """Accuracy and interval coverage on simulated data the model never trained on."""
+        """Accuracy and interval coverage on simulated data the model never trained on.
+
+        Measured before posteriors are cut off at the prior's limits.
+        """
         return self.meta["calibration"]
 
     @property
@@ -93,29 +141,39 @@ class NeEstimate:
 
     **AI-written draft, awaiting review.**
 
+    The posterior is cut off at the smallest and largest Ne of the model's prior, since the model
+    has learned nothing about values outside them.
+
     Attributes:
         label: The file or population it is for.
+        files: The genepop files the data came from.
         estimate: The posterior median of Ne.
         intervals: One credible interval per level asked for.
-        posterior: The posterior of log10 Ne, a mixture of normal distributions: its "weights",
-            "means" and "sds".
+        posterior: The posterior of log10 Ne before it is cut off, a mixture of normal
+            distributions: its "weights", "means" and "sds".
         sample_sizes: Individuals used in each sample.
         n_loci: Loci used.
-        gaps: Generations between consecutive samples (empty for one sample).
+        generations: When each sample was taken (empty for one sample).
         missing_rate: Share of the genotypes used that are missing.
-        dropped: Per sample, the names of individuals left out for missing genotypes.
+        missing_cutoff: Individuals missing more than this fraction of their loci were left out.
+        dropped: Per sample, the names of those individuals.
+        dropped_loci: The names of loci left out: they do not vary, or have a rarer allele below
+            the frequency filter.
         model: The model that made the estimate.
     """
 
     label: str
+    files: tuple[Path, ...]
     estimate: float
     intervals: tuple[NeInterval, ...]
     posterior: dict[str, list[float]]
     sample_sizes: tuple[int, ...]
     n_loci: int
-    gaps: tuple[int, ...]
+    generations: tuple[int, ...]
     missing_rate: float
+    missing_cutoff: float
     dropped: tuple[tuple[str, ...], ...]
+    dropped_loci: tuple[str, ...]
     model: NeModel
 
     # FIXME_AI
@@ -130,7 +188,7 @@ class NeEstimate:
         Returns:
             The value of Ne at each probability.
         """
-        return posterior_quantiles(self.posterior, probabilities)
+        return posterior_quantiles(self.posterior, probabilities, self.model.prior)
 
 
 # FIXME_AI
@@ -142,25 +200,27 @@ class SimulatedGenepop:
 
     Attributes:
         data: The genotypes, one population per sample.
-        ne: The realized Ne of the simulated pedigree, which is what a method should recover.
-        nominal_ne: The population size that was simulated.
+        ne: The population size asked for.
+        realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
+            `ne` and is what a method should recover.
         path: The genepop file written, if one was asked for.
     """
 
     data: GenepopData
     ne: float
-    nominal_ne: int
+    realized_ne: float
     path: Path | None = None
 
 
 def posterior_quantiles(
-    posterior: dict[str, list[float]], probabilities: list[float]
+    posterior: dict[str, list[float]], probabilities: list[float], prior: tuple[float, float]
 ) -> list[float]:
-    """Quantiles of a posterior on the scale of Ne.
+    """Quantiles, on the scale of Ne, of a posterior cut off at the prior's limits.
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
         probabilities: Probabilities between 0 and 1.
+        prior: Smallest and largest Ne.
 
     Returns:
         The value of Ne at each probability.
@@ -170,10 +230,45 @@ def posterior_quantiles(
     """
     if not all(0 < p < 1 for p in probabilities):
         raise ValueError(f"probabilities must be between 0 and 1, got {probabilities}")
+    low, high = prior
+    below, above = outside_prior(posterior, prior)
+    inside = 1 - below - above
+    if inside < NOTHING_INSIDE:
+        return [float(high if above > below else low)] * len(probabilities)
+    # What is left is scaled up to 1, so its quantile p is this one of the whole mixture.
+    whole = torch.tensor([below + p * inside for p in probabilities], dtype=torch.float64)
+    log10_ne = _mixture(posterior).quantiles(whole)
+    return (10 ** log10_ne[0]).clamp(low, high).tolist()
+
+
+def outside_prior(
+    posterior: dict[str, list[float]], prior: tuple[float, float]
+) -> tuple[float, float]:
+    """How much of a posterior lies outside the prior's limits.
+
+    Args:
+        posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
+        prior: Smallest and largest Ne.
+
+    Returns:
+        The probability below the lower limit, and above the upper one.
+    """
+    limits = torch.tensor([prior], dtype=torch.float64).log10()
+    below, up_to_high = _mixture(posterior).cdf(limits)[0].tolist()
+    return below, max(1 - up_to_high, 0.0)
+
+
+def _mixture(posterior: dict[str, list[float]]) -> Mixture:
+    """The posterior as the network's own kind of object.
+
+    Args:
+        posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
+
+    Returns:
+        A batch of one mixture.
+    """
     # Double precision, as the estimator uses: single is short of digits in the tails.
     weights, means, sds = (
         torch.tensor([posterior[name]], dtype=torch.float64) for name in ("weights", "means", "sds")
     )
-    mixture = Mixture(weights.log(), means, sds.log())
-    log10_ne = mixture.quantiles(torch.tensor(probabilities, dtype=torch.float64))
-    return (10 ** log10_ne[0]).tolist()
+    return Mixture(weights.log(), means, sds.log())
