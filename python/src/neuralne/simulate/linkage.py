@@ -4,7 +4,7 @@ Loci are placed uniformly at random on `n_chromosomes` chromosomes of equal gene
 Morgans), as in Waples, Larson & Waples (2016, Heredity 117:233), who placed loci randomly on
 chromosomes of 100 cM, or, when the data's own map is known, on that map (`place_on_map`).
 Each meiosis draws a Poisson number of crossovers per chromosome with mean equal to its
-length, at uniform positions (Haldane's map: no interference), and starts each
+length, at uniform positions (Haldane 1919: no interference), and starts each
 chromosome on a random parental haplotype, so loci on different chromosomes still assort
 independently.
 """
@@ -229,17 +229,19 @@ def sample_genotypes(
 
     Only the sampled genomes are simulated (Wakeley et al. 2012; the backward-time equivalent
     of the forward recording and recapitation of Haller et al. 2019, as Waples, Waples & Ward
-    2022 do): msprime's fixed-pedigree model traces the samples' lineages back through our
-    pedigree (Mendelian transmission with crossing over), then the population's earlier history
-    continues above the founders at the founders' size N (the discrete-time Wright-Fisher model
-    for `DTWF_GENERATIONS` generations, then the standard coalescent). Each chromosome is its
-    own run: unlinked chromosomes have independent genealogies.
+    2022 do): the fixed-pedigree model of msprime (Baumdicker et al. 2022) traces the
+    samples' lineages back through our pedigree (Mendelian transmission with crossing
+    over), then the population's earlier history continues above the founders at the founders'
+    size N (the discrete-time Wright-Fisher model for `DTWF_GENERATIONS` generations, then the
+    standard coalescent: Nelson et al. 2020). Each chromosome is its own run: unlinked
+    chromosomes have independent genealogies.
 
     Loci sit where the caller placed them (`place_loci`, `place_on_map`); each chromosome's msprime
     genome has one discrete site per locus, with a breakpoint between neighbouring sites at the
-    Haldane recombination fraction of their genetic distance. Each site carries one mutation, and
-    only on the part of its genealogy older than the founders (no mutation arises inside the
-    pedigree, as in the unlinked training simulator, whose loci all segregate in the founders).
+    recombination fraction of their genetic distance (Haldane 1919, eq. 3). Each site carries one
+    mutation, and only on the part of its genealogy older than the founders (no mutation arises
+    inside the pedigree, as in the unlinked training simulator, whose loci all segregate in
+    the founders).
     The branch is drawn in proportion to that founder-era length, and the site is kept
     with probability proportional to the total founder-era length T_s of its genealogy, as infinite-
     sites mutation would weight it; a site not kept is returned monomorphic, so it fails the

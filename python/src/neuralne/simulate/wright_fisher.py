@@ -10,17 +10,20 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
   sit at random positions on a genetic map and gametes cross over (`simulate.linkage`).
 - Founders (generation 0) are drawn from a coalescent (standard neutral) allele-frequency
   distribution: the population frequency of a locus is i / 2N with P(i) proportional to 1/i,
-  i = 1..2N-1, and founder haplotypes are drawn independently with that frequency (Hardy-Weinberg
-  and linkage equilibrium). ONeSAMP also draws theta ~ U(4.8e-5, 4.8e-3), but for so small a
+  i = 1..2N-1 (Fu 1995, eq. 1), and founder haplotypes are drawn independently with that frequency
+  (Hardy-Weinberg and linkage equilibrium). That draw is itself a generation of drift, so these
+  founders are one generation on from those of `simulate.linkage`, which are the coalescent's own
+  sample. ONeSAMP also draws theta ~ U(4.8e-5, 4.8e-3), but for so small a
   per-locus theta it only sets the chance that a locus segregates; since loci are kept only if
   polymorphic, theta drops out and the 1/i spectrum is all that remains.
 - Migration test scenario (`migration`, `pulse` > 0): the population is one deme fed by a
   migrant pool (an infinite-island model). At each locus the pool has a neutral-spectrum
-  frequency p and the deme's founders a frequency drawn from Beta(p(1-F)/F, (1-p)(1-F)/F), so the
-  deme starts F_ST = F diverged from the pool (default: the island-model equilibrium
-  1 / (1 + 4 N m)). In every generation a fraction m of individuals, drawn at random, are
-  immigrants with pool haplotypes (Hardy-Weinberg, linkage equilibrium); a pulse adds a further
-  fraction in the generation before the first sample. Immigrants breed like residents, and
+  frequency p and the deme's founders a frequency drawn from Beta(p(1-F)/F, (1-p)(1-F)/F) (Balding
+  & Nichols 1995, eq. 9), so the deme starts F_ST = F diverged from the pool (default: the
+  island-model equilibrium 1 / (1 + 4 N m), for small m; Wright 1931, p. 128). In every
+  generation a fraction m of individuals, drawn at random, are immigrants with pool haplotypes
+  (Hardy-Weinberg, linkage equilibrium); a pulse adds a further fraction in the generation before
+  the first sample. Immigrants breed like residents, and
   sampled generations include them, so mixture LD from divergent migrants reaches the sample
   (Waples & England 2011). Truth is the local realized Ne:
   Crow & Denniston over the locally born offspring only.
@@ -158,7 +161,8 @@ class SimulatorConfig:
             drawn uniformly per dataset (Tallmon et al. 2008: 2-12; `simulate.microsat`).
         life_table: Age-structure scenario: name of a life table (`simulate.age_structure.
             life_table_by_name`); "" (default) = discrete generations, as in training. The
-            truth is then the realized Hill Ne of the pedigree and `duration` counts generations.
+            truth is then the pedigree's realized Ne by Hill's (1972) formula and `duration`
+            counts generations.
         sampling: Age-structure scenario: which individuals a sample is drawn from, "cohort"
             (one season's newborns), "adults" or "all" ages.
         burn_in: Age-structure scenario: generations added before the first sample, so founders
@@ -862,7 +866,7 @@ def _genotypes(packed: np.ndarray, members: np.ndarray, n_loci: int) -> np.ndarr
 def neutral_frequencies(
     n_copies: int, n_loci: int, rng: np.random.Generator, power: float = 1.0
 ) -> np.ndarray:
-    """Allele frequencies from the standard neutral (coalescent) site-frequency spectrum.
+    """Allele frequencies from the standard neutral site-frequency spectrum (Fu 1995, eq. 1).
 
     Args:
         n_copies: Gene copies in the founder population (2N).

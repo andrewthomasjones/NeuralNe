@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def negative_to_infinite(ne: ArrayLike) -> np.ndarray:
-    """Map negative Ne estimates to +inf, following the LDNe convention.
+    """Map negative Ne estimates to +inf, as NeEstimator reports them (Do et al. 2014).
 
     LD estimators return a negative Ne when the bias-corrected r^2 falls below its expectation
     under drift-free sampling; this is read as "no detectable drift", i.e. infinite Ne.

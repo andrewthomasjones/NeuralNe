@@ -9,7 +9,8 @@ sizes (two alleles per locus whatever theta is), so it cannot be used to simulat
 
 Choices the paper leaves open:
 - Founder alleles come from the standard coalescent of the founders' 2N gene copies with the
-  stepwise mutation model (SMM, +/- 1 repeat; msprime), one independent genealogy per locus
+  stepwise mutation model (SMM, +/- 1 repeat: Ohta & Kimura 1973), simulated by msprime
+  (Baumdicker et al. 2022), one independent genealogy per locus
   (unlinked loci in linkage equilibrium). The root allele sits mid-range in a wide bounded
   range, so the bounds never bind in practice.
 - No mutation in the 2-8 forward generations: at microsatellite rates (~1e-3 per generation)
