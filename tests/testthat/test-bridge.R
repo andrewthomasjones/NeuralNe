@@ -7,7 +7,8 @@ test_that("a request reaches Python with exact numbers, nulls and text", {
   version <- utils::packageVersion("NeuralNe")
   expect_identical(out$request, paste0(
     "{\"format\":1,\"caller\":\"NeuralNe ", version, "\",\"function\":\"echo\",\"arguments\":",
-    "{\"files\":[\"caf\u00e9.gen\"],\"generations\":null,\"seed\":1,\"share\":0.3,\"top\":\"Inf\",\"flag\":true}}"
+    "{\"files\":[\"caf\u00e9.gen\"],\"generations\":null,\"seed\":1,",
+    "\"share\":0.30000000000000004,\"top\":\"Inf\",\"flag\":true}}"
   ))
   expect_identical(out$threads, "unset")
 })
@@ -64,8 +65,10 @@ test_that("a Python package of another message format is refused, saying which s
 test_that("no answer from Python is an error that says why", {
   local_stand_in()
   expect_error(call_python("no_package"), "does not have the package", class = "NeuralNe_error_no_python")
-  error <- expect_error(call_python("die"), "exit status 9", class = "NeuralNe_error_stopped")
-  expect_match(conditionMessage(error), "Killed {here}", fixed = TRUE)
+  expect_warning(
+    expect_error(call_python("die"), "exit status 9.*Killed \\{here\\}", class = "NeuralNe_error_stopped"),
+    "3 loci dropped", class = "NeuralNe_warning_loci_dropped"
+  )
 })
 
 test_that("Python is stopped when the call is interrupted", {
@@ -78,15 +81,52 @@ test_that("Python is stopped when the call is interrupted", {
   })
   stopped <- tryCatch(call_python("wait", list(pid_file = pid_file)), interrupt = function(condition) "stopped")
   expect_identical(stopped, "stopped")
-  expect_false(as.integer(readLines(pid_file)) %in% ps::ps_pids())
+  pids <- as.integer(c(readLines(pid_file), readLines(paste0(pid_file, "-child"))))
+  expect_length(pids, 2L)
+  expect_false(any(pids %in% ps::ps_pids()))
 })
 
-test_that("Python does not see R's library folders or thread limits", {
+test_that("Python is ended even if the user interrupts the wait for it", {
+  seen <- new.env()
+  process <- list(
+    is_alive = function() TRUE, interrupt = function() NULL, wait = function(...) rlang::interrupt(),
+    kill_tree = function() assign("ended", TRUE, envir = seen)
+  )
+  local_mocked_bindings(on_windows = function() FALSE)
+  tryCatch(stop_python(process), interrupt = function(condition) NULL)
+  expect_true(seen$ended)
+})
+
+test_that("a run marks the install as in use, and leaves no temporary folder", {
+  local_stand_in()
+  home <- local_home()
+  folder <- fake_install(home, "ne-1", current = TRUE, days_old = 3.0)
+  # The stand-in runs whatever python_command() says, so the install's own Python need not work.
+  rscript <- file.path(R.home("bin"), "Rscript")
+  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  local_mocked_bindings(python_command = function(python) c(rscript, "--vanilla", script))
+  before <- list.files(tempdir(), pattern = "^neuralne-")
+  call_python("echo")
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(file.path(folder, "used")), units = "mins")), 5.0)
+  expect_identical(list.files(tempdir(), pattern = "^neuralne-"), before)
+})
+
+test_that("both packages use the same message format", {
+  codes <- test_path("..", "..", "python", "src", "neuralne", "codes.py")
+  skip_if_not(file.exists(codes), "the Python source is not here")
+  line <- grep("^MESSAGE_FORMAT", readLines(codes), value = TRUE)
+  expect_identical(sub("^[^=]*= *([0-9]+).*$", "\\1", line), as.character(message_format))
+})
+
+test_that("Python does not see R's library folders or thread limits, but does see the user's folders", {
+  ours <- file.path(R.home(), "lib")
   kept <- python_environment(c(
-    PATH = "/bin", LD_LIBRARY_PATH = "/R", DYLD_FALLBACK_LIBRARY_PATH = "/R", OMP_NUM_THREADS = "1",
-    MKL_NUM_THREADS = "1", KMP_DUPLICATE_LIB_OK = "TRUE", MY_OMP_X = "kept"
+    PATH = "/bin", R_JAVA_LD_LIBRARY_PATH = "/java", LD_LIBRARY_PATH = paste0(ours, ":/mine:/java"),
+    DYLD_FALLBACK_LIBRARY_PATH = ours, OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", MY_OMP_X = "kept"
   ))
-  expect_identical(kept, c(PATH = "/bin", MY_OMP_X = "kept"))
+  expect_identical(kept, c(
+    PATH = "/bin", R_JAVA_LD_LIBRARY_PATH = "/java", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept"
+  ))
 })
 
 test_that("the real Python package answers", {

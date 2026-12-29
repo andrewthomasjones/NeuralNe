@@ -5,7 +5,7 @@ python_version <- "3.13"
 uv_release <- "uv==0.14.0"
 
 # Installed files go up to 152 characters below an install's folder, and Windows allows 260 in all.
-longest_windows_home <- 90L
+longest_windows_home <- 88L
 
 # Another R session may still be using an install for this long after it last started Python.
 in_use_days <- 1L
@@ -16,8 +16,8 @@ in_use_days <- 1L
 #' **AI-written draft, awaiting review.**
 #' NeuralNe does its computing with the 'neuralne' 'Python' package.
 #' `install_neuralne()` installs it, with a 'Python' of its own, in a folder
-#' that only NeuralNe uses: no other 'Python' on the computer is changed or
-#' used. Nothing is ever installed without asking.
+#' that only NeuralNe uses: no other 'Python' on the computer is changed.
+#' Nothing is ever installed without asking.
 #'
 #' Run it again to update. The new install is tested before it replaces the
 #' old one, so if it fails the old one still works.
@@ -26,6 +26,9 @@ in_use_days <- 1L
 #' The folder is under [tools::R_user_dir()]. To use another one, set
 #' `options(NeuralNe.python_home = "folder")` before installing and in every
 #' session, for example in `.Rprofile`. To remove it, delete the folder.
+#'
+#' The installer, 'uv', is found or downloaded by the reticulate package, which
+#' keeps it in a cache of its own.
 #'
 #' @section Using your own Python:
 #' Install 'neuralne' there with `pip install neuralne`, then set
@@ -43,19 +46,26 @@ in_use_days <- 1L
 #'   a much larger download, and only matters on Linux and Windows.
 #' @param ask Ask before downloading? Must be `FALSE` in a script, as a sign
 #'   that the download is wanted.
-#' @return The path of the installed 'Python', invisibly.
+#' @param verbose Show each step?
+#' @return The path of the installed 'Python', invisibly, or `NULL` if the
+#'   answer was no.
 #' @examples
 #' # Asks first, and does nothing in a script
 #' if (interactive()) {
 #'   install_neuralne()
 #' }
 #' @export
-install_neuralne <- function(version = NULL, packages = NULL, gpu = FALSE, ask = TRUE) {
+install_neuralne <- function(
+  version = NULL, packages = NULL, gpu = FALSE, ask = TRUE, verbose = getOption("NeuralNe.verbose", TRUE)
+) {
   if (!rlang::is_bool(gpu)) {
     abort_neuralne("invalid_input", "{.arg gpu} must be `TRUE` or `FALSE`.")
   }
   if (!rlang::is_bool(ask)) {
     abort_neuralne("invalid_input", "{.arg ask} must be `TRUE` or `FALSE`.")
+  }
+  if (!rlang::is_bool(verbose)) {
+    abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.")
   }
   if (ask && !rlang::is_interactive()) {
     abort_neuralne("invalid_input", c(
@@ -70,7 +80,7 @@ install_neuralne <- function(version = NULL, packages = NULL, gpu = FALSE, ask =
     cli::cli_inform("Nothing was installed.")
     return(invisible(NULL))
   }
-  return(invisible(install(wanted, gpu)))
+  return(invisible(install(wanted, gpu, verbose)))
 }
 
 # What to give pip for 'neuralne' itself and any other packages named.
@@ -155,10 +165,10 @@ ask_to_install <- function(gpu) {
 }
 
 # Install into a new folder, test it, then switch to it. Returns its Python.
-install <- function(wanted = what_to_install(call = call), gpu = FALSE, call = rlang::caller_env()) {
+install <- function(wanted, gpu = FALSE, verbose = TRUE, call = rlang::caller_env()) {
   check_system(call = call)
   home <- python_home()
-  folder <- file.path(home, basename(tempfile("i")))
+  folder <- file.path(home, basename(tempfile("ne-")))
   if (!dir.create(folder, recursive = TRUE, showWarnings = FALSE)) {
     abort_neuralne("install", "Can't write in {.path {home}}.", call = call)
   }
@@ -171,7 +181,7 @@ install <- function(wanted = what_to_install(call = call), gpu = FALSE, call = r
 
   base <- file.path(folder, "python")
   python <- python_in(folder)
-  cli::cli_progress_step("Downloading Python {python_version}")
+  if (verbose) cli::cli_progress_step("Downloading Python {python_version}")
   run_uv(
     c(
       "python", "install", python_version, "--install-dir", shQuote(base), "--no-bin",
@@ -180,12 +190,17 @@ install <- function(wanted = what_to_install(call = call), gpu = FALSE, call = r
     folder, call
   )
   # Named in full: left to choose, uv could take a Python that is not ours and may go away.
-  pattern <- if (on_windows()) "cpython-*/python.exe" else paste0("cpython-*/bin/python", python_version)
-  found <- Sys.glob(file.path(base, pattern))[1L]
-  run_uv(c("venv", "--python", shQuote(found), shQuote(file.path(folder, "env"))), folder, call)
-  cli::cli_progress_step("Downloading and installing neuralne and PyTorch: this can take several minutes")
+  # Not with Sys.glob(), to which brackets in the path of the folder would be a pattern.
+  program <- if (on_windows()) "python.exe" else file.path("bin", paste0("python", python_version))
+  found <- file.path(list.files(base, pattern = "^cpython-", full.names = TRUE), program)
+  found <- found[file.exists(found)]
+  if (length(found) == 0L) {
+    abort_neuralne("install", "The downloaded Python is not where it should be, in {.path {base}}.", call)
+  }
+  run_uv(c("venv", "--python", shQuote(found[1L]), shQuote(file.path(folder, "env"))), folder, call)
+  if (verbose) cli::cli_progress_step("Downloading and installing neuralne and PyTorch: this can take several minutes")
   run_uv(pip_arguments(wanted, python, gpu), folder, call)
-  cli::cli_progress_step("Testing the install")
+  if (verbose) cli::cli_progress_step("Testing the install")
   test_install(python, call)
 
   # Renamed into place, so that another session never reads a half-written name.
@@ -197,7 +212,7 @@ install <- function(wanted = what_to_install(call = call), gpu = FALSE, call = r
   done <- TRUE
   unlink(file.path(folder, "downloads"), recursive = TRUE)
   remove_old_installs(home)
-  cli::cli_progress_done()
+  if (verbose) cli::cli_progress_done()
   return(python)
 }
 
@@ -223,10 +238,18 @@ run_uv <- function(arguments, folder, call) {
     "UV_EXCLUDE_NEWER", "UV_SYSTEM_PYTHON", "UV_PRERELEASE", "UV_RESOLUTION", "PYTHONPATH", "PYTHONHOME"
   )
   withr::local_envvar(stats::setNames(rep(NA_character_, length(unset)), unset))
-  out <- suppressWarnings(reticulate::uv_run_tool(
-    "uv", c(arguments, "--cache-dir", shQuote(file.path(folder, "downloads"))),
-    from = uv_release, python_version = python_version, stdout = TRUE, stderr = TRUE
-  ))
+  out <- tryCatch(
+    suppressWarnings(reticulate::uv_run_tool(
+      "uv", c(arguments, "--cache-dir", shQuote(file.path(folder, "downloads"))),
+      from = uv_release, python_version = python_version, stdout = TRUE, stderr = TRUE
+    )),
+    # Such as when uv itself can't be downloaded.
+    error = function(problem) {
+      said <- conditionMessage(problem)
+      attr(said, "status") <- 1L
+      return(said)
+    }
+  )
   status <- attr(out, "status")
   if (!is.null(status) && status != 0L) {
     said <- utils::tail(cli::ansi_strip(out[nzchar(out)]), 8L)
@@ -280,11 +303,12 @@ mark_used <- function(folder) {
   return(invisible(NULL))
 }
 
-# Remove installs that were replaced or cut short, unless a session may still be using one.
+# Remove installs that were replaced or cut short, unless a session may still be using one. The
+# user chooses the home, which may hold other things: only a folder with our name and mark is ours.
 remove_old_installs <- function(home) {
-  folders <- list.files(home, pattern = "^i[0-9a-f]+$", full.names = TRUE)
+  folders <- list.files(home, pattern = "^ne-[0-9a-f]+$", full.names = TRUE)
+  folders <- folders[file.exists(file.path(folders, "used"))]
   used <- file.mtime(file.path(folders, "used"))
-  used[is.na(used)] <- file.mtime(folders[is.na(used)])
   old <- difftime(Sys.time(), used, units = "days") > in_use_days
   unlink(folders[old & basename(folders) != basename(current_install(home))], recursive = TRUE)
   return(invisible(NULL))

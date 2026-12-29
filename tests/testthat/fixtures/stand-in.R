@@ -42,10 +42,14 @@ switch(
     quit(status = 1L)
   },
   die = {
+    say("@neuralne {\"event\":\"warning\",\"code\":\"loci_dropped\",\"message\":\"3 loci dropped\"}")
     message("Killed {here}")
     quit(status = 9L)
   },
   wait = {
+    # A child, as Python has workers, which must end with it.
+    child <- processx::process$new(file.path(R.home("bin"), "Rscript"), c("-e", "Sys.sleep(60L)"))
+    writeLines(as.character(child$get_pid()), paste0(given$pid_file, "-child"))
     writeLines(as.character(Sys.getpid()), given$pid_file)
     Sys.sleep(60L)
   }

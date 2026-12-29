@@ -5,6 +5,13 @@ local_uv <- function(status = 0L, frame = parent.frame()) {
   testthat::local_mocked_bindings(uv_run_tool = function(tool, args, ...) {
     calls$all[[length(calls$all) + 1L]] <- args
     calls$folder <- getwd()
+    calls$settings <- Sys.getenv(c("UV_TORCH_BACKEND", "UV_DEFAULT_INDEX"), NA)
+    if (args[1L] == "python") {
+      folder <- file.path(getwd(), "python", "cpython-3.13.9-here")
+      program <- if (on_windows()) file.path(folder, "python.exe") else file.path(folder, "bin", "python3.13")
+      dir.create(dirname(program), recursive = TRUE)
+      file.create(program)
+    }
     if (args[1L] == "venv") {
       dir.create(dirname(python_in(getwd())), recursive = TRUE)
       file.create(python_in(getwd()))
@@ -29,8 +36,8 @@ test_that("nothing is installed after a no", {
   uv <- local_uv()
   local_mocked_bindings(check_system = function(...) NULL)
   local_mocked_bindings(menu = function(...) 2L, .package = "utils")
-  shown <- capture_messages(expect_null(install_neuralne("1.0.0")))
-  expect_match(paste(shown, collapse = ""), "disk space.*Nothing was installed")
+  local_mocked_bindings(python_home = function() "HOME", install_size = function(...) c(download = 230L, disk = 1000L))
+  expect_snapshot(install_neuralne("1.0.0"))
   expect_length(uv$all, 0L)
   expect_length(list.files(home), 0L)
 })
@@ -56,8 +63,8 @@ test_that("systems without PyTorch are refused", {
   expect_null(try_with(system = "Darwin", machine = "arm64"))
   expect_error(try_with(system = "Darwin"), "Intel", class = "NeuralNe_error_install")
   expect_error(try_with(os = "linux-musl"), "musl", class = "NeuralNe_error_install")
-  expect_null(try_with(system = "Windows", home = strrep("a", 90L)))
-  expect_error(try_with(system = "Windows", home = strrep("a", 91L)), "too long", class = "NeuralNe_error_install")
+  expect_null(try_with(system = "Windows", home = strrep("a", 88L)))
+  expect_error(try_with(system = "Windows", home = strrep("a", 89L)), "too long", class = "NeuralNe_error_install")
 })
 
 test_that("only versions that were named may be less than a week old", {
@@ -73,8 +80,12 @@ test_that("only versions that were named may be less than a week old", {
 })
 
 test_that("a new install replaces the old one only once it has been tested", {
-  home <- local_home()
-  old <- fake_install(home, "i1", current = TRUE)
+  # Brackets, as in some folders on Windows, would be a pattern to Sys.glob().
+  home <- file.path(local_home(), "Documents [work]")
+  dir.create(home)
+  withr::local_options(NeuralNe.python_home = home)
+  withr::local_envvar(UV_TORCH_BACKEND = "cu126", UV_DEFAULT_INDEX = "https://mirror.example")
+  old <- fake_install(home, "ne-1", current = TRUE)
   uv <- local_uv()
   works <- FALSE
   local_mocked_bindings(
@@ -83,12 +94,13 @@ test_that("a new install replaces the old one only once it has been tested", {
   )
   expect_error(suppressMessages(install_neuralne("1.0.0", ask = FALSE)), "broken")
   expect_identical(find_python(), python_in(old))
-  expect_setequal(list.files(home), c("current.txt", "i1"))
+  expect_setequal(list.files(home), c("current.txt", "ne-1"))
 
   works <- TRUE
   python <- suppressMessages(install_neuralne("1.0.0", ask = FALSE))
   expect_identical(find_python(), python)
   expect_identical(python, python_in(uv$folder))
+  expect_identical(unname(uv$settings), c(NA, "https://mirror.example"))
   expect_true(dir.exists(old)) # used just now, perhaps by another session
   expect_identical(vapply(utils::tail(uv$all, 3L), `[[`, "", 1L), c("python", "venv", "pip"))
 })
@@ -104,6 +116,44 @@ test_that("a failed download is an error with the installer's own words, and lea
   expect_length(list.files(home), 0L)
 })
 
+test_that("the installer's not starting is an error of the same kind", {
+  local_home()
+  local_mocked_bindings(check_system = function(...) NULL, check_space = function(...) NULL)
+  local_mocked_bindings(uv_run_tool = function(...) stop("premature EOF", call. = FALSE), .package = "reticulate")
+  expect_error(
+    install_neuralne("1.0.0", ask = FALSE, verbose = FALSE), "premature EOF", class = "NeuralNe_error_install"
+  )
+})
+
+test_that("the steps are shown unless verbose is FALSE", {
+  local_home()
+  local_uv()
+  local_mocked_bindings(
+    check_system = function(...) NULL, check_space = function(...) NULL, test_install = function(...) NULL
+  )
+  expect_message(install_neuralne("1.0.0", ask = FALSE), "Testing the install")
+  expect_no_message(install_neuralne("1.0.0", ask = FALSE, verbose = FALSE))
+  withr::local_options(NeuralNe.verbose = FALSE)
+  expect_no_message(install_neuralne("1.0.0", ask = FALSE))
+  expect_error(install_neuralne(verbose = NA), "verbose", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("the system and the disk space are checked before anything is downloaded", {
+  home <- local_home()
+  rlang::local_interactive(TRUE)
+  uv <- local_uv()
+  local_mocked_bindings(
+    ask_to_install = function(gpu) stop("asked", call. = FALSE),
+    check_system = function(...) stop("no PyTorch here", call. = FALSE)
+  )
+  expect_error(install_neuralne("1.0.0"), "no PyTorch here")
+  local_mocked_bindings(check_system = function(...) NULL)
+  local_mocked_bindings(ps_disk_usage = function(...) list(available = 0.0), .package = "ps")
+  expect_error(install_neuralne("1.0.0", ask = FALSE), "too little disk space", class = "NeuralNe_error_install")
+  expect_length(uv$all, 0L)
+  expect_length(list.files(home), 0L)
+})
+
 test_that("too little disk space is an error", {
   local_mocked_bindings(ps_disk_usage = function(...) list(available = 500000000.0), .package = "ps")
   expect_null(check_space(tempdir(), 499.0, NULL))
@@ -112,19 +162,27 @@ test_that("too little disk space is an error", {
 
 test_that("old installs are removed, unless current or used in the last day", {
   home <- local_home()
-  fake_install(home, "i1", days_old = 3.0)
-  fake_install(home, "i2", days_old = 0.5)
-  fake_install(home, "i3", current = TRUE, days_old = 3.0)
-  dir.create(file.path(home, "mine"))
-  Sys.setFileTime(file.path(home, "mine"), Sys.time() - 3.0 * 86400.0)
+  fake_install(home, "ne-1", days_old = 3.0)
+  fake_install(home, "ne-2", days_old = 0.5)
+  fake_install(home, "ne-3", current = TRUE, days_old = 3.0)
+  mine <- c("i386", "ne-2024", "new")
+  for (name in mine) {
+    dir.create(file.path(home, name))
+    Sys.setFileTime(file.path(home, name), Sys.time() - 3.0 * 86400.0)
+  }
   remove_old_installs(home)
-  expect_setequal(list.files(home), c("current.txt", "i2", "i3", "mine"))
+  expect_setequal(list.files(home), c("current.txt", "ne-2", "ne-3", mine))
 })
 
 test_that("a new install must run, and use this package's message format", {
   out <- list(status = 0L, stdout = "neuralne 1.0.0 (message format 1)\n", stderr = "")
-  local_mocked_bindings(run = function(...) out, .package = "processx")
+  tried <- new.env()
+  local_mocked_bindings(run = function(command, args, ...) {
+    tried$all <- c(tried$all, args)
+    return(out)
+  }, .package = "processx")
   expect_null(test_install("py", NULL))
+  expect_match(paste(tried$all, collapse = " "), "import torch.*neuralne --version")
   out$stdout <- "neuralne 1.0.0 (message format 2)\n"
   expect_error(test_install("py", NULL), "does not work with this version", class = "NeuralNe_error_install")
   out <- list(status = 1L, stdout = "", stderr = "Traceback\nImportError: libgomp.so.1")

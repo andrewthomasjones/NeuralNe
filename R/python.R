@@ -12,7 +12,14 @@ on_windows <- function() {
 python_home <- function() {
   given <- getOption("NeuralNe.python_home")
   if (!is.null(given)) {
-    return(path.expand(given))
+    given <- path.expand(given)
+    if (!grepl("^([A-Za-z]:)?[/\\\\]", given)) {
+      # The install would be lost each time the working directory changed.
+      abort_neuralne(
+        "invalid_input", "{.code options(NeuralNe.python_home = )} must be a full path, not {.path {given}}."
+      )
+    }
+    return(given)
   }
   # On Windows "data" is in the roaming profile, which may be copied over a network at each login.
   kind <- if (on_windows()) "cache" else "data"
@@ -30,11 +37,11 @@ current_install <- function(home = python_home()) {
   if (!file.exists(marker)) {
     return(NULL)
   }
-  folder <- file.path(home, readLines(marker, n = 1L, warn = FALSE))
-  if (!file.exists(python_in(folder))) {
+  name <- readLines(marker, n = 1L, warn = FALSE)
+  if (length(name) == 0L || !nzchar(name) || !file.exists(python_in(file.path(home, name)))) {
     return(NULL)
   }
-  return(folder)
+  return(file.path(home, name))
 }
 
 # The Python to use, or NULL: the user's own if they name one, else the one `install_neuralne()` made.
@@ -50,7 +57,7 @@ find_python <- function() {
 # The one guard for examples, tests and vignettes that need Python.
 has_neuralne <- function() {
   python <- find_python()
-  return(!is.null(python) && file.exists(python))
+  return(!is.null(python) && utils::file_test("-f", python)) # not the folder of an environment
 }
 
 # The Python to use. If there is none, offer to install it, or say how.
@@ -66,6 +73,7 @@ require_python <- function(call = rlang::caller_env()) {
   if (!has_neuralne()) {
     if (rlang::is_interactive()) {
       wanted <- what_to_install(call = call)
+      check_system(call = call)
       cli::cli_inform("NeuralNe needs its Python package, which is not installed yet.")
       if (ask_to_install(gpu = FALSE)) {
         return(install(wanted, call = call))

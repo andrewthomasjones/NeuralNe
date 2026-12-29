@@ -4,7 +4,13 @@
 \alias{install_neuralne}
 \title{Install the Python package that NeuralNe uses}
 \usage{
-install_neuralne(version = NULL, packages = NULL, gpu = FALSE, ask = TRUE)
+install_neuralne(
+  version = NULL,
+  packages = NULL,
+  gpu = FALSE,
+  ask = TRUE,
+  verbose = getOption("NeuralNe.verbose", TRUE)
+)
 }
 \arguments{
 \item{version}{Version of 'neuralne' to install, such as \code{"1.0.0"}, or the
@@ -21,16 +27,19 @@ a much larger download, and only matters on Linux and Windows.}
 
 \item{ask}{Ask before downloading? Must be \code{FALSE} in a script, as a sign
 that the download is wanted.}
+
+\item{verbose}{Show each step?}
 }
 \value{
-The path of the installed 'Python', invisibly.
+The path of the installed 'Python', invisibly, or \code{NULL} if the
+answer was no.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
 NeuralNe does its computing with the 'neuralne' 'Python' package.
 \code{install_neuralne()} installs it, with a 'Python' of its own, in a folder
-that only NeuralNe uses: no other 'Python' on the computer is changed or
-used. Nothing is ever installed without asking.
+that only NeuralNe uses: no other 'Python' on the computer is changed.
+Nothing is ever installed without asking.
 }
 \details{
 Run it again to update. The new install is tested before it replaces the
@@ -41,6 +50,9 @@ old one, so if it fails the old one still works.
 The folder is under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}. To use another one, set
 \code{options(NeuralNe.python_home = "folder")} before installing and in every
 session, for example in \code{.Rprofile}. To remove it, delete the folder.
+
+The installer, 'uv', is found or downloaded by the reticulate package, which
+keeps it in a cache of its own.
 }
 
 \section{Using your own Python}{

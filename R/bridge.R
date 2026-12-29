@@ -20,9 +20,13 @@ call_python <- function(name, arguments = list(), on_progress = NULL, call = rla
   write_request(name, arguments, files[["request"]])
   process <- start_python(python, files)
   on.exit(stop_python(process), add = TRUE)
-  listen(process, on_progress)
+  given <- listen(process, on_progress)
 
   if (!file.exists(files[["result"]])) {
+    # The result repeats every warning, but there is none.
+    for (warning in given) {
+      warn_from_python(warning, call)
+    }
     abort_no_result(python, process$get_exit_status(), files[["log"]], call)
   }
   answer <- jsonlite::fromJSON(files[["result"]], simplifyVector = FALSE)
@@ -42,8 +46,9 @@ write_request <- function(name, arguments, path) {
     format = message_format, caller = paste("NeuralNe", utils::packageVersion("NeuralNe")),
     `function` = name, arguments = if (length(arguments)) arguments else stats::setNames(list(), character())
   )
-  # Infinity and NaN are written as strings, which Python expects.
-  json <- jsonlite::toJSON(request, auto_unbox = TRUE, null = "null", na = "string", digits = NA)
+  # Infinity and NaN are written as strings, which Python expects, and other numbers in the 17 digits
+  # that give back the same number.
+  json <- jsonlite::toJSON(request, auto_unbox = TRUE, null = "null", na = "string", digits = I(17L))
   connection <- file(path, "wb") # as bytes, or Windows would write in its own encoding
   on.exit(close(connection))
   writeLines(enc2utf8(json), connection, useBytes = TRUE)
@@ -59,9 +64,16 @@ python_command <- function(python) {
 # The environment variables for Python. R adds its own folders to where libraries are looked for, and
 # a session may limit threads, for R's sake: Python must see neither.
 python_environment <- function(inherited = Sys.getenv()) {
-  ours <- "^(LD_LIBRARY_PATH|DYLD_FALLBACK_LIBRARY_PATH|(OMP|MKL|KMP|OPENBLAS)_.*)$"
-  kept <- inherited[!grepl(ours, names(inherited))]
-  return(stats::setNames(as.character(kept), names(kept)))
+  kept <- stats::setNames(as.character(inherited), names(inherited))
+  java <- strsplit(kept["R_JAVA_LD_LIBRARY_PATH"], ":", fixed = TRUE)[[1L]]
+  for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
+    folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
+    folders <- folders[nzchar(folders) & !startsWith(folders, R.home()) & !folders %in% java]
+    kept[name] <- paste(folders, collapse = ":") # the user's own, which a cluster's Python may need
+  }
+  emptied <- endsWith(names(kept), "LIBRARY_PATH") & !nzchar(kept)
+  unwanted <- emptied | grepl("^(OMP|MKL|KMP|OPENBLAS)_", names(kept))
+  return(kept[!unwanted])
 }
 
 start_python <- function(python, files) {
@@ -77,8 +89,9 @@ start_python <- function(python, files) {
   ))
 }
 
-# Read what Python says until it ends.
+# Read what Python says until it ends. Returns the warnings it gave.
 listen <- function(process, on_progress) {
+  given <- list()
   ended <- FALSE
   while (!ended) {
     # Looked at first: what was written just before the end is then still read.
@@ -89,23 +102,25 @@ listen <- function(process, on_progress) {
       event <- jsonlite::fromJSON(substring(line, nchar(event_prefix) + 1L), simplifyVector = FALSE)
       if (identical(event$event, "progress") && !is.null(on_progress)) {
         on_progress(event)
+      } else if (identical(event$event, "warning")) {
+        given <- c(given, list(event))
       }
     }
     # Not until the output closes: if the system ended Python, its workers would hold that open.
     ended <- !alive && length(said) == 0L
   }
-  return(invisible(NULL))
+  return(given)
 }
 
 # Make sure that a run is over: it is still going if the user interrupted R, and if the system ended
 # Python then its workers may be.
 stop_python <- function(process) {
+  on.exit(process$kill_tree()) # also if the user interrupts the wait
   # On Windows Python never gets the interrupt; its checkpoints survive being ended.
   if (process$is_alive() && !on_windows()) {
     process$interrupt()
     process$wait(stop_wait * 1000L)
   }
-  process$kill_tree()
   return(invisible(NULL))
 }
 
