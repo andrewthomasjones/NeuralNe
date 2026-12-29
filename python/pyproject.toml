@@ -83,7 +83,7 @@ markers = ["slow: long-running; excluded from the default run"]
 
 [tool.coverage.run]
 source = ["neuralne"]
-patch = ["subprocess", "_exit"]  # count what runs only in child processes, which may end at once
+patch = ["subprocess"]  # count what runs only in child processes
 branch = true
 
 [tool.coverage.report]
