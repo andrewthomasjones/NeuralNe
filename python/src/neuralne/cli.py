@@ -1,6 +1,8 @@
 """The `neuralne` command: estimate, train, check, simulate and look after the cache."""
 
 import argparse
+import inspect
+import re
 import sys
 import warnings
 from collections.abc import Sequence
@@ -24,7 +26,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
         # In a file or a pipe Windows uses an old encoding, and a name it lacks would be an error.
         sys.stdout.reconfigure(encoding="utf-8")
-    options = vars(_parser().parse_args(argv))
+    arguments = sys.argv[1:] if argv is None else argv
+    # The defaults are the functions' own, which take seconds to load.
+    asks_for_help = not {"-h", "--help"}.isdisjoint(arguments)
+    options = vars(_parser(asks_for_help).parse_args(arguments))
     command = options.pop("command")
     from neuralne import remote
 
@@ -40,14 +45,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             COMMANDS[command](options)
         except (ValueError, OSError) as error:
-            print(f"{_clear_line()}neuralne: {error}", file=sys.stderr)
+            message = _as_options(str(error))
+            print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
             return 1
         except RuntimeError as error:
             from neuralne.simulate.wright_fisher import SimulationError
 
             if not isinstance(error, SimulationError):
                 raise
-            print(f"{_clear_line()}neuralne: {error}", file=sys.stderr)
+            message = _as_options(str(error))
+            print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
             return 1
         except KeyboardInterrupt:
             print(f"{_clear_line()}neuralne: stopped", file=sys.stderr)
@@ -62,8 +69,9 @@ def _estimate(options: dict[str, Any]) -> None:
         options: Arguments of `estimate_ne`.
     """
     estimates = neuralne.estimate_ne(**_with_training(options), progress=_show_progress)
-    print("\t".join(["data", "ne", *(f"{end}_{100 * i.level:g}" for i in estimates[0].intervals
-                                     for end in ("lower", "upper")), "model"]))  # fmt: skip
+    limits = [f"{end}_{100 * interval.level:g}"
+              for interval in estimates[0].intervals for end in ("lower", "upper")]  # fmt: skip
+    print("\t".join(["dataset", "estimate", *limits, "model"]))
     for each in estimates:
         ends = [f"{end:.1f}" for i in each.intervals for end in (i.lower, i.upper)]
         print("\t".join([each.label, f"{each.estimate:.1f}", *ends, str(each.model.directory)]))
@@ -97,7 +105,7 @@ def _simulate(options: dict[str, Any]) -> None:
     sizes = options.pop("sample_size")
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
     simulated = neuralne.simulate_pop(**options)
-    print("data\tne\trealized_ne")
+    print("path\tne\trealized_ne")
     print(f"{simulated.path}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
 
 
@@ -111,9 +119,22 @@ def _cache(options: dict[str, Any]) -> None:
     if options.get("clear"):
         print(f"freed {neuralne.clear_cache(folder) / 1e6:.1f} MB")
         return
-    print(neuralne.cached_models(folder).to_csv(sep="\t", index=False), end="")
+    models = neuralne.cached_models(folder)
+    print(models.map(_as_text).to_csv(sep="\t", index=False), end="")
     for kind, size in neuralne.cache_size(folder).items():
         print(f"{kind}: {size / 1e6:.1f} MB", file=sys.stderr)
+
+
+def _as_text(cell: Any) -> Any:
+    """A table's cell without Python's brackets.
+
+    Args:
+        cell: A value, or several.
+
+    Returns:
+        Several values with commas between them; any other as it is.
+    """
+    return ", ".join(map(str, cell)) if isinstance(cell, list | tuple) else cell
 
 
 COMMANDS = {
@@ -137,6 +158,24 @@ def _with_training(options: dict[str, Any]) -> dict[str, Any]:
     names = [name for name in ("network", "max_steps") if name in options]
     training = neuralne.TrainingOptions(**{name: options.pop(name) for name in names})
     return {**options, "training": training}
+
+
+def _as_options(text: str) -> str:
+    """A message with the settings it names written as this command's options.
+
+    Args:
+        text: The message.
+
+    Returns:
+        The message with, for example, "--max-sims" for "max_sims".
+    """
+    # Only names with an underscore: the others are ordinary words too.
+    names = {"max_steps", *inspect.signature(neuralne.estimate_ne).parameters,
+             *inspect.signature(neuralne.simulate_pop).parameters}  # fmt: skip
+    for name in names:
+        if "_" in name:
+            text = re.sub(rf"\b{name}\b", f"--{name.replace('_', '-')}", text)
+    return text
 
 
 def _clear_line() -> str:
@@ -170,7 +209,7 @@ def _show_warning(message: Warning | str, *_: Any) -> None:
     Args:
         message: The warning.
     """
-    print(f"{_clear_line()}neuralne: warning: {message}", file=sys.stderr)
+    print(f"{_clear_line()}neuralne: warning: {_as_options(str(message))}", file=sys.stderr)
 
 
 def _number_or_word(text: str) -> int | str:
@@ -224,8 +263,28 @@ def _limit(text: str) -> float | None:
     return None if text == "none" else float(text)
 
 
-def _parser() -> argparse.ArgumentParser:
+def _show_defaults(command: argparse.ArgumentParser, *sources: Any) -> None:
+    """Add the defaults to the help of a command's options.
+
+    Args:
+        command: The command.
+        sources: The functions or classes that hold the defaults, under the options' names.
+    """
+    defaults = {name: parameter.default for source in sources
+                for name, parameter in inspect.signature(source).parameters.items()}  # fmt: skip
+    for action in command._actions:
+        value = defaults.get(action.dest)
+        # None means different things: the option's own help says what.
+        if action.option_strings and action.nargs != 0 and value not in (None, inspect._empty):
+            text = " ".join(map(str, value)) if isinstance(value, tuple) else value
+            action.help += f" (default: {text})"
+
+
+def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     """Describe the command line.
+
+    Args:
+        with_defaults: Whether the options' help says what their defaults are.
 
     Returns:
         The parser.
@@ -277,14 +336,14 @@ def _parser() -> argparse.ArgumentParser:
 
     estimate = commands.add_parser("estimate", parents=[data, train], help="estimate Ne", **unset)
     estimate.add_argument("--ci", nargs="+", type=float, metavar="LEVEL",
-                          help="levels of the credible intervals, such as 0.95")  # fmt: skip
+                          help="levels of the credible intervals (default: 0.95)")  # fmt: skip
     estimate.add_argument("--model", nargs="+", type=Path, metavar="FOLDER",
                           help="trained models to use")  # fmt: skip
     commands.add_parser("train", parents=[data, train], help="train a model and keep it", **unset)
     check = commands.add_parser(
         "check", parents=[data], help="compare data with simulations", **unset
     )
-    check.add_argument("-n", type=int, help="datasets to simulate")
+    check.add_argument("-n", type=int, help="datasets to simulate (default: 200)")
 
     simulate = commands.add_parser("simulate", help="simulate a genepop file", **unset)
     simulate.add_argument("path", type=Path, help="file to write")
@@ -312,4 +371,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("result", type=Path)
     run.add_argument("--stop-with-parent", action="store_true",
                      help="end when stdin closes (it must be a pipe)")  # fmt: skip
+    if with_defaults:
+        # The commands share the options of `data` and `train`.
+        _show_defaults(data, neuralne.estimate_ne)
+        _show_defaults(train, neuralne.estimate_ne, neuralne.TrainingOptions)
+        _show_defaults(simulate, neuralne.simulate_pop)
     return parser

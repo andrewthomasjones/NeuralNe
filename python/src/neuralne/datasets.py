@@ -10,6 +10,7 @@ from typing import Literal
 
 import numpy as np
 
+from neuralne.checks import choice, number, several, whole
 from neuralne.events import about, warn
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
@@ -18,6 +19,10 @@ from neuralne.simulate.filters import passing_loci
 logger = logging.getLogger(__name__)
 
 DEFAULT_SNP_MAF = 0.05
+
+# Simulating each generation takes time: a thousand of them, about 40 s a dataset at an Ne of 2000.
+MAX_GAP = 1000
+MAX_GENERATION = 1_000_000  # they may count from any year or generation
 
 
 Markers = Literal["auto", "microsatellites", "snps"]
@@ -109,30 +114,74 @@ def read_datasets(
         One dataset over time if `generations` is given, else one per population.
 
     Raises:
+        FileNotFoundError: If there is no such file.
         ValueError: If there are no files, they have different loci, or what is said about the
             markers is unknown, contradictory or does not fit the data.
     """
-    paths = [Path(files)] if isinstance(files, str | Path) else [Path(f) for f in files]
-    if not paths:
-        raise ValueError("no genepop files given")
-    read = [(path, read_genepop(path)) for path in paths]
+    paths = _paths(files)
+    labels = _labels(paths)
+    read = [(label, read_genepop(path)) for label, path in zip(labels, paths, strict=True)]
     if generations is not None:
-        label = ", ".join(path.name for path in paths)
+        label = ", ".join(labels)
         with about(label):
             # Settled from all the samples together: each file alone may show only two alleles.
             data = _marked(_same_loci(read), label, [data.title for _, data in read], markers)
         times = sampling_times(generations, len(data.populations))
         return [Dataset(label, data, times, 0.0, files=tuple(paths))]
     out = []
-    for path, whole in read:
-        with about(path.name):
+    for path, (file, whole_file) in zip(paths, read, strict=True):
+        with about(file):
             # Settled from the whole file: one population may show fewer alleles.
-            data = _marked(whole, path.name, [whole.title], markers)
+            data = _marked(whole_file, file, [whole_file.title], markers)
         many = len(data.populations) > 1
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
-            label = f"{path.name}, population {k + 1}" if many else path.name
+            label = f"{file}, population {k + 1}" if many else file
             one = replace(data, populations=[block], names=[names])
             out.append(Dataset(label, one, (), 0.0, files=(path,), population=k + 1))
+    return out
+
+
+def _paths(files: str | Path | Sequence[str | Path]) -> list[Path]:
+    """The files as paths.
+
+    Args:
+        files: One genepop file or several. "~" is the home folder.
+
+    Returns:
+        A path for each.
+
+    Raises:
+        ValueError: If there are none, one is not a path, or one is given twice.
+    """
+    given = several("files", files)
+    if not given:
+        raise ValueError("no genepop files given")
+    if wrong := [each for each in given if not isinstance(each, str | Path) or not str(each)]:
+        raise ValueError(f"files must be the paths of genepop files, got {wrong[0]!r}")
+    paths = [Path(each).expanduser() for each in given]
+    whole_paths = [path.resolve() for path in paths]
+    for k, path in enumerate(whole_paths):
+        if path in whole_paths[:k]:
+            raise ValueError(f"files has {paths[k]} twice")
+    return paths
+
+
+def _labels(paths: Sequence[Path]) -> list[str]:
+    """A name for each file that tells it apart from the others.
+
+    Args:
+        paths: Different files.
+
+    Returns:
+        Their names, with as many of the folders they are in as it takes.
+    """
+    full = [path.resolve().parts for path in paths]
+    out = []
+    for path, parts in zip(paths, full, strict=True):
+        length = 1
+        while sum(other[-length:] == parts[-length:] for other in full) > 1:
+            length += 1
+        out.append(path.name if length == 1 else Path(*parts[-length:]).as_posix())
     return out
 
 
@@ -202,8 +251,7 @@ def _stated(label: str, titles: Sequence[str], markers: Markers) -> bool | None:
     Raises:
         ValueError: If `markers` is not a known word, or the files' tags differ.
     """
-    if markers not in ("auto", *TAGS):
-        raise ValueError(f"markers must be 'auto', 'microsatellites' or 'snps', got {markers!r}")
+    choice("markers", markers, ("auto", *TAGS))
     tags = {
         kind
         for title in titles
@@ -231,10 +279,31 @@ def _maf(data: GenepopData, maf: float | None) -> float:
 
     Returns:
         The minor-allele frequency filter.
+
+    Raises:
+        ValueError: If it is not a frequency a rarer allele can have.
     """
     if maf is not None:
-        return maf
+        return check_maf(maf)
     return 0.0 if is_microsat(data) else DEFAULT_SNP_MAF
+
+
+def check_maf(maf: float) -> float:
+    """A minor-allele frequency filter as a plain number.
+
+    Args:
+        maf: The filter asked for.
+
+    Returns:
+        The filter.
+
+    Raises:
+        ValueError: If it is not a frequency a rarer allele can have.
+    """
+    lowest = number("maf", maf)
+    if not 0 <= lowest < 0.5:
+        raise ValueError(f"maf must be at least 0 and below 0.5, got {lowest:g}")
+    return lowest
 
 
 def sampling_times(generations: Sequence[int], n_samples: int) -> tuple[int, ...]:
@@ -248,19 +317,26 @@ def sampling_times(generations: Sequence[int], n_samples: int) -> tuple[int, ...
         The same, as plain whole numbers.
 
     Raises:
-        ValueError: If the generations are not whole, increasing, one per sample and at least two.
+        ValueError: If the generations are not whole, increasing, one per sample and at least two,
+            or two samples are too far apart.
     """
+    generations = several("generations", generations)
     if len(generations) != n_samples:
         raise ValueError(
             f"generations needs one value per sample: got {len(generations)} for {n_samples}"
         )
     if n_samples < 2:
         raise ValueError("generations is for samples taken at different times: give at least two")
-    if any(int(g) != g for g in generations):
-        raise ValueError(f"generations must be whole numbers, got {list(generations)}")
-    times = tuple(int(g) for g in generations)
+    try:
+        times = tuple(whole("generations", each, -MAX_GENERATION, MAX_GENERATION)
+                      for each in generations)  # fmt: skip
+    except ValueError as error:
+        raise ValueError(f"generations must be whole numbers, got {generations}") from error
     if min(gaps_between(times)) < 1:
         raise ValueError(f"generations must increase from sample to sample, got {generations}")
+    if max(gaps_between(times)) > MAX_GAP:
+        raise ValueError(f"samples can be at most {MAX_GAP} generations apart, got generations "
+                         f"{generations}")  # fmt: skip
     return times
 
 
@@ -276,11 +352,11 @@ def gaps_between(generations: Sequence[int]) -> tuple[int, ...]:
     return tuple(later - earlier for earlier, later in pairwise(generations))
 
 
-def _same_loci(read: list[tuple[Path, GenepopData]]) -> GenepopData:
+def _same_loci(read: list[tuple[str, GenepopData]]) -> GenepopData:
     """Join files into one dataset, matching loci by name.
 
     Args:
-        read: The files, in time order.
+        read: The files by their labels, in time order.
 
     Returns:
         Every population of every file, with the first file's order of loci.
@@ -288,15 +364,15 @@ def _same_loci(read: list[tuple[Path, GenepopData]]) -> GenepopData:
     Raises:
         ValueError: If a file repeats a locus name, or the files do not have the same loci.
     """
-    first_path, first = read[0]
+    first_file, first = read[0]
     populations, names = [], []
-    for path, data in read:
+    for file, data in read:
         if len(read) > 1 and len(set(data.loci)) < len(data.loci):
-            raise ValueError(f"{path.name} repeats locus names, so files can't be matched by locus")
+            raise ValueError(f"{file} repeats locus names, so files can't be matched by locus")
         if set(data.loci) != set(first.loci):
             differ = sorted(set(data.loci) ^ set(first.loci))
             raise ValueError(
-                f"{path.name} and {first_path.name} have different loci ({len(differ)} are in "
+                f"{file} and {first_file} have different loci ({len(differ)} are in "
                 f"only one of them, such as {differ[0]!r})"
             )
         order = list(range(len(first.loci)))
@@ -323,9 +399,15 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
         ValueError: If `missing_cutoff` is out of range, no locus passes the filter, or fewer than
             two individuals are left in a sample.
     """
+    missing_cutoff = number("missing_cutoff", missing_cutoff)
     if not 0 < missing_cutoff <= 1:
-        raise ValueError(f"missing_cutoff must be above 0 and at most 1, got {missing_cutoff}")
+        raise ValueError(f"missing_cutoff must be above 0 and at most 1, got {missing_cutoff:g}")
     data = dataset.data
+    for k, block in enumerate(data.populations):
+        if len(block) < 2:
+            where = f"sample {k + 1} has" if len(data.populations) > 1 else "there is"
+            raise ValueError(f"{dataset.label}: {where} only one individual: at least two are "
+                             "needed")  # fmt: skip
     maf = _maf(data, maf)
     if not is_microsat(data) and not passing_loci(to_counts(data), maf, 0.0).any():
         raise ValueError(

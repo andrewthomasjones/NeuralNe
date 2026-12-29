@@ -134,6 +134,11 @@ def test_every_error_code_is_published():
         ("estimate_ne", {"files": "a.gen", "ci": 95}, "invalid_input", "ci must be between"),
         ("estimate_ne", {"file": "a.gen"}, "invalid_input", "unexpected keyword argument|missing"),
         ("train_ne_model", {"files": "a", "training": {"speed": 9}}, "invalid_input", "speed"),
+        ("train_ne_model", {"files": "a", "training": [1]}, "invalid_input", "mapping"),
+        ("estimate_ne", {"files": 5}, "invalid_input", "files must be"),
+        ("estimate_ne", {"files": None}, "invalid_input", "files must be"),
+        ("estimate_ne", {"files": "a.gen", "cache": "yes"}, "invalid_input", "cache must be"),
+        ("check_data", {"files": "a.gen", "n": 0}, "invalid_input", "n must be"),
         ("eval", {}, "invalid_input", "no function 'eval'"),
     ],
 )
@@ -266,12 +271,23 @@ def test_estimate_on_the_command_line(folder, capsys):
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
     header, row = (line.split("\t") for line in shown.out.splitlines())
-    assert header == ["data", "ne", "lower_50", "upper_50", "lower_95", "upper_95", "model"]
+    assert header == [
+        "dataset",
+        "estimate",
+        "lower_50",
+        "upper_50",
+        "lower_95",
+        "upper_95",
+        "model",
+    ]
     (direct,) = neuralne.estimate_ne(folder / "a.gen", model=directory)
     assert (row[0], row[1], row[-1]) == ("a.gen", f"{direct.estimate:.1f}", directory)
     assert float(row[4]) < float(row[2]) < float(row[1]) < float(row[3]) < float(row[5])
     assert main(["cache", "--cache-dir", str(folder / "cli-cache")]) == 0
-    assert directory in capsys.readouterr().out
+    names, kept = (line.split("\t") for line in capsys.readouterr().out.splitlines())
+    kept = dict(zip(names, kept, strict=True))
+    assert (kept["directory"], kept["sample_sizes"]) == (directory, "10")
+    assert kept["prior"] == "10.0, 900.0"
     assert main(["cache", "--clear", "--cache-dir", str(folder / "cli-cache")]) == 0
     assert "freed" in capsys.readouterr().out
     assert neuralne.cached_models(folder / "cli-cache").empty
@@ -282,7 +298,7 @@ def test_simulate_and_check_on_the_command_line(folder, capsys):
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
                  "--linkage", "2-4"]) == 0  # fmt: skip
     header, row = (line.split("\t") for line in capsys.readouterr().out.splitlines())
-    assert (header, row[:2]) == (["data", "ne", "realized_ne"], [path, "50"])
+    assert (header, row[:2]) == (["path", "ne", "realized_ne"], [path, "50"])
     assert 20 < float(row[2]) < 120
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
                  "--markers", "microsatellites"]) == 0  # fmt: skip
@@ -310,8 +326,23 @@ def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatc
 def test_command_line_errors_are_one_line(folder, capsys):
     assert main(["estimate", str(folder / "a.gen"), "--ci", "95"]) == 1
     assert capsys.readouterr().err.startswith("neuralne: ci must be between 0 and 1")
+    assert main(["estimate", str(folder / "a.gen"), "--max-sims", "0"]) == 1
+    assert capsys.readouterr().err.startswith("neuralne: --max-sims must be a whole number")
     with pytest.raises(SystemExit):
         main(["estimate"])
+
+
+def test_help_says_what_the_defaults_are(capsys):
+    for command, said in (
+        ("estimate", ("10 2000", "0.95", "3600", "default: default", "exact")),
+        ("check", ("200", "10 2000")),
+        ("simulate", ("unlinked", "snps")),
+    ):
+        with pytest.raises(SystemExit):
+            main([command, "--help"])
+        shown = " ".join(capsys.readouterr().out.split())
+        for value in said:
+            assert f"default: {value.removeprefix('default: ')})" in shown
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")

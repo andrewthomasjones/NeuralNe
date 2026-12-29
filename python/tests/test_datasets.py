@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
-from neuralne.datasets import load_datasets
+from neuralne.datasets import load_datasets, sampling_times
 from neuralne.events import NeWarning
 from neuralne.io import GenepopData, from_alleles, from_counts, is_microsat, write_genepop
 from neuralne.settings import ModelSettings, plan_model
@@ -271,3 +271,61 @@ def test_ordinary_microsatellites_need_not_be_named(tmp_path):
     codes[:, :5] = np.minimum(codes[:, :5], 101)  # up to half the loci may have only two alleles
     (dataset,) = load_datasets(write_genepop(tmp_path / "m.gen", from_alleles([codes])))
     assert is_microsat(dataset.data)
+
+
+def test_files_of_one_name_are_told_apart(tmp_path):
+    """Regression: both were "x.gen", and a warning about the second was lost."""
+    sample = counts(8, 10, 4)
+    sample[3] = -1
+    paths = []
+    for folder in ("a/z", "b/z", "c"):
+        (tmp_path / folder).mkdir(parents=True)
+        paths.append(write(tmp_path / folder / "x.gen", [sample]))
+    codes, datasets = says(load_datasets, paths, markers="snps")
+    assert [d.label for d in datasets] == ["a/z/x.gen", "b/z/x.gen", "c/x.gen"]
+    assert codes == ["individuals_dropped"] * 3
+    assert load_datasets(paths[0], markers="snps")[0].label == "x.gen"
+    with pytest.raises(ValueError, match="twice"):
+        load_datasets([paths[0], paths[0].parent / ".." / "z" / "x.gen"])
+
+
+def test_a_file_in_the_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    write(tmp_path / "x.gen", [counts(8, 10, 4)])
+    assert load_datasets("~/x.gen", markers="snps")[0].label == "x.gen"
+
+
+def test_one_individual_is_too_few(tmp_path):
+    path = write(tmp_path / "a.gen", [counts(8, 10, 4), counts(1, 10, 5)])
+    with pytest.raises(ValueError, match="population 2: there is only one individual: at least"):
+        load_datasets(path, maf=0.0, markers="snps")
+    with pytest.raises(ValueError, match=r"a\.gen: sample 2 has only one individual"):
+        load_datasets(path, generations=[0, 1], maf=0.0, markers="snps")
+
+
+def test_samples_very_far_apart_are_refused():
+    assert sampling_times([5, 1005], 2) == (5, 1005)
+    assert sampling_times(np.array([1.0, 3.0]), 2) == (1, 3)
+    with pytest.raises(ValueError, match="at most 1000 generations apart"):
+        sampling_times([5, 1006], 2)
+    with pytest.raises(ValueError, match="one value per sample: got 1 for 2"):
+        sampling_times(3, 2)
+
+
+@pytest.mark.parametrize("maf", [-0.1, 0.5, float("nan"), "low"])
+def test_impossible_frequency_filters_are_refused(tmp_path, maf):
+    path = write(tmp_path / "a.gen", [counts(8, 10, 4)])
+    with pytest.raises(ValueError, match="maf must be"):
+        load_datasets(path, maf=maf, markers="snps")
+
+
+def test_files_in_utf_16_and_haploid_ones(tmp_path):
+    path = write(tmp_path / "a.gen", [counts(8, 10, 4)])
+    text = path.read_text()
+    for encoding in ("utf-16-le", "utf-16-be"):
+        path.write_bytes(("\ufeff" + text).encode(encoding))
+        assert len(load_datasets(path, markers="snps")[0].data.loci) == 10
+    path.write_text("t\nL1\nPop\na , 01\n")
+    with pytest.raises(ValueError, match="haploid data can't be used"):
+        load_datasets(path)

@@ -1,3 +1,4 @@
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,9 +8,12 @@ import pytest
 from neuralne.datasets import Dataset
 from neuralne.io import from_alleles, from_counts
 from neuralne.settings import (
+    MAX_TEMPORARY_FOLDER,
     ModelSettings,
+    RunSettings,
     TrainingOptions,
     cache_root,
+    check_computer,
     linkage_fields,
     plan_model,
 )
@@ -108,11 +112,71 @@ def test_min_sample_size_out_of_range(snps, size):
         ({"sampling": "III"}, "sampling must be"),
         ({"min_sample_size": "any"}, "min_sample_size must be"),
         ({"max_sims": "lots"}, "max_sims must be"),
+        ({"max_sims": 0}, "max_sims must be a whole number of at least 1"),
+        ({"max_sims": 640.5}, "max_sims must be a whole number"),
+        ({"min_sample_size": 8.5}, "min_sample_size must be a whole number"),
+        ({"founders": "many"}, "founders must be"),
+        ({"prior": (1, 100)}, "a larger Ne, from 2 to 100000, got 1 and 100"),
+        ({"prior": (10, 1e9)}, r"from 2 to 100000, got 10 and 1e\+09"),
+        ({"prior": 100}, "prior must be two numbers"),
+        ({"prior": (10, float("nan"))}, "prior must be"),
+        ({"missing_range": (0.2, 0.1)}, "missing_range must be a lower and a higher rate"),
+        ({"missing_range": (0, 1)}, "missing_range must be"),
     ],
 )
-def test_unknown_words_are_refused(bad, message):
+def test_settings_that_make_no_sense_are_refused(bad, message):
     with pytest.raises(ValueError, match=message):
         ModelSettings(**bad)
+
+
+def test_a_missing_range_must_hold_the_datas_own_rate(snps):
+    """Regression: training went on for an hour, for a model that didn't suit the data."""
+    for bad in ((0.02, 0.2), (0, 0.005)):
+        with pytest.raises(ValueError, match=r"^one: missing_range .* with a rate of 0.01$"):
+            plan_model(snps, ModelSettings(missing_range=bad))
+    assert plan_model(snps, ModelSettings(missing_range=(0.01, 0.2))).simulator.missing_range
+
+
+def test_founders_and_max_sims_that_do_not_suit_the_rest(snps):
+    with pytest.raises(ValueError, match="only for linked loci: set linkage"):
+        plan_model(snps, ModelSettings(founders="coalescent"))
+    with pytest.raises(ValueError, match=r"at least batch_size \(64\), got 63"):
+        plan_model(snps, ModelSettings(max_sims=63))
+    assert plan_model(snps, ModelSettings(max_sims=64)).simulation_cap == 64
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ({"cores": 0}, "cores must be a whole number of at least 1"),
+        ({"cores": 1.5}, "cores must be a whole number"),
+        ({"cache": 1}, "cache must be True or False"),
+        ({"cache_dir": ""}, "cache_dir must be a folder's path"),
+        ({"max_time": "long"}, "max_time must be a number"),
+        ({"options": {"batch_size": 8}}, "training must be a TrainingOptions"),
+    ],
+)
+def test_run_settings_that_make_no_sense_are_refused(bad, message):
+    with pytest.raises(ValueError, match=message):
+        RunSettings(**bad)
+
+
+def test_what_the_computer_lacks_is_said_before_training(monkeypatch):
+    monkeypatch.setattr("torch.cuda.is_available", lambda: False)
+    with pytest.raises(ValueError, match="device is 'cuda', which this computer does not have"):
+        check_computer(TrainingOptions(device="cuda"), 2)
+    monkeypatch.setattr("torch.cuda.is_available", lambda: True)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "x" * (MAX_TEMPORARY_FOLDER - 1))
+    check_computer(TrainingOptions(device="cuda"), 2)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such limit")
+def test_a_temporary_folder_with_a_long_path_is_refused(monkeypatch):
+    """Regression: PyTorch could not make its socket there, and training hung or failed."""
+    monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "x" * MAX_TEMPORARY_FOLDER)
+    with pytest.raises(OSError, match="Set the environment variable TMPDIR"):
+        check_computer(TrainingOptions(), 2)
+    check_computer(TrainingOptions(), 1)  # no other processes
 
 
 def test_linkage_errors(microsats):
@@ -122,18 +186,26 @@ def test_linkage_errors(microsats):
         linkage_fields(0, [])
     with pytest.raises(ValueError, match="linkage is for SNPs"):
         plan_model(microsats, ModelSettings(linkage=5))
-    for bad in (5.0, (2, 3, 4), (2, 3.5)):
-        with pytest.raises(ValueError, match="linkage must be 'unlinked', a whole number"):
+    for bad in (5.5, True, None, (2, 3, 4), (2, 3.5), (8, 8), (9, 8), (0, 5)):
+        with pytest.raises(ValueError, match="linkage must be 'unlinked', a number of chromo"):
             linkage_fields(bad, [])
+    assert linkage_fields(5.0, []) == linkage_fields([5], []) == {"chromosomes": 5}
 
 
 def test_training_options_are_checked(snps):
     with pytest.raises(ValueError, match="network must be 'small', 'default' or 'large'"):
         TrainingOptions(network="huge")
-    with pytest.raises(ValueError, match=r"augment takes 'flip' and 'permute', got \['spin'\]"):
+    with pytest.raises(ValueError, match="augment must be 'flip' or 'permute', got 'spin'"):
         TrainingOptions(augment=("spin",))
-    with pytest.raises(ValueError, match=r"augment takes a tuple, such as \('flip',\)"):
-        TrainingOptions(augment="flip")
+    for name, bad in (("n_calibration", 0), ("n_validation", 0), ("max_steps", 0), ("patience", 0),
+                      ("eval_every", 1.5), ("batch_size", 0), ("lr_cuts", -1), ("lr_factor", 1),
+                      ("learning_rate", 0), ("learning_rate", "fast"), ("grad_clip", 0),
+                      ("device", "gpu"), ("resume", "no")):  # fmt: skip
+        with pytest.raises(ValueError, match=f"^{name} must be"):
+            TrainingOptions(**{name: bad})
+    with pytest.raises(ValueError, match="can't 'permute' linked loci"):
+        plan_model(snps, ModelSettings(linkage=4), TrainingOptions(augment="permute"))
+    assert TrainingOptions(augment="flip") == TrainingOptions(augment=["flip"])
     flip = TrainingOptions(augment=("flip",))
     for unlimited in ("auto", None):
         with pytest.raises(ValueError, match="set max_sims to a number"):

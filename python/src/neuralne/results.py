@@ -73,10 +73,11 @@ class NeModel:
         Raises:
             FileNotFoundError: If the folder holds no model.
         """
-        record = Path(directory) / "meta.json"
+        directory = Path(directory).expanduser()
+        record = directory / "meta.json"
         if not record.is_file():
             raise FileNotFoundError(f"there is no trained model in {directory}")
-        return cls(Path(directory), json.loads(record.read_text()), reused)
+        return cls(directory, json.loads(record.read_text()), reused)
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -191,6 +192,8 @@ class NeEstimate:
         intervals: One credible interval per level asked for.
         posterior: The posterior of log10 Ne before it is cut off, a mixture of normal
             distributions: its "weights", "means" and "sds".
+        outside_prior: The shares of the posterior that were cut off, below the prior's smallest
+            Ne and above its largest.
         sample_sizes: Individuals used in each sample.
         n_loci: Loci used.
         generations: When each sample was taken (empty for one sample).
@@ -208,6 +211,7 @@ class NeEstimate:
     estimate: float
     intervals: tuple[NeInterval, ...]
     posterior: dict[str, list[float]]
+    outside_prior: tuple[float, float]
     sample_sizes: tuple[int, ...]
     n_loci: int
     generations: tuple[int, ...]
@@ -280,7 +284,10 @@ class SimulatedPop:
         # The tag tells whoever reads the file what the loci are, since the alleles may not.
         title = f"Simulated by neuralne {TAGS[self.markers]}"
         names = [list(sample) for sample in self.individuals]
-        return write_genepop(path, GenepopData(title, list(self.loci), list(self.genotypes), names))
+        return write_genepop(
+            Path(path).expanduser(),
+            GenepopData(title, list(self.loci), list(self.genotypes), names),
+        )
 
 
 def posterior_quantiles(

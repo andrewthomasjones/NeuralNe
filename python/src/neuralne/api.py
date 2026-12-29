@@ -2,23 +2,26 @@
 
 import logging
 import math
+import multiprocessing
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
-from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import pandas as pd
+import torch
 
 from neuralne.cache import describe_request, find_model, remove_outdated, save_request
+from neuralne.checks import choice, number, several, whole
 from neuralne.datacheck import prior_predictive_check
 from neuralne.datasets import (
     DEFAULT_SNP_MAF,
-    TAGS,
     Dataset,
     Markers,
+    check_maf,
     filter_dataset,
     gaps_between,
     load_datasets,
@@ -40,12 +43,15 @@ from neuralne.results import (
     posterior_quantiles,
 )
 from neuralne.settings import (
+    MAX_NE,
+    MIN_NE,
     Linkage,
     ModelPlan,
     ModelSettings,
+    RunSettings,
     Sampling,
     TrainingOptions,
-    cache_root,
+    check_computer,
     check_seed,
     linkage_fields,
     plan_model,
@@ -64,9 +70,9 @@ Model = NeModel | str | Path
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
 
-# More of a posterior than this beyond one of the prior's limits is worth a warning: it is where
-# the end of the usual 95 % interval would have been outside too.
-NOTABLE_TAIL = 0.025
+# A mixture of normals always has some probability beyond the prior's limits. Any that would show
+# in the percentage given is worth a warning.
+VISIBLE_TAIL = 0.001
 
 
 # FIXME_AI
@@ -125,10 +131,10 @@ def estimate_ne(
             model is trained at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
             file with columns `locus` and `chromosome`.
-        prior: Smallest and largest population size to simulate. The posterior of Ne is cut off
-            there, with a warning if a notable part of it lay outside. The Ne of a simulated
-            population varies a little around its size, so set the limits well beyond the values
-            you think likely.
+        prior: Smallest and largest population size to simulate, from 2 to 100000. The posterior
+            of Ne is cut off there, with a warning if a visible part of it lay outside. The Ne of
+            a simulated population varies a little around its size, so set the limits well beyond
+            the values you think likely. A larger upper limit takes more time and memory.
         maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
             and no filter for microsatellites.
         min_sample_size: Smallest sample size the model should also cover, or "exact" to train
@@ -148,32 +154,36 @@ def estimate_ne(
         cache_dir: Folder for models and simulations. By default the user's cache folder.
         model: Models from `train_ne_model`, or their folders, to use in place of training: one
             for everything, or one for each estimate. Settings that describe training are then
-            ignored.
+            checked, but not used.
         progress: A function to call with a `Progress` as simulation and training go on.
 
     Returns:
         One estimate over time if `generations` is given, else one for each population.
 
     Raises:
+        FileNotFoundError: If there is no such file, or no model in a folder given as `model`.
         ValueError: If the data or a setting can't be used; the message says why.
+        OSError: If a file can't be read or written, or the temporary folder can't be used.
+        RuntimeError: If no data like these can be simulated with these settings, or a process
+            that simulates them stops.
     """
+    _refuse_in_worker()
     levels = _levels(ci)
-    seed = check_seed(seed)
-    with listening(progress):
+    # Checked even if a model is given: a mistake in a setting that is ignored is still a mistake.
+    settings = ModelSettings(
+        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+    )
+    run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
+    with listening(progress), _threads(run.cores):
         if model is not None:
             return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        settings = ModelSettings(
-            sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
-        )
-        options = training or TrainingOptions()
         # Every plan is made before any training: a mistake in the last file shows up at once.
-        plans = [plan_model(dataset, settings, options) for dataset in datasets]
+        plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
         out = []
         for dataset, plan in zip(datasets, plans, strict=True):
             with about(dataset.label, dataset.population):
-                trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
-                out.append(_estimate(dataset, trained, levels))
+                out.append(_estimate(dataset, _train(dataset, plan, run), levels))
         return out
 
 
@@ -229,20 +239,24 @@ def train_ne_model(
         One model if `generations` is given, else one for each population.
 
     Raises:
+        FileNotFoundError: If there is no such file.
         ValueError: If the data or a setting can't be used; the message says why.
+        OSError: If a file can't be read or written, or the temporary folder can't be used.
+        RuntimeError: If no data like these can be simulated with these settings, or a process
+            that simulates them stops.
     """
-    seed = check_seed(seed)
-    with listening(progress):
+    _refuse_in_worker()
+    settings = ModelSettings(
+        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+    )
+    run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
+    with listening(progress), _threads(run.cores):
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        settings = ModelSettings(
-            sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
-        )
-        options = training or TrainingOptions()
-        plans = [plan_model(dataset, settings, options) for dataset in datasets]
+        plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
         out = []
         for dataset, plan in zip(datasets, plans, strict=True):
             with about(dataset.label, dataset.population):
-                out.append(_train(dataset, plan, options, max_time, cores, seed, cache, cache_dir))
+                out.append(_train(dataset, plan, run))
         return out
 
 
@@ -301,9 +315,11 @@ def check_data(
         - `kin`: closest relationship to the earlier sample, on average (SNPs)
 
     Raises:
+        FileNotFoundError: If there is no such file.
         ValueError: If the data or a setting can't be used; the message says why.
+        RuntimeError: If no data like these can be simulated with these settings.
     """
-    seed = check_seed(seed)
+    seed, n = check_seed(seed), whole("n", n, 1)
     settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
     tables = []
     with listening():
@@ -343,7 +359,7 @@ def simulate_pop(
     **AI-written draft, awaiting review.**
 
     Args:
-        ne: Population size to simulate, at least 2. Half are female and half male, so it is
+        ne: Population size to simulate, from 2 to 100000. Half are female and half male, so it is
             rounded to the nearest even number, and an odd number up. The realized Ne varies a
             little around it.
         sample_size: Individuals sampled, or one number for each sample over time.
@@ -363,13 +379,20 @@ def simulate_pop(
 
     Raises:
         ValueError: If a setting can't be used; the message says why.
+        OSError: If the file can't be written.
+        RuntimeError: If no such data can be simulated, such as too few loci left by `maf`.
     """
     seed = check_seed(seed)
-    if markers not in TAGS:
-        raise ValueError(f"markers must be 'snps' or 'microsatellites', got {markers!r}")
-    if not 2 <= ne < math.inf:
-        raise ValueError(f"ne must be at least 2, and finite, got {ne}")
-    sizes = (sample_size,) if isinstance(sample_size, Integral) else tuple(sample_size)
+    choice("markers", markers, ("snps", "microsatellites"))
+    choice("sampling", sampling, ("I", "II"))
+    ne = number("ne", ne)
+    if not MIN_NE <= ne <= MAX_NE:
+        raise ValueError(f"ne must be from {MIN_NE} to {MAX_NE}, got {ne:g}")
+    n_loci = whole("n_loci", n_loci, 2)
+    sizes = tuple(whole("sample_size", size, 2) for size in several("sample_size", sample_size))
+    missing_rate = number("missing_rate", missing_rate)
+    if not 0 <= missing_rate < 1:
+        raise ValueError(f"missing_rate must be at least 0 and below 1, got {missing_rate:g}")
     if generations is None and len(sizes) > 1:
         raise ValueError("several sample sizes are samples over time: give their generations")
     times = () if generations is None else sampling_times(generations, len(sizes))
@@ -382,7 +405,7 @@ def simulate_pop(
     if linked and design.is_microsat:
         raise ValueError("linkage is for SNPs: microsatellites are simulated unlinked")
     config = SimulatorConfig(
-        maf=maf if maf is not None else 0.0 if design.is_microsat else DEFAULT_SNP_MAF,
+        maf=check_maf(maf) if maf is not None else 0.0 if design.is_microsat else DEFAULT_SNP_MAF,
         missing_rate=missing_rate,
         founders="coalescent" if linked else "independent",
         sampling_plan=sampling,
@@ -403,6 +426,37 @@ def simulate_pop(
         realized_ne=dataset.ne,
     )
     return simulated if path is None else replace(simulated, path=simulated.write_genepop(path))
+
+
+def _refuse_in_worker() -> None:
+    """Refuse to start in a process that another one is starting.
+
+    Raises:
+        RuntimeError: If a script is being read again by the first process it started itself.
+    """
+    if getattr(multiprocessing.current_process(), "_inheriting", False):
+        raise RuntimeError(
+            "training starts other processes, and each reads your script first. Put the calls in "
+            'it under `if __name__ == "__main__":`, so that only the script itself runs them'
+        )
+
+
+@contextmanager
+def _threads(cores: int) -> Iterator[None]:
+    """Keep PyTorch to some of the cores in this block, and leave it as it was.
+
+    Args:
+        cores: Processor cores to use.
+
+    Yields:
+        Nothing.
+    """
+    before = torch.get_num_threads()
+    torch.set_num_threads(cores)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(before)
 
 
 def _estimate_with(
@@ -522,8 +576,10 @@ def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
     Raises:
         ValueError: If there are several models, but not one for each dataset.
     """
-    several = [model] if isinstance(model, NeModel | str | Path) else list(model)
-    loaded = [each if isinstance(each, NeModel) else NeModel.load(each) for each in several]
+    given = several("model", model)
+    if wrong := [each for each in given if not isinstance(each, NeModel | str | Path)]:
+        raise ValueError(f"model must be from train_ne_model, or its folder, got {wrong[0]!r}")
+    loaded = [each if isinstance(each, NeModel) else NeModel.load(each) for each in given]
     if len(loaded) == 1:
         return loaded * n
     if len(loaded) != n:
@@ -541,11 +597,13 @@ def _levels(ci: float | Sequence[float]) -> tuple[float, ...]:
         The levels.
 
     Raises:
-        ValueError: If a level is not between 0 and 1.
+        ValueError: If a level is not between 0 and 1, or is given twice.
     """
-    levels = (float(ci),) if isinstance(ci, int | float) else tuple(float(level) for level in ci)
+    levels = tuple(number("ci", level) for level in several("ci", ci))
     if not levels or not all(0 < level < 1 for level in levels):
         raise ValueError(f"ci must be between 0 and 1, such as 0.95, got {ci}")
+    if len(set(levels)) < len(levels):
+        raise ValueError(f"ci has the same level twice: {ci}")
     return levels
 
 
@@ -569,65 +627,57 @@ def _samples_seen(dataset: Dataset) -> list[np.ndarray]:
 def _train(
     dataset: Dataset,
     plan: ModelPlan,
-    options: TrainingOptions,
-    max_time: float | None,
-    cores: int,
-    seed: int,
-    cache: bool,
-    cache_dir: str | Path | None,
+    run: RunSettings,
 ) -> NeModel:
     """Train the planned model, or find it already trained.
 
     Args:
         dataset: The dataset, for messages.
         plan: The model to train.
-        options: Training options.
-        max_time: Longest training time in seconds, or None.
-        cores: Processor cores to use.
-        seed: Seed of the simulations and the network.
-        cache: Whether a model already trained will do.
-        cache_dir: Folder for models and simulations, or None for the user's cache folder.
+        run: How to train, and where models are kept.
 
     Returns:
         The model.
 
     Raises:
-        ValueError: If `cores` is below 1, or `max_time` is not above 0.
+        RuntimeError: If a process that simulates data stops.
     """
-    if cores < 1:
-        raise ValueError(f"cores must be at least 1, got {cores}")
-    if max_time is not None:
-        max_time = float(max_time)  # infinity is "Inf" in the JSON that R and Python exchange
-        if not max_time > 0:  # nor if it is not a number
-            raise ValueError(f"max_time must be above 0, or None for no limit, got {max_time}")
-        max_time = None if math.isinf(max_time) else max_time
-    root = cache_root(cache_dir)
-    request = describe_request(plan, options, max_time, seed)
+    options, root = run.options, run.cache_dir
+    request = describe_request(plan, options, run.max_time, run.seed)
     remove_outdated(root)
-    if cache and (found := find_model(root, request)):
+    if run.cache and (found := find_model(root, request)):
         logger.info("%s: using the model already trained in %s", dataset.label, found.directory)
         _warn_if_cut_short(found)
         return found
-    home = root / "models" / plan.key(options, seed)
+    check_computer(options, run.cores)
+    home = root / "models" / plan.key(options, run.seed)
     logger.info("%s: training a model", dataset.label)
-    fit = fit_design(
-        plan.design,
-        plan.network,
-        options.train_config(max_time, seed),
-        home,
-        seed=seed,
-        batch_size=options.batch_size,
-        n_validation=options.n_validation,
-        n_calibration=options.n_calibration,
-        prior=plan.prior,
-        simulator=plan.simulator,
-        budget=CoreBudget.auto(cores),
-        pool=plan.pool,
-        pool_dir=root / "simulations",
-        augment=options.augment,
-        checkpoint_dir=root / "checkpoints" if options.resume else None,
-        simulation_cap=plan.simulation_cap,
-    )
+    try:
+        fit = fit_design(
+            plan.design,
+            plan.network,
+            options.train_config(run.max_time, run.seed),
+            home,
+            seed=run.seed,
+            batch_size=options.batch_size,
+            n_validation=options.n_validation,
+            n_calibration=options.n_calibration,
+            prior=plan.prior,
+            simulator=plan.simulator,
+            budget=CoreBudget.auto(run.cores),
+            pool=plan.pool,
+            pool_dir=root / "simulations",
+            augment=options.augment,
+            checkpoint_dir=root / "checkpoints" if options.resume else None,
+            simulation_cap=plan.simulation_cap,
+        )
+    except RuntimeError as error:
+        if not str(error).startswith("DataLoader worker"):
+            raise
+        raise RuntimeError(
+            "a process that simulates data stopped: the messages above may say why. The computer "
+            "may have too little memory for these settings"
+        ) from error
     save_request(home, request)
     trained = NeModel.load(fit.directory, reused=False)
     _warn_if_cut_short(trained)
@@ -646,19 +696,33 @@ def _warn_if_cut_short(model: NeModel) -> None:
              "more")  # fmt: skip
 
 
-def _warn_if_cut_at_prior(posterior: dict[str, list[float]], prior: tuple[float, float]) -> None:
-    """Warn if cutting the posterior off at the prior's limits changes it notably.
+def _warn_if_cut_at_prior(shares: tuple[float, float], prior: tuple[float, float]) -> None:
+    """Warn if a visible part of the posterior is cut off at the prior's limits.
 
     Args:
-        posterior: The posterior of log10 Ne before it is cut off.
+        shares: The probability below the lower limit, and above the upper one.
         prior: Smallest and largest Ne.
     """
-    sides = zip(outside_prior(posterior, prior), ("below", "above"), prior, strict=True)
-    cut = [f"{share:.0%} {way} {limit:g}" for share, way, limit in sides if share > NOTABLE_TAIL]
-    if cut:
-        warn("posterior_cut_at_prior", f"cut off the part of the posterior outside the prior's "
-             f"limits ({' and '.join(cut)}): Ne may lie there too, so consider a wider "
-             "prior")  # fmt: skip
+    below, above = (share >= VISIBLE_TAIL for share in shares)
+    low, high = prior
+    cut, wider, final = [], [], []
+    if below:
+        cut.append(f"{shares[0]:.1%} below {low:g}")
+        if low > MIN_NE:
+            wider.append(f"starts below {low:g}")
+        else:
+            final.append(f"{MIN_NE} is the smallest Ne there can be")
+    if above:
+        cut.append(f"{shares[1]:.1%} above {high:g}")
+        if high < MAX_NE:
+            wider.append(f"ends above {high:g}")
+        else:
+            final.append(f"{MAX_NE} is the largest Ne that can be simulated")
+    if not cut:
+        return
+    advice = [f"consider running it again with a prior that {' and '.join(wider)}"] if wider else []
+    warn("posterior_cut_at_prior", f"cut off the part of the posterior outside the prior's limits "
+         f"({' and '.join(cut)}): {'; '.join(advice + final)}")  # fmt: skip
 
 
 def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
@@ -678,7 +742,8 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
         "means": result.raw["means_log10"],
         "sds": result.raw["sds_log10"],
     }
-    _warn_if_cut_at_prior(posterior, model.prior)
+    outside = outside_prior(posterior, model.prior)
+    _warn_if_cut_at_prior(outside, model.prior)
     tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
     median, *ends = posterior_quantiles(posterior, [0.5, *tails], model.prior)
     described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
@@ -698,6 +763,7 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
             NeInterval(level, ends[2 * i], ends[2 * i + 1]) for i, level in enumerate(levels)
         ),
         posterior=posterior,
+        outside_prior=outside,
         sample_sizes=described.design.sample_sizes,
         n_loci=described.design.n_loci,
         generations=dataset.generations,
