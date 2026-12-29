@@ -26,7 +26,7 @@ from neuralne.datasets import (
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
 from neuralne.events import Listener, about, listening, warn
-from neuralne.io import from_alleles, from_counts, write_genepop
+from neuralne.io import from_alleles, from_counts, is_microsat, write_genepop
 from neuralne.io.describe import describe
 from neuralne.results import (
     NeEstimate,
@@ -377,6 +377,7 @@ def _estimate_with(
     datasets = read_datasets(files, generations, markers)
     out = []
     for dataset, trained in zip(datasets, _given(model, len(datasets)), strict=True):
+        _same_markers(dataset, trained)
         # The data must be filtered as the model's simulations were.
         maf = trained.meta["simulator"]["maf"]
         kept = filter_dataset(dataset, maf, missing_cutoff)
@@ -384,6 +385,26 @@ def _estimate_with(
             _warn_if_cut_short(trained)
             out.append(_estimate(kept, trained, levels))
     return out
+
+
+def _same_markers(dataset: Dataset, model: NeModel) -> None:
+    """Refuse a model trained on the other type of marker.
+
+    Args:
+        dataset: The data, their marker type settled.
+        model: The model given for them.
+
+    Raises:
+        ValueError: If the types differ.
+    """
+    kinds = {True: "microsatellites", False: "SNPs"}
+    data, trained = is_microsat(dataset.data), bool(model.meta["design"].get("alleles"))
+    if data != trained:
+        raise ValueError(
+            f"{dataset.label}: the loci are taken to be {kinds[data]}, but the model was trained "
+            f"on {kinds[trained]}: use another model or, if the loci are {kinds[trained]}, set "
+            "markers"
+        )
 
 
 def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:

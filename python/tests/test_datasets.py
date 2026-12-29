@@ -167,6 +167,10 @@ SEVERAL = np.random.default_rng(6).integers(100, 106, (10, 6, 2))
         ("Sharks", "microsatellites", True, ["all_biallelic"]),
         ("Sharks [microsatellites]", "auto", True, ["all_biallelic"]),
         ("Sharks [snps]", "auto", False, []),
+        ("Sharks [microsatellite]", "auto", True, ["all_biallelic"]),
+        ("[ Microsats ] Sharks", "auto", True, ["all_biallelic"]),
+        ("Sharks [SNP]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
+        ("Sharks, microsatellites", "auto", False, []),
         ("Sharks [SNPs]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
         ("Sharks [Microsatellites]", "snps", False, ["marker_tag_ignored"]),
         ("Sharks [SNPs]", "snps", False, []),
@@ -185,7 +189,9 @@ def test_snps_with_more_than_two_alleles_are_refused(tmp_path, title, markers):
     codes = BIALLELIC.copy()
     codes[0, 3] = 4
     path = titled(tmp_path / "a.gen", [codes], title)
-    with pytest.raises(ValueError, match=r"SNPs, but 1 of 6 loci have more than two .* 'loc4'"):
+    with pytest.raises(
+        ValueError, match=r"^a.gen: .* SNPs, but 1 of 6 loci have more than two .* 'loc4'"
+    ):
         load_datasets(path, markers=markers)
 
 
@@ -197,11 +203,16 @@ def test_microsatellites_with_several_alleles_need_no_warning(tmp_path):
 
 
 def test_tags_of_several_files(tmp_path):
-    one = titled(tmp_path / "a.gen", [SEVERAL], "x [microsatellites]")
-    two = titled(tmp_path / "b.gen", [SEVERAL], "x")
-    assert load_datasets([one, two], [0, 1])[0].data.microsat
-    three = titled(tmp_path / "c.gen", [SEVERAL], "x [SNPs]")
-    with pytest.raises(ValueError, match=r"say both \[microsatellites\] and \[SNPs\]: set markers"):
+    # Two alleles at most, so that only a tag can make them microsatellites.
+    one = titled(tmp_path / "a.gen", [BIALLELIC], "x [microsatellites]")
+    two = titled(tmp_path / "b.gen", [BIALLELIC], "x")
+    codes, (dataset,) = says(load_datasets, [two, one], [0, 1])
+    assert (codes, dataset.data.microsat) == (["all_biallelic"], True)
+    three = titled(tmp_path / "c.gen", [BIALLELIC], "x [SNPs]")
+    with pytest.raises(
+        ValueError,
+        match=r"^a.gen, c.gen: .* say both \[microsatellites\] and \[SNPs\]: set markers",
+    ):
         load_datasets([one, three], [0, 1])
 
 

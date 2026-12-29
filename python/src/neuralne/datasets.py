@@ -1,6 +1,7 @@
 """The user's genepop files as the datasets to estimate: one per population, or one over time."""
 
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
@@ -22,6 +23,8 @@ DEFAULT_SNP_MAF = 0.05
 Markers = Literal["auto", "microsatellites", "snps"]
 # What the title line of a genepop file, which is free text, can hold to say what the loci are.
 TAGS = {"microsatellites": "[microsatellites]", "snps": "[SNPs]"}
+# Tags as people may write them: "[SNP]", "[microsat]", "[ Microsatellites ]".
+_WRITTEN = {"microsatellites": r"\[\s*microsat(ellite)?s?\s*\]", "snps": r"\[\s*snps?\s*\]"}
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,8 @@ def load_datasets(
         One dataset over time if `generations` is given, else one per population.
 
     Raises:
-        ValueError: If a setting is out of range, or the files have different loci.
+        ValueError: If a setting is out of range, the files have different loci, or what is said
+            about the markers does not fit the data.
     """
     return [
         filter_dataset(dataset, maf, missing_cutoff)
@@ -94,7 +98,8 @@ def read_datasets(
         One dataset over time if `generations` is given, else one per population.
 
     Raises:
-        ValueError: If there are no files, or they have different loci.
+        ValueError: If there are no files, they have different loci, or what is said about the
+            markers is unknown, contradictory or does not fit the data.
     """
     paths = [Path(files)] if isinstance(files, str | Path) else [Path(f) for f in files]
     if not paths:
@@ -104,14 +109,14 @@ def read_datasets(
         label = ", ".join(path.name for path in paths)
         with about(label):
             # Settled from all the samples together: each file alone may show only two alleles.
-            data = _marked(_same_loci(read), [data.title for _, data in read], markers)
+            data = _marked(_same_loci(read), label, [data.title for _, data in read], markers)
         gaps = generation_gaps(generations, len(data.populations))
         return [Dataset(label, data, gaps, 0.0)]
     out = []
     for path, whole in read:
         with about(path.name):
             # Settled from the whole file: one population may show fewer alleles.
-            data = _marked(whole, [whole.title], markers)
+            data = _marked(whole, path.name, [whole.title], markers)
         many = len(data.populations) > 1
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
             label = f"{path.name}, population {k + 1}" if many else path.name
@@ -120,11 +125,12 @@ def read_datasets(
     return out
 
 
-def _marked(data: GenepopData, titles: Sequence[str], markers: Markers) -> GenepopData:
+def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Markers) -> GenepopData:
     """The data with their marker type settled, from what is said about them or their alleles.
 
     Args:
         data: A whole file, or every sample over time.
+        label: Names the data in errors.
         titles: The title lines of the files, which may hold a tag such as "[SNPs]".
         markers: The marker type the user gave, or "auto".
 
@@ -134,7 +140,7 @@ def _marked(data: GenepopData, titles: Sequence[str], markers: Markers) -> Genep
     Raises:
         ValueError: If they are said to be SNPs, but a locus has more than two alleles.
     """
-    microsat = _stated(titles, markers)
+    microsat = _stated(label, titles, markers)
     if microsat is None:
         return replace(data, microsat=is_microsat(data))
     pooled = np.concatenate(data.populations)
@@ -148,16 +154,17 @@ def _marked(data: GenepopData, titles: Sequence[str], markers: Markers) -> Genep
              "alleles: check that they are not SNPs")  # fmt: skip
     if many and not microsat:
         raise ValueError(
-            f"the data are said to be SNPs, but {len(many)} of {len(data.loci)} loci have more "
-            f"than two alleles, such as {many[0]!r}"
+            f"{label}: the loci are said to be SNPs, but {len(many)} of {len(data.loci)} loci have "
+            f"more than two alleles, such as {many[0]!r}"
         )
     return replace(data, microsat=microsat)
 
 
-def _stated(titles: Sequence[str], markers: Markers) -> bool | None:
+def _stated(label: str, titles: Sequence[str], markers: Markers) -> bool | None:
     """What the user or the files say the markers are.
 
     Args:
+        label: Names the data in errors.
         titles: The title lines of the files.
         markers: The marker type the user gave, or "auto". It goes before the files' own tags.
 
@@ -169,14 +176,21 @@ def _stated(titles: Sequence[str], markers: Markers) -> bool | None:
     """
     if markers not in ("auto", *TAGS):
         raise ValueError(f"markers must be 'auto', 'microsatellites' or 'snps', got {markers!r}")
-    tags = {kind for title in titles for kind, tag in TAGS.items() if tag.lower() in title.lower()}
+    tags = {
+        kind
+        for title in titles
+        for kind, tag in _WRITTEN.items()
+        if re.search(tag, title, re.IGNORECASE)
+    }
     if markers != "auto":
         if tags - {markers}:
             warn("marker_tag_ignored", f"the file says {TAGS[(tags - {markers}).pop()]}, but "
                  f"markers is {markers!r}, which is used")  # fmt: skip
         return markers == "microsatellites"
     if len(tags) > 1:
-        raise ValueError("the title lines say both [microsatellites] and [SNPs]: set markers")
+        raise ValueError(
+            f"{label}: the title lines say both [microsatellites] and [SNPs]: set markers"
+        )
     return tags == {"microsatellites"} if tags else None
 
 
