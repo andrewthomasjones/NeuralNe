@@ -316,7 +316,8 @@ def check_data(
     with listening():
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
             plan = plan_model(dataset, settings)
-            samples = [sample[:, dataset.seen] for sample in dataset.samples]
+            seen = dataset.seen
+            samples = [sample[:, seen] for sample in dataset.samples]
             with about(dataset.label, dataset.population):
                 table = prior_predictive_check(
                     samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed

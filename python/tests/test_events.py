@@ -166,6 +166,16 @@ def test_genotypes_missing_only_at_unused_loci_are_not_mentioned(tmp_path):
     assert "missing_rate_rounded" not in [w.code for w in found]
 
 
+def test_a_missing_genotype_at_an_unused_locus_with_a_repeated_name_is_not_mentioned(tmp_path):
+    counts = np.random.default_rng(1).integers(0, 3, (20, 150)).astype(np.int8)
+    counts[:, 0] = 0  # no variation, so unused, and the only missing genotype
+    counts[3, 0] = -1
+    names = ["loc2", *(f"loc{i}" for i in range(2, 151))]  # the first two share a name
+    path = write_genepop(tmp_path / "a.gen", from_counts([counts], names))
+    _, found = caught(plan_model, load_datasets(path, maf=0.0)[0], ModelSettings())
+    assert "missing_rate_rounded" not in [w.code for w in found]
+
+
 def test_a_warning_survives_pickling():
     warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen", 2)))
     assert (warning.code, warning.label, warning.population) == ("a_code", "a.gen", 2)
