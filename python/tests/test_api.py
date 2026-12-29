@@ -12,6 +12,7 @@ from neuralne import provenance
 from neuralne.estimators import NPEEstimator
 from neuralne.io import is_microsat, read_genepop, to_counts
 from neuralne.results import NeModel, posterior_quantiles
+from neuralne.train import CoreBudget
 
 QUICK = {
     "network": "small",
@@ -90,6 +91,53 @@ def test_a_given_model_is_used_without_training(simulated, estimated, monkeypatc
     model = str(estimate.model.directory) if as_path else estimate.model
     (again,) = neuralne.estimate_ne(simulated.path, model=model, maf=0.4)
     assert again.estimate == estimate.estimate
+
+
+def test_one_model_for_each_population(tmp_path, options, monkeypatch):
+    rng = np.random.default_rng(8)
+    samples = [rng.integers(0, 3, (n, 20)).astype(np.int8) for n in (8, 10)]
+    path = neuralne.io.write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(samples))
+    models = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path)
+    monkeypatch.setattr("neuralne.api.fit_design", None)  # calling it would fail
+    estimates = neuralne.estimate_ne(path, model=models)
+    assert [e.model.directory for e in estimates] == [m.directory for m in models]
+    assert [e.sample_sizes for e in estimates] == [(8,), (10,)]
+    with pytest.raises(ValueError, match="one for each estimate: got 3 for 2"):
+        neuralne.estimate_ne(path, model=[*models, models[0]])
+
+
+def test_every_setting_reaches_training(simulated, tmp_path, monkeypatch):
+    options = neuralne.TrainingOptions(
+        network="small", learning_rate=0.002, lr_cuts=1, lr_factor=0.3, patience=4, eval_every=7,
+        max_steps=9, grad_clip=2.0, batch_size=16, n_validation=24, n_calibration=40,
+        augment=("flip",), resume=False,
+    )  # fmt: skip
+    asked = {}
+
+    def spy(*args, **kwargs):
+        asked.update(kwargs, train=args[2])
+        raise InterruptedError
+
+    monkeypatch.setattr("neuralne.api.fit_design", spy)
+    settings = {"prior": (20, 900), "max_time": 77, "cores": 3, "seed": 5, "training": options}
+    with pytest.raises(InterruptedError):
+        neuralne.train_ne_model(simulated.path, max_sims=640, cache_dir=tmp_path, **settings)
+    train = asked["train"]
+    assert (train.lr, train.lr_cuts, train.lr_factor, train.patience) == (0.002, 1, 0.3, 4)
+    assert (train.eval_every, train.max_steps, train.grad_clip) == (7, 9, 2.0)
+    assert (train.max_seconds, train.seed, asked["seed"]) == (77, 5, 5)
+    assert (asked["prior"].low, asked["prior"].high) == (20, 900)
+    assert (asked["batch_size"], asked["n_validation"], asked["n_calibration"]) == (16, 24, 40)
+    assert (asked["simulation_cap"], asked["pool"], asked["augment"]) == (640, None, ("flip",))
+    assert asked["checkpoint_dir"] is None
+    assert asked["budget"] == CoreBudget.auto(3)
+    assert asked["simulator"].maf == 0.05
+    with pytest.raises(InterruptedError):
+        neuralne.train_ne_model(simulated.path, linkage=3, cache_dir=tmp_path)
+    assert (asked["pool"], asked["simulation_cap"]) == (10_000, None)
+    assert asked["simulator"].chromosomes == 3
+    assert asked["pool_dir"] == tmp_path / "simulations"
+    assert asked["checkpoint_dir"] == tmp_path / "checkpoints"
 
 
 def test_a_folder_without_a_model(tmp_path):
@@ -183,6 +231,13 @@ def test_simulated_microsatellites():
 def test_simulated_linked_loci():
     data = neuralne.simulate_genepop(30, 8, 10, linkage=2, sampling="II").data
     assert data.populations[0].shape == (8, 10, 2)
+
+
+def test_simulation_arguments():
+    sized = neuralne.simulate_genepop(50, np.int64(10), 5)
+    assert sized.data.populations[0].shape == (10, 5, 2)
+    with pytest.raises(ValueError, match="no loci to look up in a map"):
+        neuralne.simulate_genepop(50, 10, 5, linkage="map.csv")
 
 
 def test_simulated_samples_over_time_need_generations():

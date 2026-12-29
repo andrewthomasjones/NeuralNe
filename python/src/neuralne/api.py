@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
@@ -9,7 +10,14 @@ import numpy as np
 import pandas as pd
 
 from neuralne.datacheck import prior_predictive_check
-from neuralne.datasets import DEFAULT_SNP_MAF, Dataset, generation_gaps, load_datasets
+from neuralne.datasets import (
+    DEFAULT_SNP_MAF,
+    Dataset,
+    filter_dataset,
+    generation_gaps,
+    load_datasets,
+    read_datasets,
+)
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
 from neuralne.io import from_alleles, from_counts, write_genepop
@@ -40,6 +48,7 @@ from neuralne.train.fit import fit_design
 logger = logging.getLogger(__name__)
 
 Files = str | Path | Sequence[str | Path]
+Model = NeModel | str | Path
 
 
 # FIXME_AI
@@ -63,7 +72,7 @@ def estimate_ne(
     training: TrainingOptions | None = None,
     cache: bool = True,
     cache_dir: str | Path | None = None,
-    model: NeModel | str | Path | None = None,
+    model: Model | Sequence[Model] | None = None,
 ) -> list[NeEstimate]:
     """Estimate contemporary effective population size (Ne) from genepop files.
 
@@ -95,14 +104,17 @@ def estimate_ne(
         max_sims: Most datasets to simulate for training, None for no limit, or "auto".
         founders: Allele frequencies of the simulated founders: "independent", or "coalescent"
             for linked loci. Chosen to suit `linkage` by default.
-        max_time: Longest training time in seconds, or None for no limit.
+        max_time: Longest training time in seconds, or None for no limit. Microsatellites and
+            linked loci are simulated before training starts, which takes extra time: lower
+            `max_sims` to shorten it.
         cores: Processor cores to use.
         seed: Seed of the simulations and the network.
         training: Other training options.
         cache: Use a model already trained with these settings. False trains again.
         cache_dir: Folder for models and simulations. By default the user's cache folder.
-        model: A model from `train_ne_model` to use, in place of training one. Settings that
-            describe training are then ignored.
+        model: Models from `train_ne_model`, or their folders, to use in place of training: one
+            for everything, or one for each estimate. Settings that describe training are then
+            ignored.
 
     Returns:
         One estimate over time if `generations` is given, else one for each population.
@@ -111,19 +123,21 @@ def estimate_ne(
         ValueError: If the data or a setting can't be used; the message says why.
     """
     levels = _levels(ci)
-    if model is not None and not isinstance(model, NeModel):
-        model = NeModel.load(model)
     if model is not None:
-        maf = model.meta["simulator"]["maf"]  # the data must be filtered as the model's were
+        unfiltered = read_datasets(files, generations)
+        out = []
+        for dataset, trained in zip(unfiltered, _given(model, len(unfiltered)), strict=True):
+            # The data must be filtered as the model's simulations were.
+            maf = trained.meta["simulator"]["maf"]
+            out.append(_estimate(filter_dataset(dataset, maf, missing_cutoff), trained, levels))
+        return out
     datasets = load_datasets(files, generations, maf, missing_cutoff)
-    if model is not None:
-        return [_estimate(dataset, model, levels) for dataset in datasets]
     settings = ModelSettings(
         sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
     )
     options = training or TrainingOptions()
     # Every plan is made before any training: a mistake in the last file shows up at once.
-    plans = [plan_model(dataset, settings, options.network) for dataset in datasets]
+    plans = [plan_model(dataset, settings, options) for dataset in datasets]
     out = []
     for dataset, plan in zip(datasets, plans, strict=True):
         trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
@@ -186,7 +200,7 @@ def train_ne_model(
         sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
     )
     options = training or TrainingOptions()
-    plans = [plan_model(dataset, settings, options.network) for dataset in datasets]
+    plans = [plan_model(dataset, settings, options) for dataset in datasets]
     return [
         _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
         for dataset, plan in zip(datasets, plans, strict=True)
@@ -287,12 +301,14 @@ def simulate_genepop(
     Raises:
         ValueError: If a setting can't be used; the message says why.
     """
-    sizes = (sample_size,) if isinstance(sample_size, int) else tuple(sample_size)
+    sizes = (sample_size,) if isinstance(sample_size, Integral) else tuple(sample_size)
     if generations is None and len(sizes) > 1:
         raise ValueError("several sample sizes are samples over time: give their generations")
     gaps = () if generations is None else generation_gaps(generations, len(sizes))
-    counts = (alleles,) * n_loci if isinstance(alleles, int) else tuple(alleles or ())
+    counts = (alleles,) * n_loci if isinstance(alleles, Integral) else tuple(alleles or ())
     design = SamplingDesign(sizes, n_loci, gaps, counts)
+    if linkage != "unlinked" and isinstance(linkage, str | Path):
+        raise ValueError("a simulation has no loci to look up in a map: give linkage as a number")
     linked = linkage_fields(linkage, [])
     if linked and design.is_microsat:
         raise ValueError("linkage is for SNPs: microsatellites are simulated unlinked")
@@ -307,6 +323,28 @@ def simulate_genepop(
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
     written = None if path is None else write_genepop(path, data)
     return SimulatedGenepop(data, dataset.ne, dataset.nominal_ne, written)
+
+
+def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
+    """The models to use, one for each dataset.
+
+    Args:
+        model: One model or folder, or several.
+        n: Datasets.
+
+    Returns:
+        As many models as datasets.
+
+    Raises:
+        ValueError: If there are several models, but not one for each dataset.
+    """
+    several = [model] if isinstance(model, NeModel | str | Path) else list(model)
+    loaded = [each if isinstance(each, NeModel) else NeModel.load(each) for each in several]
+    if len(loaded) == 1:
+        return loaded * n
+    if len(loaded) != n:
+        raise ValueError(f"give one model, or one for each estimate: got {len(loaded)} for {n}")
+    return loaded
 
 
 def _levels(ci: float | Sequence[float]) -> tuple[float, ...]:
