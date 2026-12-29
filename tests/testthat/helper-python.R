@@ -1,11 +1,11 @@
 # Use the stand-in for Python in fixtures/stand-in.R.
 local_stand_in <- function(frame = parent.frame()) {
   rscript <- file.path(R.home("bin"), if (on_windows()) "Rscript.exe" else "Rscript")
-  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  script <- normalizePath(testthat::test_path("fixtures", "stand-in.R"), winslash = "/")
   # A new R may not have the library that jsonlite is in.
   withr::local_envvar(R_LIBS = dirname(system.file(package = "jsonlite")), .local_envir = frame)
   withr::local_options(NeuralNe.python = rscript, .local_envir = frame)
-  local_mocked_bindings(python_command = function(python) c(python, "--vanilla", script), .env = frame)
+  testthat::local_mocked_bindings(python_command = function(python) c(python, "--vanilla", script), .env = frame)
   return(invisible(NULL))
 }
 

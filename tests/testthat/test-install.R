@@ -2,7 +2,7 @@
 local_uv <- function(status = 0L, frame = parent.frame()) {
   calls <- new.env()
   calls$all <- list()
-  local_mocked_bindings(uv_run_tool = function(tool, args, ...) {
+  testthat::local_mocked_bindings(uv_run_tool = function(tool, args, ...) {
     calls$all[[length(calls$all) + 1L]] <- args
     calls$folder <- getwd()
     if (args[1L] == "venv") {
