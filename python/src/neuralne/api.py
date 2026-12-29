@@ -176,6 +176,8 @@ def estimate_ne(
     run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
     with listening(progress), _threads(run.cores):
         if model is not None:
+            if maf is not None:
+                check_maf(maf)
             return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
         return _train_each(

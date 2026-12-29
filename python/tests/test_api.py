@@ -137,7 +137,7 @@ def test_a_given_model_is_used_without_training(simulated, estimated, monkeypatc
     estimate, _ = estimated
     monkeypatch.setattr("neuralne.api.fit_design", None)  # calling it would fail
     model = str(estimate.model.directory) if as_path else estimate.model
-    (again,) = neuralne.estimate_ne(simulated.path, model=model, maf=0.4)
+    (again,) = neuralne.estimate_ne(simulated.path, model=model, maf=0.4, cores=1)
     assert again.estimate == estimate.estimate
 
 
@@ -152,14 +152,14 @@ def test_one_model_for_each_population(tmp_path, options, monkeypatch):
     assert (seen[0].population, seen[0].number, seen[0].count) == (1, 1, 2)
     assert (seen[-1].population, seen[-1].number, seen[-1].count) == (2, 2, 2)
     monkeypatch.setattr("neuralne.api.fit_design", None)  # calling it would fail
-    estimates = neuralne.estimate_ne(path, model=models)
+    estimates = neuralne.estimate_ne(path, model=models, cores=1)
     assert [e.model.directory for e in estimates] == [m.directory for m in models]
     assert [e.sample_sizes for e in estimates] == [(8,), (10,)]
     assert [e.population for e in estimates] == [1, 2]
     table = neuralne.check_data(path, n=5)
     assert table.groupby("dataset")["population"].unique().map(list).tolist() == [[1], [2]]
     with pytest.raises(ValueError, match="one for each estimate: got 3 for 2"):
-        neuralne.estimate_ne(path, model=[*models, models[0]])
+        neuralne.estimate_ne(path, model=[*models, models[0]], cores=1)
 
 
 def test_every_setting_reaches_training(simulated, tmp_path, monkeypatch):
@@ -189,7 +189,7 @@ def test_every_setting_reaches_training(simulated, tmp_path, monkeypatch):
     assert asked["budget"] == CoreBudget.auto(3)
     assert asked["simulator"].maf == 0.05
     with pytest.raises(InterruptedError):
-        neuralne.train_ne_model(simulated.path, linkage=3, cache_dir=tmp_path)
+        neuralne.train_ne_model(simulated.path, linkage=3, cache_dir=tmp_path, cores=1)
     assert (asked["pool"], asked["simulation_cap"]) == (10_000, None)
     assert asked["simulator"].chromosomes == 3
     assert asked["pool_dir"] == current_cache(tmp_path) / "simulations"
@@ -206,7 +206,7 @@ def test_nothing_is_trained_when_a_later_file_is_unusable(simulated, tmp_path, m
     same = np.zeros((6, 5), dtype=np.int8)
     neuralne.io.write_genepop(tmp_path / "bad.gen", neuralne.io.from_counts([same]))
     with pytest.raises(ValueError, match=r"bad\.gen: none of the 5 loci has a minor allele"):
-        neuralne.estimate_ne([simulated.path, tmp_path / "bad.gen"], cache_dir=tmp_path)
+        neuralne.estimate_ne([simulated.path, tmp_path / "bad.gen"], cache_dir=tmp_path, cores=1)
 
 
 def test_samples_over_time_give_one_estimate(tmp_path, options):
@@ -228,13 +228,13 @@ def test_samples_over_time_give_one_estimate(tmp_path, options):
 @pytest.mark.parametrize("ci", [0, 1, 95, (), (0.9, 1.5)])
 def test_bad_interval_levels(ci):
     with pytest.raises(ValueError, match="ci must be between 0 and 1"):
-        neuralne.estimate_ne("unread.gen", ci=ci)
+        neuralne.estimate_ne("unread.gen", ci=ci, cores=1)
 
 
 @pytest.mark.parametrize("max_time", [0, -5, float("nan")])
 def test_a_time_limit_must_be_positive(simulated, tmp_path, max_time):
     with pytest.raises(ValueError, match="max_time must be above 0, or None"):
-        neuralne.train_ne_model(simulated.path, max_time=max_time, cache_dir=tmp_path)
+        neuralne.train_ne_model(simulated.path, max_time=max_time, cache_dir=tmp_path, cores=1)
 
 
 @pytest.mark.parametrize("max_time", [None, float("inf"), "Inf"])
@@ -242,7 +242,7 @@ def test_training_without_a_time_limit(simulated, tmp_path, options, max_time):
     """Regression: None was an error, and infinity was saved, which JSON does not have."""
     unlimited = replace(options, max_steps=None, patience=1, lr_cuts=0, eval_every=1)
     (model,) = neuralne.train_ne_model(simulated.path, max_time=max_time, training=unlimited,
-                                       cache_dir=tmp_path)  # fmt: skip
+                                       cache_dir=tmp_path, cores=1)  # fmt: skip
     assert model.stop_reason == "plateau"
     for record in tmp_path.rglob("*.json"):
         assert "Infinity" not in record.read_text()
@@ -287,32 +287,32 @@ def test_a_model_for_other_data_is_refused_before_any_estimate(estimated, tmp_pa
     monkeypatch.setattr(api, "_estimate", None)  # calling it would fail
     with pytest.raises(ValueError, match=r"^two.gen, population 2: the model was trained for "
                        r"samples of 12 individuals, not 9: train a model"):  # fmt: skip
-        neuralne.estimate_ne(path, model=model)
+        neuralne.estimate_ne(path, model=model, cores=1)
     path = neuralne.simulate_pop(60, (12, 12), 30, generations=(0, 2), path=path).path
     with pytest.raises(ValueError, match=r"of 12 individuals, not 12 and 12; 40 variable loci, "
                        "not 30"):  # fmt: skip
-        neuralne.estimate_ne(path, model=model, generations=(0, 2))
+        neuralne.estimate_ne(path, model=model, generations=(0, 2), cores=1)
 
 
 def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
     path = neuralne.simulate_pop(60, (8, 8), 20, generations=(0, 2), path=tmp_path / "a").path
     (model,) = neuralne.train_ne_model(path, generations=(0, 2), training=options, prior=(10, 500),
-                                       min_sample_size=5, cache_dir=tmp_path)  # fmt: skip
+                                       min_sample_size=5, cache_dir=tmp_path, cores=1)  # fmt: skip
     with pytest.raises(ValueError, match="samples 2 generations apart, not 3: train"):
-        neuralne.estimate_ne(path, generations=(1, 4), model=model)
+        neuralne.estimate_ne(path, generations=(1, 4), model=model, cores=1)
     with pytest.raises(ValueError, match=r"of 8 and 8 individuals, or down to 5, not 8[;:]"):
-        neuralne.estimate_ne(path, model=model)
+        neuralne.estimate_ne(path, model=model, cores=1)
 
 
 def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, options):
     path = neuralne.simulate_pop(60, 8, 20, path=tmp_path / "a").path
     (model,) = neuralne.train_ne_model(path, training=options, min_sample_size=5,
-                                       cache_dir=tmp_path)  # fmt: skip
+                                       cache_dir=tmp_path, cores=1)  # fmt: skip
     fewer = neuralne.simulate_pop(60, 6, 20, path=tmp_path / "b").path
-    assert neuralne.estimate_ne(fewer, model=model)[0].model.directory == model.directory
+    assert neuralne.estimate_ne(fewer, model=model, cores=1)[0].model.directory == model.directory
     too_few = neuralne.simulate_pop(60, 4, 20, path=tmp_path / "c").path
     with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
-        neuralne.estimate_ne(too_few, model=model)
+        neuralne.estimate_ne(too_few, model=model, cores=1)
 
 
 def test_saved_mixture_weights_add_up_to_one():
@@ -331,16 +331,16 @@ def test_microsatellites_with_fewer_alleles_than_the_models(tmp_path, options, m
         return neuralne.io.write_genepop(tmp_path / name, data)
 
     (model,) = neuralne.train_ne_model(write("a.gen", (4, 5, 3)), training=options,
-                                       cache_dir=tmp_path)  # fmt: skip
+                                       cache_dir=tmp_path, cores=1)  # fmt: skip
     with pytest.warns(neuralne.NeWarning, match="1 of 3 loci have fewer alleles") as seen:
-        neuralne.estimate_ne(write("b.gen", (4, 3, 3)), model=model)
+        neuralne.estimate_ne(write("b.gen", (4, 3, 3)), model=model, cores=1)
     assert "fewer_alleles" in [w.message.code for w in seen]
 
 
 @pytest.mark.parametrize("prior", [(10, 10), (2000, 10), (10, np.inf)])
 def test_the_prior_needs_two_limits_in_order(simulated, tmp_path, prior):
     with pytest.raises(ValueError, match="prior must be a smaller and a larger Ne"):
-        neuralne.train_ne_model(simulated.path, prior=prior, cache_dir=tmp_path)
+        neuralne.train_ne_model(simulated.path, prior=prior, cache_dir=tmp_path, cores=1)
 
 
 @pytest.mark.parametrize("ne", [1, 1.4, -5, 0, 1e9, float("inf"), float("nan")])
@@ -361,7 +361,7 @@ def test_a_posterior_cut_at_the_prior_is_noted(simulated, estimated, tmp_path):
         prior = {"low": low, "high": high}
         (folder / "meta.json").write_text(json.dumps({**record, "prior": prior}))
         with pytest.warns(neuralne.NeWarning, match=f"{cut}: {advice}") as seen:
-            (estimate,) = neuralne.estimate_ne(simulated.path, model=folder)
+            (estimate,) = neuralne.estimate_ne(simulated.path, model=folder, cores=1)
         codes = [w.message.code for w in seen if isinstance(w.message, neuralne.NeWarning)]
         assert codes.count("posterior_cut_at_prior") == 1
         (interval,) = estimate.intervals
@@ -393,24 +393,25 @@ def test_a_posterior_within_the_prior_gives_no_warning(recwarn):
 def test_repeated_levels_and_wrong_types_are_refused():
     for ci, message in (((0.9, 0.9), "same level twice"), (None, "ci must be"), ("a", "ci must")):
         with pytest.raises(ValueError, match=message):
-            neuralne.estimate_ne("unread.gen", ci=ci)
+            neuralne.estimate_ne("unread.gen", ci=ci, cores=1)
     assert api._levels(np.float32(0.5)) == (0.5,)
 
 
 def test_settings_are_checked_though_a_model_is_given(simulated, estimated):
     for bad in ({"sampling": "III"}, {"max_time": 0}, {"cores": 0}, {"prior": (5, 1)},
-                {"linkage": "lnked"}, {"linkage": True}):  # fmt: skip
+                {"linkage": "lnked"}, {"linkage": True}, {"maf": 0.5},
+                {"maf": "none"}):  # fmt: skip
         with pytest.raises(ValueError, match=f"{next(iter(bad))} must be"):
             neuralne.estimate_ne(simulated.path, model=estimated[0].model, **bad)
     with pytest.raises(ValueError, match="model must be from train_ne_model"):
-        neuralne.estimate_ne(simulated.path, model=5)
+        neuralne.estimate_ne(simulated.path, model=5, cores=1)
 
 
 def test_the_computer_is_checked_before_training(simulated, tmp_path, monkeypatch):
     monkeypatch.setattr("torch.cuda.device_count", lambda: 0)
     options = neuralne.TrainingOptions(**{**QUICK, "device": "cuda"})
     with pytest.raises(ValueError, match="device is 'cuda', which this computer does not have"):
-        neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
+        neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path, cores=1)
 
 
 def test_a_worker_that_stops_is_explained(simulated, tmp_path, monkeypatch):
@@ -419,7 +420,7 @@ def test_a_worker_that_stops_is_explained(simulated, tmp_path, monkeypatch):
 
     monkeypatch.setattr(api, "fit_design", killed)
     with pytest.raises(WorkerStoppedError, match="a process that simulates data stopped"):
-        neuralne.train_ne_model(simulated.path, cache_dir=tmp_path)
+        neuralne.train_ne_model(simulated.path, cache_dir=tmp_path, cores=1)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows does not use TMPDIR")
@@ -566,11 +567,11 @@ def test_markers_reach_every_function(tmp_path, options, monkeypatch):
     with pytest.warns(neuralne.NeWarning, match="no locus has more than two alleles"):
         neuralne.check_data(path, n=10, **asked)
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
-    (model,) = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, **asked)
+    (model,) = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, **asked, cores=1)
     assert model.meta["design"]["alleles"] == [2] * 5
-    (estimate,) = neuralne.estimate_ne(path, model=model, **asked)
+    (estimate,) = neuralne.estimate_ne(path, model=model, **asked, cores=1)
     assert estimate.n_loci == 5
-    (same,) = neuralne.estimate_ne(path, training=options, cache_dir=tmp_path, **asked)
+    (same,) = neuralne.estimate_ne(path, training=options, cache_dir=tmp_path, **asked, cores=1)
     assert (same.model.reused, same.estimate) == (True, estimate.estimate)
 
 
@@ -578,12 +579,12 @@ def test_a_model_of_the_other_marker_type_is_refused(tmp_path, options, monkeypa
     path = neuralne.simulate_pop(80, 8, 5, path=tmp_path / "a.gen").path
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
     keep = {"training": options, "cache_dir": tmp_path}
-    (snps,) = neuralne.train_ne_model(path, **keep)
-    (microsats,) = neuralne.train_ne_model(path, markers="microsatellites", **keep)
+    (snps,) = neuralne.train_ne_model(path, **keep, cores=1)
+    (microsats,) = neuralne.train_ne_model(path, markers="microsatellites", **keep, cores=1)
     with pytest.raises(ValueError, match=r"a.gen: .* to be SNPs, .* are microsatellites, set mark"):
-        neuralne.estimate_ne(path, model=microsats)
+        neuralne.estimate_ne(path, model=microsats, cores=1)
     with pytest.raises(ValueError, match=r"to be microsatellites, .* are SNPs, set markers"):
-        neuralne.estimate_ne(path, model=snps, markers="microsatellites")
+        neuralne.estimate_ne(path, model=snps, markers="microsatellites", cores=1)
 
 
 def test_simulated_linked_loci():
@@ -609,7 +610,7 @@ def test_the_seeds_of_the_test_datasets_are_refused():
     """Regression: training with one of them used the datasets that the model is scored on."""
     for seed in (VALIDATION_SEED, CALIBRATION_SEED):
         with pytest.raises(ValueError, match="kept for testing models"):
-            neuralne.train_ne_model("unread.gen", seed=seed)
+            neuralne.train_ne_model("unread.gen", seed=seed, cores=1)
 
 
 def test_simulation_arguments():
@@ -644,7 +645,7 @@ def test_an_estimate_says_what_was_left_out(tmp_path, estimated):
     data.loci[20] = data.loci[21]  # a name used twice, once for a locus that is kept
     path = neuralne.io.write_genepop(tmp_path / "gaps.gen", data)
     model = estimated[0].model
-    (estimate,) = neuralne.estimate_ne(path, model=model, missing_cutoff=0.4)
+    (estimate,) = neuralne.estimate_ne(path, model=model, missing_cutoff=0.4, cores=1)
     assert estimate.files == (path,)
     assert (estimate.missing_cutoff, estimate.dropped) == (0.4, (("s1_5",),))
     assert estimate.dropped_loci == (data.loci[0], data.loci[7], data.loci[21])
@@ -658,7 +659,7 @@ def test_the_settings_of_a_model(tmp_path, monkeypatch):
     keep = {"training": options, "cache_dir": tmp_path}
     (linked,) = neuralne.train_ne_model(
         snps.path, generations=(4, 6), sampling="I", linkage=(3, 5), missing_range=(0, 0.1),
-        prior=(20, 900), min_sample_size=6, maf=0.1, seed=4, **keep)  # fmt: skip
+        prior=(20, 900), min_sample_size=6, maf=0.1, seed=4, **keep, cores=1)  # fmt: skip
     settings = linked.settings
     assert settings.pop("created").startswith("20")
     assert settings == {
@@ -669,7 +670,7 @@ def test_the_settings_of_a_model(tmp_path, monkeypatch):
         "neuralne_version": neuralne.__version__,
     }  # fmt: skip
     msats = neuralne.simulate_pop(80, 9, 5, markers="microsatellites", path=tmp_path / "m.gen")
-    (single,) = neuralne.train_ne_model(msats.path, **keep)
+    (single,) = neuralne.train_ne_model(msats.path, **keep, cores=1)
     settings = single.settings
     assert (settings["markers"], settings["generations"]) == ("microsatellites", ())
     assert (settings["sampling"], settings["min_sample_size"]) == (None, "exact")
