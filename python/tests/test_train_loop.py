@@ -43,9 +43,12 @@ def run(validation, budget=SERIAL, stream=None, **config):
 
 def test_training_reduces_validation_loss_and_restores_best_weights(validation):
     """Training beats the untrained model and leaves the best weights loaded."""
+    torch.manual_seed(15)  # a run that gets worse after its best step, so restoring shows
     untrained = evaluate(ToyPosterior(n_samples=1), validation, torch.device("cpu"))
+    torch.manual_seed(15)
     # min_delta=0: by default a smaller gain than min_delta does not count as a new best.
     model, result = run(validation, max_steps=40, min_delta=0)
+    assert result.best_step < result.steps
     assert result.stop_reason == "max_steps"
     assert result.steps == 40
     assert result.simulations == 40 * 16
