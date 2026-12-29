@@ -106,6 +106,8 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
         (model,), found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
         assert model.reused is reused
         assert "training_cut_short" in [w.code for w in found]
+    _, found = caught(neuralne.estimate_ne, path, model=model)
+    assert [w.code for w in found].count("training_cut_short") == 1
 
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
@@ -130,6 +132,16 @@ def test_few_missing_genotypes_warn_once_and_many_warn_of_the_model(tmp_path, qu
     many = write_genepop(tmp_path / "many.gen", from_counts([counts]))
     _, found = caught(neuralne.estimate_ne, many, model=estimate.model)
     assert [w.code for w in found if "missing" in w.code] == ["missing_rate_outside_model"]
+
+
+def test_genotypes_missing_only_at_unused_loci_are_not_mentioned(tmp_path):
+    counts = np.random.default_rng(1).integers(0, 3, (20, 150)).astype(np.int8)
+    counts[:, 0] = -1  # no calls at all
+    counts[:, 1:30] = 0  # no variation, and half the individuals missing
+    counts[:10, 1:30] = -1
+    path = write_genepop(tmp_path / "a.gen", from_counts([counts]))
+    _, found = caught(plan_model, load_datasets(path, maf=0.0)[0], ModelSettings())
+    assert "missing_rate_rounded" not in [w.code for w in found]
 
 
 def test_one_warning_when_few_simulated_loci_pass(tmp_path):

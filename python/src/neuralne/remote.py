@@ -90,7 +90,10 @@ def _call(request: dict[str, Any]) -> Any:
     """
     if not isinstance(request, dict):
         raise ValueError("a request is an object with a function and its arguments")
-    name, arguments = request.get("function"), dict(request.get("arguments") or {})
+    name, arguments = request.get("function"), request.get("arguments") or {}
+    if not isinstance(arguments, dict):
+        raise ValueError("a request's arguments are an object, each by its name")
+    arguments = dict(arguments)
     if name not in FUNCTIONS:
         raise ValueError(f"no function {name!r}: choose from {', '.join(FUNCTIONS)}")
     try:

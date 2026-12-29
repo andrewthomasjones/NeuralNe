@@ -362,6 +362,7 @@ def _estimate_with(
         maf = trained.meta["simulator"]["maf"]
         kept = filter_dataset(dataset, maf, missing_cutoff)
         with about(dataset.label):
+            _warn_if_cut_short(trained)
             out.append(_estimate(kept, trained, levels))
     return out
 

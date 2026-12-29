@@ -8,6 +8,7 @@ from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import platformdirs
 
 from neuralne.datasets import Dataset
@@ -236,7 +237,9 @@ def plan_model(
     with about(dataset.label):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
         linked = linkage_fields(settings.linkage, dataset.data.loci)
-        any_missing = any((block[..., 0] == 0).any() for block in dataset.data.populations)
+        # Only the loci the model sees count: others may miss many calls without mattering.
+        seen = np.isin(dataset.data.loci, described.loci)
+        any_missing = any((block[:, seen, 0] == 0).any() for block in dataset.data.populations)
         if any_missing and not described.missing_rate and not settings.missing_range:
             warn("missing_rate_rounded", "very few genotypes are missing, so the model is trained "
                  "on complete data")  # fmt: skip

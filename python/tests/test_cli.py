@@ -99,7 +99,8 @@ def test_simulating_and_the_cache_by_request(folder, capsys):
 
 def test_a_request_that_makes_no_sense(folder, capsys):
     request, result = folder / "odd.json", folder / "odd-result.json"
-    for text in ("[]", "{}", '{"function": null, "arguments": null}', "{"):
+    not_named = '{"function": "cache_size", "arguments": 5}'
+    for text in ("[]", "{}", not_named, '{"function": null, "arguments": null}', "{"):
         request.write_text(text)
         assert main(["run", str(request), str(result)]) == 1
         assert json.loads(result.read_text())["error"]["code"] == "invalid_input"
