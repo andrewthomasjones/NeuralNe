@@ -197,7 +197,7 @@ def test_public_names():
 
 
 def test_nothing_copied_is_public():
-    own = {"neuralne.api", "neuralne.results", "neuralne.settings"}
+    own = {"neuralne.api", "neuralne.cache", "neuralne.results", "neuralne.settings"}
     homes = {getattr(neuralne, name).__module__ for name in neuralne.__all__ if name[0] != "_"}
     assert homes == own
 

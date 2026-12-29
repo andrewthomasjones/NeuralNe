@@ -21,6 +21,9 @@ Linkage = str | Path | int | tuple[int, int]
 # Slow simulators (linked loci, microsatellites) simulate this many datasets once and replay them.
 AUTO_POOL = 10_000
 
+# Training options that don't change what a model is, only how long and where it trains.
+BUDGETS = ("max_steps", "device", "resume")
+
 
 # FIXME_AI
 @dataclass(frozen=True)
@@ -146,8 +149,8 @@ class ModelPlan:
     def key(self, options: TrainingOptions, seed: int) -> str:
         """A name for the model these settings give.
 
-        Budgets (time, steps) and the device are left out, as in the research package: a model
-        already trained is reused whatever time it was given.
+        Budgets (time, steps) and the device are left out: a model trained again with a larger
+        budget replaces the earlier one.
 
         Args:
             options: Training options.
@@ -157,7 +160,7 @@ class ModelPlan:
             16 hexadecimal digits.
         """
         training = asdict(options)
-        for budget in ("max_steps", "device", "resume"):
+        for budget in BUDGETS:
             del training[budget]
         settings = {**asdict(self), "training": training, "seed": seed}
         text = json.dumps(settings, sort_keys=True)

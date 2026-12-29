@@ -8,6 +8,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from neuralne.cache import describe_request, find_model, remove_outdated, save_request
 from neuralne.datacheck import prior_predictive_check
 from neuralne.datasets import DEFAULT_SNP_MAF, Dataset, generation_gaps, load_datasets
 from neuralne.design import SamplingDesign
@@ -99,7 +100,9 @@ def estimate_ne(
         cores: Processor cores to use.
         seed: Seed of the simulations and the network.
         training: Other training options.
-        cache: Use a model already trained with these settings. False trains again.
+        cache: Use a model already trained with these settings, if one suits the data. A model
+            trained with `min_sample_size` also suits smaller samples, down to that size. False
+            trains again.
         cache_dir: Folder for models and simulations. By default the user's cache folder.
         model: A model from `train_ne_model` to use, in place of training one. Settings that
             describe training are then ignored.
@@ -375,11 +378,12 @@ def _train(
     if cores < 1:
         raise ValueError(f"cores must be at least 1, got {cores}")
     root = cache_root(cache_dir)
+    request = describe_request(plan, options, max_time, seed)
+    remove_outdated(root)
+    if cache and (found := find_model(root, request)):
+        logger.info("%s: using the model already trained in %s", dataset.label, found.directory)
+        return found
     home = root / "models" / plan.key(options, seed)
-    directory = home / plan.design.key() / plan.network.name
-    if cache and (directory / "meta.json").is_file():
-        logger.info("%s: using the model already trained in %s", dataset.label, directory)
-        return NeModel.load(directory, reused=True)
     logger.info("%s: training a model", dataset.label)
     fit = fit_design(
         plan.design,
@@ -399,6 +403,7 @@ def _train(
         checkpoint_dir=root / "checkpoints" if options.resume else None,
         simulation_cap=plan.simulation_cap,
     )
+    save_request(home, request)
     return NeModel.load(fit.directory, reused=False)
 
 
