@@ -260,7 +260,8 @@ def plan_model(
     temporal = design.n_samples > 1
     net = preset(network)
     if temporal and settings.sampling == "unknown" and "cross" in net.temporal:
-        # The cross-sample branch sees relatives between samples, which only Plan I data have.
+        # The cross-sample branch sees relatives between samples. Which there can be depends on the
+        # plan: only Plan I samples can hold the parents of later ones.
         net = preset(f"{network}-no-cross")
     # A model over a range of sample sizes needs each sample's size as an input.
     net = replace(net, sample_size_input=bool(smallest))
