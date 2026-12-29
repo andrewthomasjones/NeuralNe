@@ -112,8 +112,8 @@ def estimate_ne(
         seed: Seed of the simulations and the network.
         training: Other training options.
         cache: Use a model already trained with these settings, if one suits the data. A model
-            trained with `min_sample_size` also suits smaller samples, down to that size. False
-            trains again.
+            trained with `min_sample_size` also suits smaller samples, down to that size, in
+            later calls that give the same `min_sample_size`. False trains again.
         cache_dir: Folder for models and simulations. By default the user's cache folder.
         model: Models from `train_ne_model`, or their folders, to use in place of training: one
             for everything, or one for each estimate. Settings that describe training are then
@@ -416,6 +416,8 @@ def _train(
     if cores < 1:
         raise ValueError(f"cores must be at least 1, got {cores}")
     root = cache_root(cache_dir)
+    max_time = None if max_time is None else float(max_time)
+    seed = int(seed)
     request = describe_request(plan, options, max_time, seed)
     remove_outdated(root)
     if cache and (found := find_model(root, request)):

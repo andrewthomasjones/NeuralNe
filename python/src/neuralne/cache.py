@@ -5,6 +5,7 @@ Layout under the cache folder: `models/<key>/` (a model, with the settings it wa
 other files too, so only what matches these names is ever counted or removed.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = ("models", "simulations", "checkpoints")
 REQUEST = "request.json"  # written last, so a folder that has one holds a finished model
-MAX_AGE_DAYS = 30  # simulations and checkpoints only save time if a run is repeated
+MAX_AGE_DAYS = 30  # for what is not reused, or only saves time if a run is repeated
 _NAMES = {
     "models": re.compile(r"[0-9a-f]{16}"),
     # `.partial` files are what an interrupted save leaves behind.
@@ -64,13 +65,19 @@ def describe_request(
 def save_request(home: Path, request: dict[str, Any]) -> None:
     """Record what a finished model was asked for, which makes it available for reuse.
 
+    A failure is only logged: the model itself is saved, and can be used by this call.
+
     Args:
         home: The model's folder in the cache.
         request: From `describe_request`.
     """
     draft = home / f"{REQUEST}.{os.getpid()}"
-    draft.write_text(json.dumps(request, indent=2), encoding="utf-8")
-    draft.replace(home / REQUEST)
+    try:
+        draft.write_text(json.dumps(request, indent=2), encoding="utf-8")
+        draft.replace(home / REQUEST)
+    except OSError as error:  # on Windows, another process may be reading the old record
+        logger.warning("Could not record the model in %s for reuse: %s", home, error)
+        draft.unlink(missing_ok=True)
 
 
 def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
@@ -91,7 +98,7 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
         except (OSError, ValueError) as error:
             logger.warning("Ignoring the cached model in %s: %s", home, error)
             continue
-        if not is_outdated(model) and covers(kept, model.stop_reason, request):
+        if not is_outdated(model) and covers(kept, model.meta, request):
             plan = kept["plan"]
             extra = sum(plan["design"]["sample_sizes"]) - sum(wanted["design"]["sample_sizes"])
             rate = plan["simulator"]["missing_rate"] - wanted["simulator"]["missing_rate"]
@@ -99,7 +106,7 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
     return min(suitable, key=lambda found: found[0])[1] if suitable else None
 
 
-def covers(kept: dict[str, Any], stop_reason: str, wanted: dict[str, Any]) -> bool:
+def covers(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
     """Whether a trained model does for a request.
 
     All that shapes the model must be the same, except where a model is known to work over a
@@ -107,7 +114,7 @@ def covers(kept: dict[str, Any], stop_reason: str, wanted: dict[str, Any]) -> bo
 
     Args:
         kept: What the trained model was asked for.
-        stop_reason: Why its training stopped.
+        meta: The trained model's own record.
         wanted: What is asked for now.
 
     Returns:
@@ -117,7 +124,7 @@ def covers(kept: dict[str, Any], stop_reason: str, wanted: dict[str, Any]) -> bo
         _fixed(kept) == _fixed(wanted)
         and _covers_sizes(kept["plan"], wanted["plan"])
         and _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"])
-        and _trained_enough(kept, stop_reason, wanted)
+        and _trained_enough(meta, wanted)
     )
 
 
@@ -137,7 +144,9 @@ def is_outdated(model: NeModel) -> bool:
 
 
 def remove_outdated(root: Path) -> int:
-    """Delete models from other versions of the package, and old simulations and checkpoints.
+    """Delete old simulations and checkpoints, and old models from other versions of the package.
+
+    A recent model from another version is kept: two installations may share the cache.
 
     Args:
         root: The cache folder.
@@ -146,7 +155,7 @@ def remove_outdated(root: Path) -> int:
         Bytes freed.
     """
     oldest = time.time() - MAX_AGE_DAYS * 86400
-    old = [home for home, model in _models(root) if is_outdated(model)]
+    old = [home for home, model in _models(root) if is_outdated(model) and _modified(home) < oldest]
     for kind in ("simulations", "checkpoints"):
         old += [entry for entry in _entries(root, kind) if _modified(entry) < oldest]
     return _remove(old)
@@ -277,24 +286,25 @@ def _covers_missing(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
     return trained.covers_missing_rate(wanted["missing_rate"])
 
 
-def _trained_enough(kept: dict[str, Any], stop_reason: str, wanted: dict[str, Any]) -> bool:
+def _trained_enough(meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
     """Whether a model's training finished, or had at least the budget now allowed.
 
+    The budget is read from the model's own record, not from `request.json`, which can be older
+    than the model if training it again was interrupted.
+
     Args:
-        kept: What the trained model was asked for.
-        stop_reason: Why its training stopped.
+        meta: The trained model's own record.
         wanted: What is asked for now.
 
     Returns:
         False if the budget that stopped it has since been raised.
     """
-    if stop_reason == "max_seconds":
-        had, allowed = kept["max_time"], wanted["max_time"]
-    elif stop_reason == "max_steps":
-        had, allowed = kept["training"]["max_steps"], wanted["training"]["max_steps"]
-    else:
+    allowed = {"max_seconds": wanted["max_time"], "max_steps": wanted["training"]["max_steps"]}
+    stopped_by = meta["result"]["stop_reason"]
+    if stopped_by not in allowed:
         return True
-    return allowed is not None and allowed <= had
+    budget = allowed[stopped_by]
+    return budget is not None and budget <= meta["training"][stopped_by]
 
 
 def _models(root: Path) -> Iterator[tuple[Path, NeModel]]:
@@ -307,7 +317,11 @@ def _models(root: Path) -> Iterator[tuple[Path, NeModel]]:
         Each model's folder in the cache, and the model.
     """
     for home in _entries(root, "models"):
+        if not (home / REQUEST).is_file():
+            continue
         for record in home.glob("*/*/meta.json"):
+            if not (record.parent / "model.pt").is_file():
+                continue
             try:
                 yield home, NeModel.load(record.parent)
             except (OSError, ValueError) as error:  # removed or cut short by another process
@@ -322,27 +336,35 @@ def _entries(root: Path, kind: str) -> list[Path]:
         kind: "models", "simulations" or "checkpoints".
 
     Returns:
-        Their paths. A models folder counts only once it holds a finished model.
+        Their paths. A folder in `models` must hold a model, even one never recorded for reuse.
     """
     folder = root / kind
     if not folder.is_dir():
         return []
     found = [entry for entry in folder.iterdir() if _NAMES[kind].fullmatch(entry.name)]
     if kind == "models":
-        found = [entry for entry in found if (entry / REQUEST).is_file()]
+        found = [entry for entry in found if any(entry.glob("S*_L*/*/model.pt"))]
     return sorted(found)
 
 
-def _files(entry: Path) -> list[Path]:
-    """The files in a cache entry.
+def _stats(entry: Path) -> list[os.stat_result]:
+    """The details of the files in a cache entry.
 
     Args:
         entry: A file or a folder.
 
     Returns:
-        The file itself, or every file under the folder.
+        One for the file, or for every file under the folder. Files that another process renames
+        or removes meanwhile are passed over.
     """
-    return [path for path in entry.rglob("*") if path.is_file()] if entry.is_dir() else [entry]
+    paths = [entry]
+    if entry.is_dir():
+        paths = [Path(folder) / name for folder, _, names in os.walk(entry) for name in names]
+    found = []
+    for path in paths:
+        with contextlib.suppress(OSError):
+            found.append(path.stat())
+    return found
 
 
 def _size(entry: Path) -> int:
@@ -354,7 +376,7 @@ def _size(entry: Path) -> int:
     Returns:
         The total size of its files.
     """
-    return sum(path.stat().st_size for path in _files(entry))
+    return sum(stat.st_size for stat in _stats(entry))
 
 
 def _modified(entry: Path) -> float:
@@ -364,9 +386,9 @@ def _modified(entry: Path) -> float:
         entry: A file or a folder.
 
     Returns:
-        The latest time any of its files, or the entry itself, was written.
+        The latest time any of its files was written; now, if it has none.
     """
-    return max(path.stat().st_mtime for path in [entry, *_files(entry)])
+    return max((stat.st_mtime for stat in _stats(entry)), default=time.time())
 
 
 def _remove(entries: list[Path]) -> int:
@@ -383,6 +405,8 @@ def _remove(entries: list[Path]) -> int:
         try:
             size = _size(entry)
             if entry.is_dir():
+                # First, so that a model only partly deleted is never picked for reuse.
+                (entry / REQUEST).unlink(missing_ok=True)
                 shutil.rmtree(entry)
             else:
                 entry.unlink()

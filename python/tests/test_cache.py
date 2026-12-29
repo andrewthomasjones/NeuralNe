@@ -29,6 +29,13 @@ def request(sizes=(20,), low=0, missing=0.0, missing_range=None, steps=None, max
     return describe_request(ModelPlan(**full), TrainingOptions(max_steps=steps), max_time, 0)
 
 
+def record(stop_reason="plateau", max_seconds=60, max_steps=None):
+    return {
+        "result": {"stop_reason": stop_reason},
+        "training": {"max_seconds": max_seconds, "max_steps": max_steps},
+    }
+
+
 @pytest.mark.parametrize(
     ("kept", "wanted", "expected"),
     [
@@ -58,7 +65,7 @@ def request(sizes=(20,), low=0, missing=0.0, missing_range=None, steps=None, max
     ],
 )
 def test_which_models_cover_a_request(kept, wanted, expected):
-    assert covers(request(**kept), "plateau", request(**wanted)) is expected
+    assert covers(request(**kept), record(), request(**wanted)) is expected
 
 
 @pytest.mark.parametrize(
@@ -75,12 +82,13 @@ def test_which_models_cover_a_request(kept, wanted, expected):
     ],
 )
 def test_a_model_cut_short_is_not_reused_with_a_larger_budget(stop_reason, kept, wanted, expected):
-    assert covers(request(**kept), stop_reason, request(**wanted)) is expected
+    meta = record(stop_reason, kept.get("max_time", 60), kept.get("steps"))
+    assert covers(request(**kept), meta, request(**wanted)) is expected
 
 
 def fake_model(root, key, wanted, version=neuralne.__version__, registry_format=1):
     """A cache entry with a model's records but no network."""
-    directory = root / "models" / key / "design" / "small"
+    directory = root / "models" / key / "S20_L50" / "small"
     directory.mkdir(parents=True)
     meta = {
         "registry_format": registry_format,
@@ -88,8 +96,9 @@ def fake_model(root, key, wanted, version=neuralne.__version__, registry_format=
         "created": f"2026-01-0{key[0]}T00:00:00+00:00",
         "design": wanted["plan"]["design"],
         "prior": wanted["plan"]["prior"],
-        "result": {"stop_reason": "plateau"},
+        **record(),
     }
+    (directory / "model.pt").write_bytes(b"weights")
     (directory / "meta.json").write_text(json.dumps(meta))
     (root / "models" / key / "request.json").write_text(json.dumps(wanted))
     return directory
@@ -111,14 +120,58 @@ def test_damaged_records_are_passed_over(tmp_path, caplog):
     assert "Ignoring the cached model" in caplog.text
 
 
+def age(folder, days):
+    then = time.time() - days * 86400
+    for path in folder.rglob("*"):
+        os.utime(path, (then, then))
+
+
 @pytest.mark.parametrize("stale", [{"version": "0.0.0"}, {"registry_format": 0}])
-def test_models_from_other_versions_are_not_used_and_are_removed(tmp_path, stale):
+def test_models_from_other_versions_are_not_used_and_removed_when_old(tmp_path, stale):
     fake_model(tmp_path, "1" * 16, request(), **stale)
     assert find_model(tmp_path, request()) is None
     current = fake_model(tmp_path, "2" * 16, request())
+    assert remove_outdated(tmp_path) == 0  # another installation may still be using it
+    age(tmp_path / "models", 31)
     assert remove_outdated(tmp_path) > 0
     assert [p.name for p in (tmp_path / "models").iterdir()] == ["2" * 16]
     assert find_model(tmp_path, request()).directory == current
+
+
+def test_the_closest_missing_rate_is_chosen(tmp_path):
+    fake_model(tmp_path, "1" * 16, request(missing=0.12))
+    best = fake_model(tmp_path, "2" * 16, request(missing=0.10))
+    assert find_model(tmp_path, request(missing=0.105)).directory == best
+
+
+def test_a_model_without_its_weights_or_record_is_not_used_but_is_cleared(tmp_path):
+    (fake_model(tmp_path, "1" * 16, request()) / "model.pt").unlink()
+    fake_model(tmp_path, "2" * 16, request())
+    (tmp_path / "models" / ("2" * 16) / "request.json").unlink()
+    assert find_model(tmp_path, request()) is None
+    assert neuralne.cache_size(tmp_path)["models"] > 0
+    neuralne.clear_cache(tmp_path)
+    assert not (tmp_path / "models" / ("2" * 16)).exists()
+
+
+def test_files_that_vanish_are_passed_over(tmp_path, monkeypatch):
+    """Regression: another session renaming a file it was writing stopped an estimate."""
+    gone = tmp_path / "simulations" / f"S20_L50_{'a' * 16}.pt.0123456789ab.partial"
+    monkeypatch.setattr("neuralne.cache._entries", lambda root, kind: [gone])
+    assert neuralne.cache_size(tmp_path) == {"models": 0, "simulations": 0, "checkpoints": 0}
+    assert remove_outdated(tmp_path) == 0
+
+
+def test_an_entry_in_use_is_left_with_a_warning(tmp_path, monkeypatch, caplog):
+    fake_model(tmp_path, "1" * 16, request())
+
+    def in_use(path):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr("neuralne.cache.shutil.rmtree", in_use)
+    assert neuralne.clear_cache(tmp_path) == 0
+    assert "Could not remove" in caplog.text
+    assert find_model(tmp_path, request()) is None
 
 
 def old(path, days):
@@ -211,10 +264,32 @@ def test_more_steps_train_again_and_replace_the_model(tmp_path):
     assert len(neuralne.cached_models(tmp_path)) == 1
 
 
+def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monkeypatch):
+    """Regression: the shorter model was saved, but the longer one's record was still there."""
+    simulated = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen")
+    quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
+             "n_calibration": 8}  # fmt: skip
+    long, short = (neuralne.TrainingOptions(max_steps=steps, **quick) for steps in (4, 2))
+    old(tmp_path / "simulations" / f"S9_L9_{'d' * 16}.pt", 31)
+    neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path)
+    assert not (tmp_path / "simulations" / f"S9_L9_{'d' * 16}.pt").exists()  # tidied on the way
+
+    def interrupted(home, request):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr("neuralne.api.save_request", interrupted)
+        neuralne.train_ne_model(simulated.path, training=short, cache=False, cache_dir=tmp_path)
+    (model,) = neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path,
+                                       max_time=np.int64(3600))  # fmt: skip
+    assert not model.reused
+    assert model.history["step"] == [2, 4]
+
+
 def test_a_request_survives_json():
     wanted = request(sizes=(20, 30), missing_range=(0.1, 0.2))
     assert json.loads(json.dumps(wanted)) == wanted
     changed = deepcopy(wanted)
     changed["seed"] = 1
-    assert not covers(wanted, "plateau", changed)
+    assert not covers(wanted, record(), changed)
     assert np.isclose(wanted["plan"]["simulator"]["missing_range"][1], 0.2)
