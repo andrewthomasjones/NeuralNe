@@ -107,9 +107,9 @@ jobs:
 
   report:
     needs: [checks, R-CMD-check, python]
-    # Not failure(), which misses a job that timed out or never got a runner: GitHub counts those
-    # as cancelled. A run that a person cancels opens no issue.
-    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    # Whatever kept a job from succeeding. failure() misses one that timed out, and `!cancelled()`
+    # one that never got a runner (run 52463875669). A run that a person cancels is reported too.
+    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
