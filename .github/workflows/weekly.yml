@@ -75,8 +75,38 @@ jobs:
           _R_CHECK_CRAN_INCOMING_: false
           _R_CHECK_SYSTEM_CLOCK_: false
 
+  python:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    name: Python ${{ matrix.python }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported Python (requires-python) and the newest, then the newest elsewhere.
+        include:
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.14"}
+          - {os: macos-latest, python: "3.14"}
+          - {os: windows-latest, python: "3.14"}
+    defaults:
+      run:
+        shell: bash
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: false
+      - name: Install (no cache)
+        run: uv sync --locked --no-cache
+      - name: All tests, including slow
+        run: uv run --frozen pytest -m '' --durations=25 --cov --cov-report=term-missing --cov-fail-under="$(head -n1 ../.github/coverage-baseline-python.txt)"
+
   report:
-    needs: [checks, R-CMD-check]
+    needs: [checks, R-CMD-check, python]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -41,3 +41,4 @@ __pycache__/
 coverage.xml
 python/dist/
 *.egg-info/
+coverage-r.xml

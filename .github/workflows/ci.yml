@@ -1,7 +1,7 @@
-# Per-PR CI for an R package in one job (AGENTS.md §5; r-lib/actions v2): dependencies and the
-# package build are paid for once, then check, lint and coverage run in sequence. Billing rounds
-# each job up to whole minutes, so one job costs about half of three. The repo checks run on every
-# change but a docs-only one, which runs nothing; the R steps aren't repeated for code a passed
+# Per-PR CI for both packages in one job (AGENTS.md §5; r-lib/actions v2). The Python steps run when
+# python/ changed, the R steps when anything else did, and both when CI itself did. The R package's
+# dependencies are installed once, then check, lint and coverage run in sequence. The repo checks run on every
+# change but a docs-only one, which runs nothing; the code steps aren't repeated for code a passed
 # run already tested (.github/scripts/ci-changes.sh). `R CMD check` runs only where it can find what the
 # tests can't: a PR that changes more than R code and tests or is labelled `full-check`, and a
 # run started by hand. Elsewhere the package is installed, the tests run once, under covr, and base
@@ -61,6 +61,10 @@ jobs:
         run: |
           command -v shellcheck >/dev/null || { echo "::warning::shellcheck is not installed: skipped"; exit 0; }
           shellcheck .github/scripts/*.sh
+      - name: Test the changed-files script
+        run: .github/scripts/test-ci-changes.sh
+      - name: AI-written documentation is marked
+        run: python3 .github/scripts/check-ai-flags.py
       - name: Changed files
         id: changes
         # A PR run tests the merge commit, whose first parent (HEAD^1) is main as merged.
@@ -72,7 +76,42 @@ jobs:
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/ci-changes.sh "$BASE"
-      # run: whether the R steps run (as `tests` above, and always on a PR labelled `full-check`,
+
+      # --- the Python package (python/) ---
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: github.event_name != 'push' && steps.changes.outputs.python == 'true'
+        with:
+          enable-cache: false  # the CI-minutes review decides whether a cache pays
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - name: Python install
+        if: github.event_name != 'push' && steps.changes.outputs.python == 'true'
+        working-directory: python
+        run: uv sync --locked
+      - name: Python lint and format
+        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
+        working-directory: python
+        run: uv run --frozen ruff check . && uv run --frozen ruff format --check .
+      # Coverage may not fall below the floor (.github/coverage-baseline-python.txt, AGENTS.md §3).
+      - name: Python tests with the coverage floor
+        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
+        working-directory: python
+        run: |
+          floor="$(head -n1 ../.github/coverage-baseline-python.txt)"
+          uv run --frozen pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under="$floor"
+          echo "## Python coverage (floor ${floor} %)" >>"$GITHUB_STEP_SUMMARY"
+          uv run --frozen coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
+      # Never fails the run: a fork's PR has no token, and the floor above is the gate.
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
+        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
+        with:
+          files: python/coverage.xml
+          disable_search: true
+          flags: python
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+      # --- the R package ---
+      # run: whether the R steps run (as `r` above, and always on a PR labelled `full-check`,
       # so the label can't sit on a PR whose check never ran).
       # check: whether they include R CMD check: not when the PR changes only R code, tests and
       # files that aren't in the build. Labels come from the event, so add `full-check` to the PR
@@ -82,7 +121,7 @@ jobs:
         id: scope
         if: github.event_name != 'push'
         env:
-          TESTS: ${{ steps.changes.outputs.tests }}
+          TESTS: ${{ steps.changes.outputs.r }}
           PR: ${{ github.event_name == 'pull_request' }}
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-check') }}
         run: |
@@ -107,14 +146,14 @@ jobs:
       - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
         if: steps.scope.outputs.run == 'true' && runner.environment == 'github-hosted'
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.tests == 'true' && runner.environment == 'github-hosted'
+        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true' && runner.environment == 'github-hosted'
         with:
           use-public-rspm: true
           install-r: ${{ runner.environment == 'github-hosted' }}
       - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.tests == 'true' && runner.environment == 'github-hosted'
+        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true' && runner.environment == 'github-hosted'
         with:
-          extra-packages: any::rcmdcheck, any::covr, any::lintr
+          extra-packages: any::rcmdcheck, any::covr, any::lintr, any::xml2
           needs: check, coverage, lint
           # The package cache is what makes R CI affordable (installing from source takes minutes).
           # This action saves it from every run, PRs included, and `always` saves it even when a
@@ -206,7 +245,7 @@ jobs:
           stopifnot(todo_lints("#FIXME_AI") == 0L, todo_lints("# TODO: fix") == 1L)
         shell: Rscript {0}
 
-      # Coverage in the job summary only (no third-party service), with a ratchet against
+      # Coverage in the job summary and, below, on Codecov, with a ratchet against
       # .github/coverage-baseline.txt (AGENTS.md §3). Without R CMD check this is the test run, and it
       # fails when a test does.
       - name: Test coverage
@@ -215,6 +254,7 @@ jobs:
           NOT_CRAN: "true"  # tests marked skip_on_cran() run, as they do under the check action
         run: |
           cov <- covr::package_coverage(quiet = FALSE)
+          covr::to_cobertura(cov, "coverage-r.xml")
           total <- covr::percent_coverage(cov)
           by_file <- covr::coverage_to_list(cov)$filecoverage
           baseline <- as.numeric(readLines(".github/coverage-baseline.txt", n = 1L))
@@ -238,3 +278,11 @@ jobs:
             ))
           }
         shell: Rscript {0}
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        with:
+          files: coverage-r.xml
+          disable_search: true
+          flags: r
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
