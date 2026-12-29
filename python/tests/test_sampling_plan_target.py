@@ -43,9 +43,17 @@ def test_the_generations_a_target_covers(plan, generations, expected):
     assert target == pytest.approx(harmonic_mean(expected))
 
 
-def test_a_changing_size_keeps_its_generations_under_plan_two():
-    changing = _pedigree("II", [2, 5], sizes=[4, 4, 4, 8, 8, 8])
-    assert target_ne(changing, PER_TRANSITION) == pytest.approx(harmonic_mean([30, 40, 50]))
+@pytest.mark.parametrize(
+    ("sizes", "expected"),
+    [
+        ([4, 4, 4, 8, 8, 8, 8], [30, 40, 50]),  # the samples' parents differ in number
+        ([8, 4, 4, 4, 4, 4, 4], [20, 30, 40]),  # changed before the first sample's parents
+        ([4, 4, 8, 8, 4, 4, 4], [20, 30, 40]),  # changed and changed back
+    ],
+)
+def test_the_generations_a_target_covers_when_the_size_changes(sizes, expected):
+    target = target_ne(_pedigree("II", [2, 5], sizes=sizes), PER_TRANSITION)
+    assert target == pytest.approx(harmonic_mean(expected))
 
 
 @pytest.mark.parametrize("plan", ["I", "II"])

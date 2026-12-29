@@ -48,8 +48,8 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
   each sample is S_i extra offspring of the previous generation's breeders, who never breed
   (sampling before reproduction, destructive): Waples's independent binomial draw from the
   gamete pool, so no sampled individual is a parent of a later one. The truth is still realized Ne
-  of the breeders (the extra offspring are left out of the offspring counts), but over the
-  transitions one generation earlier: see `target_ne`.
+  of the breeders (the extra offspring are left out of the offspring counts), but for samples over
+  time usually over the transitions one generation earlier: see `target_ne`.
 
 Targets are realized, not nominal, Ne (Waples & Faulkner 2009, Mol Ecol 18:1834): realized Ne
 varies around N between generations, so each transition's
@@ -60,7 +60,8 @@ k and Vk are the mean and variance (divisor N) of the number of offspring of eac
 (k = 2 at constant size).
 - One sample: realized Ne of the parents that produced the sampled generation.
 - Several samples: harmonic mean of realized Ne over the transitions between the first and
-  last sample (Ne is only ever averaged harmonically).
+  last sample, or under Plan II between their parents if those are equally many (Ne is only ever
+  averaged harmonically).
 
 Implementation
 The pedigree (who is whose parent, every generation) is drawn once per dataset; alleles are
@@ -778,15 +779,19 @@ def target_ne(pedigree: Pedigree, per_transition: np.ndarray) -> float:
     Returns:
         Realized Ne of the parents of the (single) sampled generation, or the harmonic mean
         of realized Ne over the transitions between the first and last samples. Under Plan II
-        those are the transitions between the two samples' parents.
+        those are the transitions between the two samples' parents, if the parents of both are
+        equally many. A single Plan II sample is not among the offspring counted for its parents:
+        its truth has the right level, but varies independently of the sample.
     """
     first, last = pedigree.sample_generations[0], pedigree.sample_generations[-1]
     if first == last:
         return float(per_transition[first - 1])
-    if pedigree.extra and not pedigree.breeders_by_generation:
+    if pedigree.extra and pedigree.breeders_at(first - 1) == pedigree.breeders_at(last - 1):
         # A Plan II sample shows its parents' allele frequencies, so the drift between samples is
-        # that from generation first - 1 to last - 1. Not when the size changes: drift goes by the
-        # number of offspring, and realized Ne by the number of parents, one generation before.
+        # that from generation first - 1 to last - 1. Drift goes by the number of offspring, and
+        # realized Ne by the number of parents, one generation before. Over the whole period the
+        # two agree only if it starts and ends at the same size; otherwise the later transitions
+        # have the right level, though the samples did not see the last of them.
         first, last = first - 1, last - 1
     # Transitions producing generations first + 1 .. last.
     return harmonic_mean(per_transition[first:last])
