@@ -71,7 +71,7 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
     return a, b
 
 
-def _read_text(path: Path) -> str:
+def read_text(path: Path) -> str:
     """The text of a file in UTF-8 or, failing that, Windows' Western European encoding.
 
     Args:
@@ -101,7 +101,7 @@ def read_genepop(path: str | Path) -> GenepopData:
             a line is malformed.
     """
     path = Path(path)
-    lines = _read_text(path).splitlines()
+    lines = read_text(path).splitlines()
     if not lines:
         raise ValueError(f"{path} is empty")
     title, loci, i = lines[0].strip(), [], 1

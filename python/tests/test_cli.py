@@ -1,8 +1,10 @@
 import json
+import os
 import subprocess
 import sys
 import time
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -106,6 +108,67 @@ def test_a_request_that_makes_no_sense(folder, capsys):
         assert json.loads(result.read_text())["error"]["code"] == "invalid_input"
     assert main(["run", str(request), str(folder / "nowhere" / "result.json")]) == 1
     assert "can't write the result" in capsys.readouterr().err
+
+
+def test_a_result_is_only_ever_this_runs_own_and_whole(folder, monkeypatch):
+    request, result = folder / "own.json", folder / "own-result.json"
+    request.write_text(json.dumps({"function": "cache_size", "arguments": {}}))
+    result.write_text("an old result")
+
+    def cache_size():
+        assert not result.exists()  # the old one is gone before the work starts
+        return {}
+
+    def replace(draft, target):
+        assert json.loads(draft.read_text()) == {"ok": True, "value": {}}
+        assert not target.exists()  # so what appears there is complete
+        return renames(draft, target)
+
+    renames = Path.replace
+    monkeypatch.setattr(neuralne, "cache_size", cache_size, raising=False)
+    monkeypatch.setattr(Path, "replace", replace)
+    assert main(["run", str(request), str(result)]) == 0
+    assert json.loads(result.read_text())["ok"]
+
+
+def test_other_packages_warnings_stay_out_of_the_callers_lines(folder, capsys, monkeypatch):
+    def cache_size():
+        warnings.warn("from elsewhere", UserWarning, stacklevel=1)
+
+    monkeypatch.setattr(neuralne, "cache_size", cache_size, raising=False)
+    request = folder / "other.json"
+    request.write_text(json.dumps({"function": "cache_size"}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        assert main(["run", str(request), str(folder / "other-result.json")]) == 0
+    shown = capsys.readouterr()
+    assert "from elsewhere" in shown.err
+    assert shown.out == ""
+
+
+def test_a_name_the_systems_encoding_lacks_is_printed(folder):
+    """Regression: on Windows, output to a file failed on it, and the result was lost."""
+    path = folder / "Łosoś.gen"
+    command = [sys.executable, "-m", "neuralne", "simulate", path, "--ne", "50",
+               "--sample-size", "5", "--n-loci", "6"]  # fmt: skip
+    done = subprocess.run(command, capture_output=True, check=True,
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252"})  # fmt: skip
+    assert "Łosoś.gen" in done.stdout.decode("utf-8")
+
+
+def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):
+    given = {}
+    monkeypatch.setattr(neuralne, "train_ne_model", lambda **o: given.update(o) or [],
+                        raising=False)  # fmt: skip
+    assert main(["train", "a.gen", "--max-sims", "none", "--max-time", "none", "--no-cache",
+                 "--founders", "coalescent"]) == 0  # fmt: skip
+    del given["progress"], given["training"]
+    assert given == {"files": [Path("a.gen")], "max_sims": None, "max_time": float("inf"),
+                     "cache": False, "founders": "coalescent"}  # fmt: skip
+    given.clear()
+    assert main(["train", "a.gen", "--max-sims", "500"]) == 0
+    assert set(given) == {"files", "max_sims", "progress", "training"}
+    assert given["max_sims"] == 500
 
 
 def test_plain_values():

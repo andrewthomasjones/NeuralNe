@@ -56,6 +56,7 @@ def run(request: Path, result: Path) -> int:
     draft = result.with_name(f"{result.name}.partial")
     try:
         draft.touch()  # now, rather than find out after an hour of training
+        result.unlink(missing_ok=True)  # an old one would look like this run's if it is stopped
     except OSError as error:
         print(f"neuralne: can't write the result: {error}", file=sys.stderr)
         return 1
