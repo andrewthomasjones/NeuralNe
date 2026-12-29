@@ -269,10 +269,14 @@ def test_estimate_on_the_command_line(folder, capsys):
     shared = ["--max-steps", "3", "--network", "small", "--cache-dir", str(folder / "cli-cache"),
               "--prior", "10", "900", "--linkage", "unlinked"]  # fmt: skip
     assert main(["train", str(folder / "a.gen"), *shared]) == 0
-    directory = capsys.readouterr().out.strip()
+    shown = capsys.readouterr()
+    directory = shown.out.strip()
+    # In a log, a line when training starts and one when it ends.
+    said = [line for line in shown.err.splitlines() if line.startswith("neuralne: a.gen: train")]
+    assert said[0 :: len(said) - 1] == ["neuralne: a.gen: training", "neuralne: a.gen: trained"]
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
-    assert "neuralne: a.gen: used a model trained before" in shown.err
+    assert "neuralne: a.gen: used a model already trained" in shown.err
     header, row = (line.split("\t") for line in shown.out.splitlines())
     assert header == [
         "dataset",
@@ -327,6 +331,10 @@ def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatc
 
 
 def test_command_line_errors_are_one_line(folder, capsys):
+    assert main(["estimate", str(folder)]) == 1
+    assert capsys.readouterr().err == f"neuralne: {folder} is a folder, not a file\n"
+    assert main(["train", str(folder / "a.gen"), "--device", "tpu"]) == 1
+    assert capsys.readouterr().err.startswith("neuralne: device must be 'cpu'")
     assert main(["estimate", str(folder / "a.gen"), "--ci", "95"]) == 1
     assert capsys.readouterr().err.startswith("neuralne: ci must be between 0 and 1")
     assert main(["estimate", str(folder / "a.gen"), "--max-sims", "0"]) == 1
@@ -339,6 +347,8 @@ def test_only_settings_are_written_as_options():
     message = "sample_size must be 2: see /data/sample_size/a.gen, sample_size.gen and max_sims."
     expected = "--sample-size must be 2: see /data/sample_size/a.gen, sample_size.gen and"
     assert cli._as_options(message) == f"{expected} --max-sims."
+    named = "there is no file /data/None/a.gen, None.gen or 'None': set maf to None."
+    assert cli._as_options(named) == named.replace("to None", "to none")
 
 
 def test_a_stopped_process_is_an_error_not_a_traceback(folder, capsys, monkeypatch):

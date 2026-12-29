@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from copy import deepcopy
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ import neuralne
 from neuralne import cache
 from neuralne.cache import current_cache, remove_outdated
 from neuralne.design import SamplingDesign
-from neuralne.io import GenepopData, read_genepop, write_genepop
+from neuralne.io import GenepopData, from_alleles, read_genepop, write_genepop
 from neuralne.nets import NeNetwork, NetConfig, preset
 from neuralne.reuse import describe_request, differences, find_model, load_network
 from neuralne.settings import ModelPlan, TrainingOptions
@@ -343,8 +344,46 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path, caplog):
     assert not exact.model.reused
     (reason,) = [r.getMessage() for r in caplog.records if "No trained model fits" in r.message]
     # The network for a range takes the sample size as an input, and one for exact sizes doesn't.
-    assert reason.endswith("differs in: plan.network.sample_size_input, sample sizes")
+    assert reason.endswith("differs in: min_sample_size, sample sizes")
     assert len(neuralne.cached_models(tmp_path)) == 2
+
+
+def test_the_default_filter_can_leave_fewer_loci_which_need_a_new_model(tmp_path, caplog):
+    options = neuralne.TrainingOptions(
+        network="small", max_steps=2, eval_every=2, batch_size=8, n_validation=8, n_calibration=8
+    )
+    settings = {"min_sample_size": 6, "training": options, "cache_dir": tmp_path, "cores": 1}
+    simulated = neuralne.simulate_pop(80, 12, 30, maf=0.2)
+    codes = simulated.genotypes[0].copy()
+    codes[:, 0] = 1
+    codes[:2, 0, 1] = 2  # 2 rare alleles in 24, and 1 in 22 without the first individual: under 5%
+    for name, kept in (("all", codes), ("fewer", codes[1:])):
+        write_genepop(tmp_path / f"{name}.gen", from_alleles([kept]))
+    (first,) = neuralne.train_ne_model(tmp_path / "all.gen", **settings)
+    with caplog.at_level("INFO", "neuralne.reuse"):
+        (second,) = neuralne.train_ne_model(tmp_path / "fewer.gen", **settings)
+    assert (first.settings["n_loci"], second.settings["n_loci"]) == (30, 29)
+    assert not second.reused
+    (reason,) = [text for text in caplog.messages if "No trained model fits" in text]
+    assert reason.endswith("differs in: number of loci left by `maf`")
+
+
+def test_the_closest_model_that_does_not_fit_is_named(tmp_path, caplog):
+    for key, other in (("1", {"sizes": (30,), "missing": 0.5}), ("2", {"sizes": (30,)}),
+                       ("3", {"prior": LogUniformPrior(5, 9), "sizes": (30,)})):  # fmt: skip
+        fake_model(tmp_path, key * 16, request(**other))
+    with caplog.at_level("INFO", "neuralne.reuse"):
+        assert find_model(tmp_path, request()) is None
+    (reason,) = caplog.messages
+    assert "2" * 16 in reason
+    assert reason.endswith("differs in: sample sizes")
+
+
+def test_settings_are_named_as_the_arguments_are():
+    network = replace(preset("small"), name="other")
+    kept = request(network=network, prior=LogUniformPrior(5, 9), pool=9, simulation_cap=9)
+    found = differences(kept, record(), request())
+    assert found == ["network or sampling", "max_sims", "prior"]
 
 
 def test_more_steps_train_again_and_replace_the_model(tmp_path):

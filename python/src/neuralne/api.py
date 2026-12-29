@@ -147,7 +147,7 @@ def estimate_ne(
         max_time: Longest training time in seconds, or None for no limit. Some datasets are
             simulated before training starts, which takes extra time: those that test the model
             (`n_validation` and `n_calibration` in `training`) and, for microsatellites and linked
-            loci, those it learns from (`max_sims`).
+            loci while `max_sims` is "auto", a fixed set that it learns from.
         cores: Processor cores to use.
         seed: Seed of the simulations and the network, a whole number from 0 to 2147483647.
         training: Other training options.

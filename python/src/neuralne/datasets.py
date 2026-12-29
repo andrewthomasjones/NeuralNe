@@ -181,8 +181,10 @@ def _check_exists(path: Path) -> None:
         path: The file.
 
     Raises:
-        FileNotFoundError: If there is none.
+        FileNotFoundError: If there is none, or it is a folder.
     """
+    if path.is_dir():
+        raise FileNotFoundError(f"{path} is a folder, not a file")
     if not path.exists():
         raise FileNotFoundError(f"there is no file {path}")
 

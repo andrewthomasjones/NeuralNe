@@ -19,6 +19,20 @@ from neuralne.train.registry import TrainedModel, load_model
 
 logger = logging.getLogger(__name__)
 
+# Settings in a request whose names differ from the arguments that decide them, by how they start.
+ARGUMENTS = {
+    "plan.design.n_loci": "number of loci left by `maf`",
+    "plan.design.gaps": "generations",
+    "plan.design.alleles": "numbers of alleles",
+    "plan.network.sample_size_input": "min_sample_size",
+    "plan.network": "network or sampling",
+    "plan.simulator.sampling_plan": "sampling",
+    "plan.simulator.chromosome": "linkage",
+    "plan.prior": "prior",
+    "plan.pool": "max_sims",
+    "plan.simulation_cap": "max_sims",
+}
+
 
 def describe_request(
     plan: ModelPlan, options: TrainingOptions, max_time: float | None, seed: int
@@ -119,14 +133,28 @@ def differences(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, An
         The settings that don't fit; none if the model can be used.
     """
     have, ask = _flat(_fixed(kept)), _flat(_fixed(wanted))
-    out = [name for name in sorted({*have, *ask}) if have.get(name, ...) != ask.get(name, ...)]
+    names = sorted({*have, *ask})
+    out = [_argument(name) for name in names if have.get(name, ...) != ask.get(name, ...)]
     if not _covers_sizes(kept["plan"], wanted["plan"]):
         out.append("sample sizes")
     if not _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"]):
         out.append("missing rate")
     if not _trained_enough(meta, wanted):
         out.append("training budget")
-    return out
+    return list(dict.fromkeys(out))  # each once, in order
+
+
+def _argument(name: str) -> str:
+    """What a user calls a setting.
+
+    Args:
+        name: Its full name in a request.
+
+    Returns:
+        The argument that decides it, or its own name.
+    """
+    return next((said for start, said in ARGUMENTS.items() if name.startswith(start)),
+                name.rpartition(".")[2])  # fmt: skip
 
 
 def _flat(nested: dict[str, Any]) -> dict[str, Any]:

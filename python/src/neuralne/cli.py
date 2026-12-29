@@ -80,7 +80,7 @@ def _estimate(options: dict[str, Any]) -> None:
 
 
 def _show_reused(models: Sequence[neuralne.NeModel], labels: Sequence[str]) -> None:
-    """Say which models were trained before, since the answer then comes at once.
+    """Say which models were already there, since the answer then comes at once.
 
     Args:
         models: The models used.
@@ -88,7 +88,7 @@ def _show_reused(models: Sequence[neuralne.NeModel], labels: Sequence[str]) -> N
     """
     for model, label in zip(models, labels, strict=True):
         if model.reused:
-            print(f"neuralne: {label}: used a model trained before", file=sys.stderr)
+            print(f"neuralne: {label}: used a model already trained", file=sys.stderr)
 
 
 def _train(options: dict[str, Any]) -> None:
@@ -169,7 +169,7 @@ def _with_training(options: dict[str, Any]) -> dict[str, Any]:
     Returns:
         The options, with those in one `training`.
     """
-    names = [name for name in ("network", "max_steps") if name in options]
+    names = [name for name in ("network", "max_steps", "device") if name in options]
     training = neuralne.TrainingOptions(**{name: options.pop(name) for name in names})
     return {**options, "training": training}
 
@@ -191,7 +191,8 @@ def _as_options(text: str) -> str:
             # Not in a path, such as "/data/sample_size/a.gen" or "sample_size.gen".
             alone = rf"(?<![\w/\\.-]){name}(?![\w/\\-]|\.\w)"
             text = re.sub(alone, f"--{name.replace('_', '-')}", text)
-    return re.sub(r"\bNone\b", "none", text)  # as the options have it
+    # As the options have it, but not in a path or a name.
+    return re.sub(r"(?<![\w/\\.'-])None(?![\w/\\'-]|\.\w)", "none", text)
 
 
 def _clear_line() -> str:
@@ -204,12 +205,14 @@ def _clear_line() -> str:
 
 
 def _show_progress(progress: neuralne.Progress) -> None:
-    """Keep one line on the terminal up to date; print nothing if stderr goes elsewhere.
+    """Keep one line on the terminal up to date, or say when training starts and ends in a log.
 
     Args:
         progress: The progress.
     """
     if not sys.stderr.isatty():
+        if progress.stage == "trained" or (progress.stage == "training" and not progress.done):
+            print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)
         return
     line = f"{progress.label}: {progress.stage}, {progress.done}"
     line += f" of {progress.total} batches" if progress.total else ""
@@ -345,6 +348,7 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
                        help="longest time to train, after any simulating, or none")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
+    train.add_argument("--device", help="cpu, cuda or mps")
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
     train.add_argument("--no-cache", dest="cache", action="store_false",
                        help="train even if a model that suits the data is saved")  # fmt: skip
