@@ -7,6 +7,7 @@ import pytest
 from neuralne.datasets import load_datasets, sampling_times
 from neuralne.events import NeWarning
 from neuralne.io import GenepopData, from_alleles, from_counts, is_microsat, write_genepop
+from neuralne.io.describe import describe
 from neuralne.settings import ModelSettings, plan_model
 
 
@@ -352,3 +353,29 @@ def test_files_in_utf_16_and_haploid_ones(tmp_path):
     path.write_text("t\nL1\nPop\na , 01\n")
     with pytest.raises(ValueError, match="haploid data can't be used"):
         load_datasets(path)
+
+
+@pytest.mark.parametrize("markers", ["snps", "microsatellites"])
+def test_the_loci_seen_are_those_that_are_described(tmp_path, markers):
+    """Copied code decides this for itself too, so the two must agree."""
+    rng = np.random.default_rng(4)
+    if markers == "snps":
+        block = rng.choice([1, 2], p=[0.8, 0.2], size=(30, 12, 2))
+        block[:, 3] = 1
+        block[1:, 5] = 1  # the rarer allele is below the filter
+        block[0, 5] = 2
+    else:
+        block = rng.integers(100, 108, (30, 12, 2))
+        block[:, 3] = 102
+    block[4, 6:9] = 0
+    dropped = [3, 5] if markers == "snps" else [3]
+    names = [f"L{j}" for j in range(12)]
+    names[4] = "L3"  # a name can be repeated, once for a locus that is seen
+    data = GenepopData("t", names, [block.astype(np.int16)], [[f"i{k}" for k in range(30)]])
+    path = write_genepop(tmp_path / "a.gen", data)
+    (dataset,) = load_datasets(path, markers=markers)
+    assert np.flatnonzero(~dataset.seen).tolist() == dropped
+    described = describe(dataset.data, maf=dataset.maf)
+    kept = [name for name, seen in zip(names, dataset.seen, strict=True) if seen]
+    assert list(described.loci) == kept
+    assert described.design.n_loci == dataset.seen.sum()
