@@ -116,7 +116,7 @@ def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
 
 
 def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     for reused in (False, True):
         (model,), found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
         assert model.reused is reused
@@ -127,7 +127,7 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
     monkeypatch.setattr("neuralne.train.fit.SIMULATION_BOUND", -1.0)  # always "slow"
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
         warnings.simplefilter("error", neuralne.NeWarning)
         neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path)
@@ -160,8 +160,9 @@ def test_genotypes_missing_only_at_unused_loci_are_not_mentioned(tmp_path):
 
 
 def test_a_warning_survives_pickling():
-    warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen")))
-    assert (warning.code, warning.label, str(warning)) == ("a_code", "a.gen", "a.gen: text")
+    warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen", 2)))
+    assert (warning.code, warning.label, warning.population) == ("a_code", "a.gen", 2)
+    assert str(warning) == "a.gen: text"
 
 
 def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
@@ -176,7 +177,7 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
 
 
 def test_the_users_own_log_is_left_as_it_was(tmp_path, quick):
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     logger = logging.getLogger("neuralne.train.loop")
     before = (logger.level, list(logger.filters), logger.disabled)
     root, logged = logging.getLogger(), logging.handlers.BufferingHandler(10**6)
@@ -234,7 +235,7 @@ def test_every_call_warns_again_and_names_the_callers_line(tmp_path):
 
 def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
     """Regression: without progress, the user's own INFO messages were lost."""
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with caplog.at_level(logging.DEBUG, logger="neuralne"):
         caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
     assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)

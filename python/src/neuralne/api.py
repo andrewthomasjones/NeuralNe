@@ -29,13 +29,13 @@ from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
 from neuralne.estimators.npe import sizes_in_range
 from neuralne.events import Listener, about, listening, warn
-from neuralne.io import from_alleles, from_counts, is_microsat, write_genepop
+from neuralne.io import from_alleles, from_counts, is_microsat
 from neuralne.io.describe import describe
 from neuralne.results import (
     NeEstimate,
     NeInterval,
     NeModel,
-    SimulatedGenepop,
+    SimulatedPop,
     outside_prior,
     posterior_quantiles,
 )
@@ -62,7 +62,7 @@ Files = str | Path | Sequence[str | Path]
 Model = NeModel | str | Path
 
 # Reasons to stop training that are limits the user set, not a finished model.
-CUT_SHORT = {"max_seconds": "max_time", "max_steps": "max_steps"}
+CUT_SHORT = ("max_time", "max_steps")
 
 # More of a posterior than this beyond one of the prior's limits is worth a warning: it is where
 # the end of the usual 95 % interval would have been outside too.
@@ -169,7 +169,7 @@ def estimate_ne(
         plans = [plan_model(dataset, settings, options) for dataset in datasets]
         out = []
         for dataset, plan in zip(datasets, plans, strict=True):
-            with about(dataset.label):
+            with about(dataset.label, dataset.population):
                 trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
                 out.append(_estimate(dataset, trained, levels))
         return out
@@ -239,7 +239,7 @@ def train_ne_model(
         plans = [plan_model(dataset, settings, options) for dataset in datasets]
         out = []
         for dataset, plan in zip(datasets, plans, strict=True):
-            with about(dataset.label):
+            with about(dataset.label, dataset.population):
                 out.append(_train(dataset, plan, options, max_time, cores, seed, cache, cache_dir))
         return out
 
@@ -283,10 +283,11 @@ def check_data(
         seed: Seed of the simulations, a whole number from 0 to 2147483647.
 
     Returns:
-        A row for each statistic of each dataset: its value, the fraction of simulations below it
-        (`fraction_below`, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
-        (`q01` to `q99`), and whether it falls outside them. The number of the sample, or of the
-        two compared, follows a statistic's name, as in `he[1]` and `fb[1-2]`:
+        A row for each statistic of each dataset: the dataset, the population's number in its file
+        (from 1; None for samples over time), the statistic and its value, the fraction of
+        simulations below it (`fraction_below`, ties counting half), their 1, 5, 50, 95 and 99 %
+        quantiles (`q01` to `q99`), and whether it falls outside them. The number of the sample, or
+        of the two compared, follows a statistic's name, as in `he[1]` and `fb[1-2]`:
 
         - `he`, `ho`: expected and observed heterozygosity; `fis`: 1 - ho / he
         - `missing`: share of genotypes missing
@@ -306,18 +307,22 @@ def check_data(
     with listening():
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
             plan = plan_model(dataset, settings)
-            with about(dataset.label):
+            with about(dataset.label, dataset.population):
                 table = prior_predictive_check(
                     _samples_seen(dataset), plan.design, plan.prior, plan.simulator, n=n, seed=seed
                 )
             table.insert(0, "dataset", dataset.label)
+            # As objects, so that a missing number is None and the others stay whole.
+            table.insert(
+                1, "population", pd.Series([dataset.population] * len(table), dtype=object)
+            )
             tables.append(table)
     # Renamed as a percentile is out of 100.
     return pd.concat(tables, ignore_index=True).rename(columns={"percentile": "fraction_below"})
 
 
 # FIXME_AI
-def simulate_genepop(
+def simulate_pop(
     ne: float,
     sample_size: int | Sequence[int],
     n_loci: int,
@@ -330,8 +335,8 @@ def simulate_genepop(
     maf: float | None = None,
     seed: int = 0,
     path: str | Path | None = None,
-) -> SimulatedGenepop:
-    """Simulate genotypes from a population of known size.
+) -> SimulatedPop:
+    """Simulate samples from a population of known size, to try things on.
 
     **AI-written draft, awaiting review.**
 
@@ -349,10 +354,10 @@ def simulate_genepop(
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
         seed: Seed of the simulation, a whole number from 0 to 2147483647.
-        path: Genepop file to write.
+        path: Genepop file to write. The result's `write_genepop()` writes one later.
 
     Returns:
-        The genotypes and the realized Ne.
+        The samples and the realized Ne.
 
     Raises:
         ValueError: If a setting can't be used; the message says why.
@@ -386,11 +391,16 @@ def simulate_genepop(
         size = 2 * math.floor(ne / 2 + 0.5)
         dataset = simulate_dataset(design, size, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
-    # The tag tells whoever reads the file, since the alleles alone may not.
-    title = f"Simulated by neuralne {TAGS[markers]}"
-    data = replace(data, title=title, microsat=design.is_microsat)
-    written = None if path is None else write_genepop(path, data)
-    return SimulatedGenepop(data, ne, dataset.ne, written)
+    simulated = SimulatedPop(
+        genotypes=tuple(data.populations),
+        individuals=tuple(tuple(names) for names in data.names),
+        loci=tuple(data.loci),
+        markers=markers,
+        generations=times,
+        ne=ne,
+        realized_ne=dataset.ne,
+    )
+    return simulated if path is None else replace(simulated, path=simulated.write_genepop(path))
 
 
 def _estimate_with(
@@ -424,7 +434,7 @@ def _estimate_with(
         ready.append((kept, trained))
     out = []
     for dataset, trained in ready:
-        with about(dataset.label):
+        with about(dataset.label, dataset.population):
             _warn_if_cut_short(trained)
             out.append(_estimate(dataset, trained, levels))
     return out
@@ -461,7 +471,7 @@ def _same_design(dataset: Dataset, model: NeModel) -> None:
         ValueError: If the model does not take these data.
     """
     trained = model.meta["design"]
-    with about(dataset.label):
+    with about(dataset.label, dataset.population):
         data = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
         low = model.meta["simulator"]["min_sample_size"]
         wrong = []
@@ -628,9 +638,10 @@ def _warn_if_cut_short(model: NeModel) -> None:
     Args:
         model: The model.
     """
-    if limit := CUT_SHORT.get(model.stop_reason):
-        warn("training_cut_short", f"training reached {limit} while it was still improving: the "
-             "estimate may be less precise than it could be, so allow more")  # fmt: skip
+    if model.stop_reason in CUT_SHORT:
+        warn("training_cut_short", f"training reached {model.stop_reason} while it was still "
+             "improving: the estimate may be less precise than it could be, so allow "
+             "more")  # fmt: skip
 
 
 def _warn_if_cut_at_prior(posterior: dict[str, list[float]], prior: tuple[float, float]) -> None:
@@ -678,6 +689,7 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
     dropped_loci = Counter(dataset.data.loci) - Counter(described.loci)
     return NeEstimate(
         label=dataset.label,
+        population=dataset.population,
         files=dataset.files,
         estimate=median,
         intervals=tuple(

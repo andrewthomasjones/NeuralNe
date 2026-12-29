@@ -39,6 +39,7 @@ class Dataset:
         dropped: Per sample, the names of individuals left out for missing genotypes.
         missing_cutoff: The missing fraction above which they were.
         files: The files the data came from.
+        population: The population's number in its file, from 1; None for samples over time.
     """
 
     label: str
@@ -48,6 +49,7 @@ class Dataset:
     dropped: tuple[tuple[str, ...], ...] = ()
     missing_cutoff: float = 1.0
     files: tuple[Path, ...] = ()
+    population: int | None = None
 
     @property
     def gaps(self) -> tuple[int, ...]:
@@ -130,7 +132,7 @@ def read_datasets(
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
             label = f"{path.name}, population {k + 1}" if many else path.name
             one = replace(data, populations=[block], names=[names])
-            out.append(Dataset(label, one, (), 0.0, files=(path,)))
+            out.append(Dataset(label, one, (), 0.0, files=(path,), population=k + 1))
     return out
 
 
@@ -328,7 +330,7 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
     names = tuple(
         tuple(block[i] for i in out) for block, out in zip(data.names, dropped, strict=True)
     )
-    with about(dataset.label):
+    with about(dataset.label, dataset.population):
         for k, out in enumerate(names):
             if out:
                 sample = f" of sample {k + 1}" if len(names) > 1 else ""

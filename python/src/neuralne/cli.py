@@ -92,11 +92,11 @@ def _simulate(options: dict[str, Any]) -> None:
     """Write a simulated file and print the Ne asked for and realized.
 
     Args:
-        options: Arguments of `simulate_genepop`.
+        options: Arguments of `simulate_pop`.
     """
     sizes = options.pop("sample_size")
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
-    simulated = neuralne.simulate_genepop(**options)
+    simulated = neuralne.simulate_pop(**options)
     print("data\tne\trealized_ne")
     print(f"{simulated.path}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
 

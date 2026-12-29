@@ -237,3 +237,17 @@ def test_repeated_locus_names_cannot_be_matched_between_files(tmp_path):
     ]
     with pytest.raises(ValueError, match="repeats locus names"):
         load_datasets(paths, [0, 1])
+
+
+@pytest.mark.parametrize("n_loci", [1, 4, 10])
+@pytest.mark.parametrize("how", ["argument", "tag"])
+def test_any_locus_of_three_alleles_is_an_error_in_data_said_to_be_snps(tmp_path, how, n_loci):
+    codes = np.random.default_rng(3).integers(1, 3, (20, 10, 2))
+    codes[0, :n_loci, 0] = 3
+    data = from_alleles([codes])
+    if how == "tag":
+        data.title = "Fish [SNPs]"
+    path = write_genepop(tmp_path / "s.gen", data)
+    with pytest.raises(ValueError, match=rf"^s.gen: .* said to be SNPs, but {n_loci} of 10 loci "
+                       rf"have more than two alleles, such as '{data.loci[0]}'"):  # fmt: skip
+        load_datasets(path, markers="snps" if how == "argument" else "auto")

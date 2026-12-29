@@ -2,11 +2,11 @@
 
 The caller writes a JSON request, `{"format", "caller", "function", "arguments"}`, and reads a JSON
 result: `{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`, both
-with `format`, `version` (this package's) and `warnings` (all those given, each with `code`, `label`
-and `message`). `neuralne.ERROR_CODES` and `neuralne.WARNING_CODES` explain the codes. No result
-file means that Python could not start, was stopped, or could not write there. Meanwhile warnings
-and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there is not
-ours. Tracebacks go to stderr.
+with `format`, `version` (this package's) and `warnings` (all those given, each with `code`,
+`label`, `population` and `message`). `neuralne.ERROR_CODES` and `neuralne.WARNING_CODES` explain
+the codes. No result file means that Python could not start, was stopped, or could not write there.
+Meanwhile warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else
+printed there is not ours. Tracebacks go to stderr.
 
 `format` is the number of the message format, `MESSAGE_FORMAT`, which `neuralne --version` prints. A
 request in another format is refused before any work, whatever the two packages' versions are;
@@ -47,7 +47,7 @@ from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
-             "simulate_genepop", "train_ne_model")  # fmt: skip
+             "simulate_pop", "train_ne_model")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
 
 
@@ -85,7 +85,7 @@ def run(request: Path, result: Path) -> int:
         print(f"neuralne: can't write the result: {error}", file=sys.stderr)
         return 1
     status = 0
-    given: list[dict[str, str]] = []
+    given: list[dict[str, Any]] = []
     with warnings.catch_warnings():
         warnings.simplefilter("always", NeWarning)
         warnings.showwarning = partial(_show_warning, given)
@@ -266,7 +266,7 @@ def _show_progress(progress: Progress) -> None:
 
 
 def _show_warning(
-    given: list[dict[str, str]], message: Warning | str, category: type[Warning], *rest: Any
+    given: list[dict[str, Any]], message: Warning | str, category: type[Warning], *rest: Any
 ) -> None:
     """Send this package's warnings to the caller, and others to stderr.
 
@@ -277,7 +277,7 @@ def _show_warning(
         rest: Where it came from.
     """
     if isinstance(message, NeWarning):
-        text = {"code": message.code, "label": message.label, "message": message.message}
+        text = {name: getattr(message, name) for name in ("code", "label", "population", "message")}
         given.append(text)
         _send("warning", text)
     else:
