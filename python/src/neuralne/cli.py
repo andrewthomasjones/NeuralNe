@@ -244,7 +244,7 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("--generations", nargs="+", type=int, metavar="G",
                       help="when each sample was taken, in whole generations")  # fmt: skip
     data.add_argument("--markers", choices=("auto", "microsatellites", "snps"),
-                      help="what the loci are; auto goes by the file")  # fmt: skip
+                      help="what the loci are; auto goes by the file, if it is clear")  # fmt: skip
     data.add_argument("--sampling", choices=("unknown", "I", "II"),
                       help="how samples over time were taken: I, those sampled could be among "
                       "the next generation's parents; II, they could not")  # fmt: skip

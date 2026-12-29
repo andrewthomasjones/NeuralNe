@@ -227,9 +227,9 @@ def test_every_call_warns_again_and_names_the_callers_line(tmp_path):
         warnings.resetwarnings()
         warnings.simplefilter("default")
         for _ in range(2):
-            neuralne.check_data(path, n=10)
+            neuralne.check_data(path, markers="microsatellites", n=10)
     found = [w for w in seen if isinstance(w.message, neuralne.NeWarning)]
-    assert [w.message.code for w in found].count("maybe_microsatellites") == 2
+    assert [w.message.code for w in found].count("all_biallelic") == 2
     assert {w.filename for w in found} == {__file__}
 
 
@@ -241,17 +241,17 @@ def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
     assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)
 
 
-def test_low_diversity_microsatellites_are_pointed_out(tmp_path):
+def test_low_diversity_microsatellites_must_be_named(tmp_path):
     codes = np.random.default_rng(3).integers(100, 102, (8, 6, 2))
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    _, found = caught(neuralne.check_data, path, n=10)
-    assert [(w.code, w.label) for w in found if w.code.startswith("maybe")] == [
-        ("maybe_microsatellites", "m.gen")
-    ]
-    assert "up to 101" in found[0].message
+    with pytest.raises(ValueError, match=r"m\.gen: can't tell what .* up to 101 .* Set markers"):
+        neuralne.check_data(path, n=10)
     two = write_genepop(tmp_path / "two.gen", from_alleles([codes, codes]))
-    _, found = caught(neuralne.check_data, two, generations=[0, 1], n=10)
-    assert [w.label for w in found if w.code == "maybe_microsatellites"] == ["two.gen"]
+    with pytest.raises(ValueError, match=r"two\.gen: can't tell"):
+        neuralne.check_data(two, generations=[0, 1], n=10)
+    for markers in ("snps", "microsatellites"):
+        table, _ = caught(neuralne.check_data, path, markers=markers, n=10)
+        assert len(table)
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
@@ -271,22 +271,3 @@ def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     path = tmp_path / "odd.gen"
     path.write_bytes(b"caf\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
     assert read_genepop(path).title == "café \ufffd"
-
-
-def test_snps_with_a_few_loci_of_three_alleles_are_warned_about(tmp_path):
-    """Regression: one such locus made the whole file microsatellites, and nothing said so."""
-    codes = np.random.default_rng(3).integers(1, 3, (20, 10, 2))
-    codes[0, 4, 0] = 3
-    path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
-    (dataset,), found = caught(load_datasets, path)
-    (warning,) = [w for w in found if w.code == "maybe_snps"]
-    assert warning.label == "s.gen"
-    assert "1 of 10 loci have more than two alleles" in warning.message
-    assert dataset.data.loci[4] in warning.message
-    assert not caught(load_datasets, path, markers="microsatellites")[1]
-
-
-def test_ordinary_microsatellites_are_not_taken_for_snps(tmp_path):
-    codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
-    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    assert "maybe_snps" not in [w.code for w in caught(load_datasets, path)[1]]

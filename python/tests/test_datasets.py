@@ -5,7 +5,7 @@ import pytest
 
 from neuralne.datasets import load_datasets
 from neuralne.events import NeWarning
-from neuralne.io import GenepopData, from_alleles, from_counts, write_genepop
+from neuralne.io import GenepopData, from_alleles, from_counts, is_microsat, write_genepop
 from neuralne.settings import ModelSettings, plan_model
 
 
@@ -132,7 +132,7 @@ def test_dropping_individuals_does_not_change_the_marker(tmp_path):
     codes[0] = 105  # the only one with a third allele, and it misses most loci
     codes[0, 1:] = -1
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    (dataset,) = load_datasets(path)
+    (dataset,) = load_datasets(path, markers="microsatellites")
     assert dataset.dropped == (("s1_1",),)
     assert dataset.samples[0].shape == (9, 6, 2)
 
@@ -251,3 +251,23 @@ def test_any_locus_of_three_alleles_is_an_error_in_data_said_to_be_snps(tmp_path
     with pytest.raises(ValueError, match=rf"^s.gen: .* said to be SNPs, but {n_loci} of 10 loci "
                        rf"have more than two alleles, such as '{data.loci[0]}'"):  # fmt: skip
         load_datasets(path, markers="snps" if how == "argument" else "auto")
+
+
+@pytest.mark.parametrize(("largest", "n_loci"), [(2, 1), (2, 4), (4, 10), (101, 4)])
+def test_data_that_may_be_snps_with_mistakes_are_not_guessed_at(tmp_path, largest, n_loci):
+    """Regression: one locus of three alleles made a whole file of SNPs microsatellites."""
+    codes = np.random.default_rng(3).integers(largest - 1, largest + 1, (20, 10, 2))
+    codes[0, :n_loci, 0] = largest - 2 or 3
+    path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
+    with pytest.raises(ValueError, match=rf"^s.gen: can't tell .* {n_loci} of 10 loci have more "
+                       "than two alleles.* set markers to 'microsatellites'"):  # fmt: skip
+        load_datasets(path)
+    (dataset,) = load_datasets(path, markers="microsatellites")
+    assert is_microsat(dataset.data)
+
+
+def test_ordinary_microsatellites_need_not_be_named(tmp_path):
+    codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
+    codes[:, :4] = np.minimum(codes[:, :4], 101)  # some loci may have only two alleles
+    (dataset,) = load_datasets(write_genepop(tmp_path / "m.gen", from_alleles([codes])))
+    assert is_microsat(dataset.data)

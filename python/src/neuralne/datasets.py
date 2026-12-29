@@ -149,7 +149,8 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
         The same genotypes, known to be microsatellites or not.
 
     Raises:
-        ValueError: If they are said to be SNPs, but a locus has more than two alleles.
+        ValueError: If a locus has more than two alleles, though the loci are said to be SNPs, or
+            nothing is said and it isn't clear what they are.
     """
     microsat = _stated(label, titles, markers)
     pooled = np.concatenate(data.populations)
@@ -159,12 +160,22 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
         if len(np.setdiff1d(pooled[:, j], [0])) > 2  # 0 is a missing allele
     ]
     if microsat is None:
-        # SNP files have allele codes of 1 to 4.
+        # SNP files have allele codes of 1 to 4. A few loci with a third allele may be mistakes in
+        # them, or the loci may be microsatellites that vary little: only the user can say.
         if many and (2 * len(many) < len(data.loci) or pooled.max() <= 4):
-            warn("maybe_snps", f"read as microsatellites, as {len(many)} of {len(data.loci)} loci "
-                 f"have more than two alleles, such as {many[0]!r}, but the data look like SNPs: "
-                 "if they are, remove those loci from the file; if not, set markers")  # fmt: skip
-        return replace(data, microsat=is_microsat(data))
+            raise ValueError(
+                f"{label}: can't tell what the loci are: the data look like SNPs, but {len(many)} "
+                f"of {len(data.loci)} loci have more than two alleles, such as {many[0]!r}. If "
+                "they are SNPs, correct or remove those loci; if they are microsatellites, set "
+                "markers to 'microsatellites'"
+            )
+        if not many and pooled.max() > 4:
+            raise ValueError(
+                f"{label}: can't tell what the loci are: no locus has more than two alleles, as in "
+                f"SNPs, but allele codes up to {pooled.max()} look like microsatellites. Set "
+                "markers to 'snps' or 'microsatellites'"
+            )
+        return replace(data, microsat=bool(many))
     if microsat and not many:
         warn("all_biallelic", "treated as microsatellites as asked, but no locus has more than two "
              "alleles: check that they are not SNPs")  # fmt: skip

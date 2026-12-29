@@ -109,7 +109,9 @@ def estimate_ne(
             Without it, every population is estimated separately.
         markers: What the loci are: "microsatellites", "snps", or "auto". "auto" goes by a tag in
             the file's title line, "[microsatellites]" or "[SNPs]", and without one by the
-            alleles: microsatellites if any locus has more than two.
+            alleles, if they are clear: SNPs if no locus has more than two and the codes are 1 to
+            4, microsatellites if at least half the loci have more than two and the codes go above
+            4. Anything else is an error that asks you to say which they are.
         ci: Level of the credible interval, or several levels.
         sampling: How samples over time were taken. "I": those sampled could be among the
             parents of the next generation. "II": they could not. Choose one of these if you can.
