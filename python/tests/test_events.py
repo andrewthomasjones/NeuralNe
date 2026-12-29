@@ -272,16 +272,17 @@ def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     assert read_genepop(path).title == "café \ufffd"
 
 
-def test_snps_with_a_few_loci_of_three_alleles_are_warned_about(tmp_path):
+@pytest.mark.parametrize(("largest", "n_loci"), [(2, 1), (4, 10), (101, 4)])
+def test_snps_with_loci_of_three_alleles_are_warned_about(tmp_path, largest, n_loci):
     """Regression: one such locus made the whole file microsatellites, and nothing said so."""
-    codes = np.random.default_rng(3).integers(1, 3, (20, 10, 2))
-    codes[0, 4, 0] = 3
+    codes = np.random.default_rng(3).integers(largest - 1, largest + 1, (20, 10, 2))
+    codes[0, :n_loci, 0] = largest - 2 or 3
     path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
     (dataset,), found = caught(load_datasets, path)
     (warning,) = [w for w in found if w.code == "maybe_snps"]
     assert warning.label == "s.gen"
-    assert "1 of 10 loci have more than two alleles" in warning.message
-    assert dataset.data.loci[4] in warning.message
+    assert f"{n_loci} of 10 loci have more than two alleles" in warning.message
+    assert dataset.data.loci[0] in warning.message
     assert not caught(load_datasets, path, markers="microsatellites")[1]
 
 

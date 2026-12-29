@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from numbers import Integral
@@ -272,8 +273,10 @@ def plan_model(
     # Plain floats, so that 10 and 10.0 name the same model.
     missing_range = settings.missing_range and tuple(float(rate) for rate in settings.missing_range)
     low, high = settings.prior
-    if not low < high:
-        raise ValueError(f"prior must be a smaller and a larger Ne, got {low} and {high}")
+    if not low < high < math.inf:
+        raise ValueError(
+            f"prior must be a smaller and a larger Ne, both finite, got {low} and {high}"
+        )
     simulator = SimulatorConfig(
         maf=dataset.maf,
         missing_rate=0.0 if settings.missing_range else described.missing_rate,

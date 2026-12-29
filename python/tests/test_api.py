@@ -10,7 +10,7 @@ import pytest
 from scipy.stats import norm, truncnorm
 
 import neuralne
-from neuralne import api, provenance
+from neuralne import api, provenance, results
 from neuralne.estimators import NPEEstimator
 from neuralne.io import is_microsat, read_genepop, to_counts
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
@@ -260,6 +260,24 @@ def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
         neuralne.estimate_ne(path, model=model)
 
 
+def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, options):
+    path = neuralne.simulate_genepop(60, 8, 20, path=tmp_path / "a").path
+    (model,) = neuralne.train_ne_model(path, training=options, min_sample_size=5,
+                                       cache_dir=tmp_path)  # fmt: skip
+    fewer = neuralne.simulate_genepop(60, 6, 20, path=tmp_path / "b").path
+    assert neuralne.estimate_ne(fewer, model=model)[0].model.directory == model.directory
+    too_few = neuralne.simulate_genepop(60, 4, 20, path=tmp_path / "c").path
+    with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
+        neuralne.estimate_ne(too_few, model=model)
+
+
+def test_saved_mixture_weights_add_up_to_one():
+    """Regression: saved in single precision, they gave a posterior not quite of probability 1."""
+    weights = np.float32([0.1, 0.2, 0.7001]).tolist()
+    mixture = results._mixture({"weights": weights, "means": [1, 2, 3], "sds": [0.1, 0.2, 0.3]})
+    assert mixture.log_weights.exp().sum().item() == pytest.approx(1, abs=1e-14)
+
+
 def test_microsatellites_with_fewer_alleles_than_the_models(tmp_path, options, monkeypatch):
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
 
@@ -275,7 +293,7 @@ def test_microsatellites_with_fewer_alleles_than_the_models(tmp_path, options, m
     assert "fewer_alleles" in [w.message.code for w in seen]
 
 
-@pytest.mark.parametrize("prior", [(10, 10), (2000, 10)])
+@pytest.mark.parametrize("prior", [(10, 10), (2000, 10), (10, np.inf)])
 def test_the_prior_needs_two_limits_in_order(simulated, tmp_path, prior):
     with pytest.raises(ValueError, match="prior must be a smaller and a larger Ne"):
         neuralne.train_ne_model(simulated.path, prior=prior, cache_dir=tmp_path)
