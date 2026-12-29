@@ -164,16 +164,17 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
         # them, or the loci may be microsatellites that vary little: only the user can say.
         if many and (2 * len(many) < len(data.loci) or pooled.max() <= 4):
             raise ValueError(
-                f"{label}: can't tell what the loci are: the data look like SNPs, but {len(many)} "
-                f"of {len(data.loci)} loci have more than two alleles, such as {many[0]!r}. If "
-                "they are SNPs, correct or remove those loci; if they are microsatellites, set "
-                "markers to 'microsatellites'"
+                f"{label}: can't tell whether the loci are SNPs or microsatellites: {len(many)} of "
+                f"{len(data.loci)} loci have more than two alleles, such as {many[0]!r}, and the "
+                f"allele codes go up to {pooled.max()}. If they are SNPs, correct or remove those "
+                "loci; if they are microsatellites, set markers to 'microsatellites'"
             )
         if not many and pooled.max() > 4:
             raise ValueError(
-                f"{label}: can't tell what the loci are: no locus has more than two alleles, as in "
-                f"SNPs, but allele codes up to {pooled.max()} look like microsatellites. Set "
-                "markers to 'snps' or 'microsatellites'"
+                f"{label}: can't tell whether the loci are SNPs or microsatellites: no "
+                "locus has more than two alleles, as in SNPs, but allele codes up to "
+                f"{pooled.max()} look like microsatellites. Set markers to 'snps' or "
+                "'microsatellites'"
             )
         return replace(data, microsat=bool(many))
     if microsat and not many:

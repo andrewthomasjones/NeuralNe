@@ -244,7 +244,7 @@ def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
 def test_low_diversity_microsatellites_must_be_named(tmp_path):
     codes = np.random.default_rng(3).integers(100, 102, (8, 6, 2))
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    with pytest.raises(ValueError, match=r"m\.gen: can't tell what .* up to 101 .* Set markers"):
+    with pytest.raises(ValueError, match=r"m\.gen: can't tell .* up to 101 .* Set markers"):
         neuralne.check_data(path, n=10)
     two = write_genepop(tmp_path / "two.gen", from_alleles([codes, codes]))
     with pytest.raises(ValueError, match=r"two\.gen: can't tell"):
