@@ -254,7 +254,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
    "Citations for review" with, for each, the full reference, where and for what it is cited, and
    that the paper itself was read (§7). Work without a PR lists them in the message to Andrew.
-   **It also gets a `maths-reviewer` run** over the PR, asked specifically whether the code matches
+   **A PR that adds or changes a citation also gets a `maths-reviewer` run**, asked specifically whether the code matches
    each cited publication mathematically. Its findings are dealt with and posted like the
    `pr-reviewer`'s.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
@@ -314,7 +314,8 @@ session runs the agents.
 A review's findings become TODO jobs (with estimates) and plan/decision edits in a normal PR.
 They go at the front of the Queue (after any jobs they need), except those ranked low, which go
 where they can first start.
-Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) is over ~5 h.
+Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) is over ~5 h,
+except those §4.7 requires on a PR.
 
 ## 7. Literature
 
@@ -323,8 +324,8 @@ Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) 
   reference details and a `note` on the version held. Check it before searching for a paper.
 - Every new file in `literature/` gets an entry in the same PR (`dev/hooks/check-docs.sh` checks).
 - **A paper is read before it is cited**, and checked against what it is cited for; its details, its
-  abstract or another paper's summary are not enough. The entry's `note` says when it was read and
-  what it was found to say. If a paper can't be got, ask Andrew, who will supply it.
+  abstract or another paper's summary are not enough. It is saved in `literature/`, and its
+  entry's `note` says when it was read and what it was found to say. If a paper can't be got, ask Andrew, who will supply it.
 
 ## 8. Commands
 
