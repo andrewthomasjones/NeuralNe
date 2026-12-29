@@ -1,5 +1,12 @@
 """Posterior network for log10 Ne, assembled from a `NetConfig`.
 
+One of the main inspirations for this code and its architecture is Min et al. (2026), neural
+posterior estimation for population genetics. As there, a network that learns features from
+genotypes feeds a conditional density estimator, and the two are trained together on simulations
+from the prior. Here the features come from branches built on linkage disequilibrium, drift and
+kinship, and the density is a mixture of normals (a mixture density network, Bishop 1994) where
+theirs is a normalizing flow.
+
 One-sample designs use the per-sample branches below. Temporal designs (k samples, fixed gaps)
 apply the same per-sample branches to every sample with shared weights, concatenate their
 outputs in sample order, and add branches that compare consecutive samples:
@@ -17,16 +24,18 @@ Branches:
   learned functions of it); for every pair of loci within fixed blocks of loci, the channels
   are multiplied and averaged over individuals (a learned generalisation of r), then encoded
   per pair and pooled.
-- locus: per-locus allele frequency, heterozygosity and Fis, encoded and pooled (DeepSets).
-- kinship: leading eigenvalues of the individuals' genomic relationship matrix; relatedness from
-  a small population shows up as eigenvalues above the unrelated (Marchenko-Pastur) bulk.
+- locus: per-locus allele frequency, heterozygosity and Fis, encoded and pooled (DeepSets,
+  Zaheer et al. 2017, with the mean and maximum in place of their sum).
+- kinship: leading eigenvalues of the individuals' genomic relationship matrix (VanRaden 2008,
+  method 2); relatedness from a small population shows up as eigenvalues above those that sampling
+  noise alone gives (as population structure does: Patterson et al. 2006).
 - scalars: classic drift summaries (excess r^2 over its 1/S expectation, heterozygosity, Fis,
   variance of individual homozygosity).
 With `map_input` (a known linkage map) the LD pairs also get their
 same-chromosome indicator and recombination fraction, and the scalars split excess r^2 into
 same- and different-chromosome pairs.
-Their outputs are concatenated, normalised and passed through an MLP trunk to a Gaussian-mixture
-posterior on log10 Ne.
+Their outputs are concatenated, normalised (layer normalisation, Ba et al. 2016) and passed through
+an MLP trunk to a Gaussian-mixture posterior on log10 Ne.
 """
 
 import itertools
@@ -45,7 +54,7 @@ PRIOR_CENTRE = 2.0  # log10 Ne at the middle of the default 10-2000 prior; initi
 
 
 def mlp(sizes: list[int], final_activation: bool = True) -> nn.Sequential:
-    """Fully connected network with SiLU activations.
+    """Fully connected network with SiLU activations (Elfwing et al. 2018).
 
     Args:
         sizes: Layer widths, input first.
@@ -177,8 +186,9 @@ class Standardised:
             pairs: The block layout.
 
         Returns:
-            (B, P) 1.0 for pairs on one chromosome, and (B, P) Haldane recombination fraction:
-            0.5 between chromosomes or where a position is unknown.
+            (B, P) 1.0 for pairs on one chromosome, and (B, P) recombination fraction
+            by Haldane's (1919, eq. 3) map function, 0.5 between chromosomes or where a position is
+            unknown.
 
         Raises:
             ValueError: If the map has not been set.
@@ -424,7 +434,7 @@ class DriftBranch(nn.Module):
         x, y = a.freq, b.freq  # (B, L)
         z = (x + y) / 2
         het = (z * (1 - z)).clamp(min=1e-4)
-        # Per-locus standardised change; without drift it is about 1/(2 S) from sampling alone.
+        # Per-locus standardised change; without drift it is about `sampling`, below.
         f_locus = (x - y).pow(2) / het
         n_a, n_b = a.n_obs, b.n_obs  # (B, L) called individuals
         sampling = 1 / (2 * n_a) + 1 / (2 * n_b)
@@ -649,7 +659,10 @@ class NeNetwork(nn.Module):
         return Mixture.from_raw(self.head(self.trunk(self.norm(features))), self.config.components)
 
     def loss(self, batch: Batch) -> torch.Tensor:
-        """Mean negative log posterior density of the true log10 Ne (the NPE loss).
+        """Mean negative log posterior density of the true log10 Ne.
+
+        This is the loss of neural posterior estimation: with parameters drawn from the prior, its
+        minimum is the posterior (Papamakarios & Murray 2016, proposition 1).
 
         Args:
             batch: Batch with `genotypes`, `present` and `target`.

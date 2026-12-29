@@ -3,6 +3,9 @@
 
 **AI-written draft, awaiting review.**
 
+A network trained on data simulated from the prior gives the posterior of Ne directly (Papamakarios
+& Murray 2016; Min et al. 2026 for population genetics).
+
 `estimate_ne` goes from genepop files to estimates. `train_ne_model`, `check_data` and
 `simulate_genepop` do its parts separately.
 """

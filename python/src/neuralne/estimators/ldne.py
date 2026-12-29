@@ -1,4 +1,4 @@
-"""Re-implementation of NeEstimator v2.1's LD method, for intervals at any level.
+"""Re-implementation of NeEstimator v2.1's LD method (Do et al. 2014), at any interval level.
 
 NeEstimator reports only 95% intervals. To score coverage at 90% and 99% as well,
 this module recomputes its LD estimate and both of its intervals (parametric and
@@ -6,11 +6,14 @@ jackknife on individuals) at any level. It follows NeEstimator's own documentati
 the program ("On Burrows coefficients", "Ne Calculations", "Implementation of Jackknife Process
 on Samples"), for biallelic loci, and is tested to reproduce NeEstimator's 95% output.
 The extra interval variants are
-ports of the R code in github.com/andrewthomasjones/LDNe_CI (R/MainCI.R).
+ports of the R code in github.com/andrewthomasjones/LDNe_CI (R/MainCI.R),
+the code of Jones, Ovenden & Wang (2016); where it and the paper's equations differ, they follow
+the code.
 
 For each pair of loci, with S_ij the individuals typed at both:
-- r_ij is the Burrows correlation, which for biallelic loci is the correlation of the genotype
-  counts, times S_ij / (S_ij - 1); pairs with zero genotype variance get r = 0;
+- r_ij is the correlation from Burrows' composite measure of disequilibrium (Weir 1979, section 7),
+  which for biallelic loci is the correlation of the genotype counts, times S_ij / (S_ij - 1)
+  (Weir's correction for sample size, section 5.2); pairs with zero genotype variance get r = 0;
 - a pair is used if both loci have minor-allele frequency >= Pcrit (and > 0) among those S_ij;
 - weights w_ij = S_ij^2 (one independent allele per biallelic locus), and S is the harmonic
   mean of S_ij;
@@ -18,7 +21,13 @@ For each pair of loci, with S_ij the individuals typed at both:
   Ne = (1/3 + sqrt(1/9 - 2.76 R^2')) / (2 R^2') for S > 30 (E(r^2) switches at S >= 30), or
   (0.308 + sqrt(0.094864 - 2.08 R^2')) / (2 R^2') below (an infinite Ne when R^2' <= 0).
 With missing data NeEstimator reweights pairs by S_ij^2 / (S_ij + 3 Ne_0)^2 using a first
-estimate Ne_0 and subtracts each pair's own expectation; that is done here too.
+estimate Ne_0 and subtracts each pair's own expectation (Peel et al. 2013, their estimator E,
+eq. A3); that is done here too, unless Ne_0 is infinite.
+
+Four details differ from the documentation. Three follow the program's own output: the formula for
+Ne switches at S > 30, not S >= 30; the adjusted r_ij^2 is capped at 1; and the jackknife variance
+has a further factor ((k - 1) / k)^2. The fourth is a difference from the program: with missing
+data the leave-one-out values are reweighted too, which the documentation says it does not do.
 """
 
 import math

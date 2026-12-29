@@ -8,12 +8,13 @@ simulated range (e.g. heterozygosity, FIS from population structure or inbreedin
 linkage or admixture) flags a model misspecification the posterior cannot reveal by itself.
 
 Statistics, per sample k (suffix `[k]`, 1-based):
-- `he`, `ho`: mean expected (unbiased, 2n/(2n-1)) and observed heterozygosity over loci;
+- `he`, `ho`: mean expected (unbiased, 2n/(2n-1): Nei 1978, eq. 2) and observed
+  heterozygosity over loci;
 - `fis`: 1 - Ho / He, from the means;
 - `missing`: fraction of missing genotypes;
 - SNPs only: `maf`, mean minor-allele frequency; `r2`, the LD estimator's weighted mean r²
-  over locus pairs (Pcrit 0.02, as NeEstimator's default); `het_only`, the share of loci whose
-  minor allele is seen in no homozygote though Hardy-Weinberg expects at least
+  over locus pairs (Pcrit 0.02, Waples & Do's 2010 choice for samples over 25); `het_only`, the
+  share of loci whose minor allele is seen in no homozygote though Hardy-Weinberg expects at least
   HET_ONLY_EXPECTED of them (n q²): rare alleles called heterozygous in individuals without
   them raise it, at a smaller share of affected loci than FIS, averaged over all loci, picks up;
 - microsatellites only: `alleles`, mean alleles per locus;
@@ -21,9 +22,9 @@ Statistics, per sample k (suffix `[k]`, 1-based):
   (p_k - p_{k+1})² / (p̄ (1 - p̄)) between consecutive samples (Nei & Tajima's Fc numerator);
   `kin[k-(k+1)]`, cross-sample kinship: each later individual's largest genomic relationship
   with any individual of the earlier sample, averaged over the later sample (`cross_kinship`).
-  A parent-offspring pair is about 0.5, so data sampled under Plan I (sampled individuals breed)
-  from a small population score high and Plan II data (sampled individuals never breed) lower:
-  a model trained under the wrong sampling plan shows here.
+  A parent-offspring pair is about 0.5 (less in a small population), so data sampled under Plan I
+  (sampled individuals breed) from a small population score high and Plan II data (sampled
+  individuals never breed) lower: a model trained under the wrong sampling plan shows here.
   Not computed for microsatellites (alleles would need matching across samples).
 
 The simulations depend only on the design and settings, so several datasets of one design (e.g.
@@ -149,9 +150,9 @@ def cross_kinship(earlier: np.ndarray, later: np.ndarray) -> float:
     """Mean over the later sample of each individual's closest relationship to the earlier one.
 
     The relationship is the genomic relationship of VanRaden (2008, method 2; each locus
-    standardised by sqrt(2p(1-p)), as in GCTA) with allele frequencies pooled over both
+    standardised by sqrt(2p(1-p))) with allele frequencies pooled over both
     samples, averaged over the loci both individuals are called at (about 2 x kinship: 0.5 for
-    parent and offspring or full sibs, 0.25 for half sibs).
+    parent and offspring or full sibs, 0.25 for half sibs, in a large population).
 
     Args:
         earlier: (S1, L) 0/1/2 counts, -1 missing.

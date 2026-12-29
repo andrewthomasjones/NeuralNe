@@ -246,11 +246,11 @@ def test_transmit_is_a_fair_coin_per_locus():
     assert child.mean() == pytest.approx(0.5, abs=0.005)
 
 
-# ---- realized Ne (Jones, Ovenden & Wang 2016 principle) ------------------------------------
+# ---- realized Ne (Waples & Faulkner 2009) --------------------------------------------------
 
 
 def test_realized_ne_known_values():
-    """Separate-sex Crow & Denniston (Jones et al. 2016, eq. 5) on hand-built transitions."""
+    """Separate-sex formula (Waples 2006, eq. 11) on hand-built transitions."""
     # Breeders 0, 1 female and 2, 3 male; 4 offspring; each parent has exactly 2: Vk = 0.
     even = np.array([[0, 2], [1, 3], [0, 2], [1, 3]])
     assert realized_ne(4, even) == pytest.approx((2 * 4 - 2) / (2 - 1 + 0) + 0.5)
@@ -263,7 +263,7 @@ def test_realized_ne_known_values():
 def test_realized_ne_harmonic_mean_matches_theory_for_two_sex_wright_fisher(n):
     """Over many generations, the harmonic mean of realized Ne is N + 0.5.
 
-    With N/2 of each sex mating at random, k = 2 and E[Vk] = 2 - 4/N, so eq. 5 gives N + 0.5
+    With N/2 of each sex mating at random, k = 2 and E[Vk] = 2 - 4/N, so eq. 11 gives N + 0.5
     (ONeSAMP: Ne slightly exceeds the number of adults). 1/Ne (not Ne) is what averages
     correctly: the arithmetic mean sits above, one more reason Ne is only averaged harmonically.
     """
