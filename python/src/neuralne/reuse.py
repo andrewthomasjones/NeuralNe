@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from neuralne import COMPATIBILITY
 from neuralne.cache import REQUEST, finished_models
 from neuralne.estimators.npe import sizes_in_range
 from neuralne.results import NeModel
@@ -87,7 +88,7 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
         try:
             load_network(model.directory)
         except ValueError as error:
-            logger.warning("Ignoring the cached model in %s: %s", home, error.__cause__)
+            logger.warning("Ignoring the cached model in %s: %s", home, error.__cause__ or error)
         else:
             return model
     return None
@@ -205,10 +206,11 @@ def load_network(directory: str | Path) -> TrainedModel:
         The network, with its record.
 
     Raises:
-        ValueError: If the files can't be read, or don't belong together.
+        ValueError: If the files can't be read or don't belong together, or this version of the
+            package can't use them.
     """
     try:
-        return load_model(directory)
+        model = load_model(directory)
     except (OSError, EOFError, RuntimeError, pickle.UnpicklingError, LookupError, TypeError,
             ValueError) as error:  # fmt: skip
         # PyTorch's own message can go on for a page.
@@ -216,3 +218,7 @@ def load_network(directory: str | Path) -> TrainedModel:
         raise ValueError(
             f"the model in {directory} can't be read: train it again ({why})"
         ) from error
+    if model.meta.get("compatibility") != COMPATIBILITY:
+        raise ValueError(f"the model in {directory} was made by a version of this package whose "
+                         "simulations or networks differ: train it again")  # fmt: skip
+    return model

@@ -12,6 +12,7 @@ import copy
 import logging
 import math
 import multiprocessing
+import pickle
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -499,10 +500,7 @@ def train(
         replay_from = None
         budget_now = budget  # the loader's core split: no simulator workers while replaying
         fresh_batches = stream.n_batches  # with replay: the batches up to the cap
-        if checkpoint is not None and Path(checkpoint).exists():
-            # Loaded to the CPU: the torch random state must stay there (set_rng_state refuses
-            # a GPU tensor), and load_state_dict moves weights and optimiser state as needed.
-            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        if checkpoint is not None and (state := _read_checkpoint(checkpoint)) is not None:
             try:
                 model.load_state_dict(state["model"])
                 optimiser.load_state_dict(state["optimiser"])
@@ -696,6 +694,26 @@ def train(
         timing=timing,
         replay_from_step=replay_from,
     )
+
+
+def _read_checkpoint(path: str | Path) -> dict[str, Any] | None:
+    """Read a training checkpoint.
+
+    Args:
+        path: Checkpoint file.
+
+    Returns:
+        What `_save_checkpoint` was given; None if there is no file, or it is damaged.
+    """
+    if not Path(path).exists():
+        return None
+    try:
+        # To the CPU: the torch random state must stay there (set_rng_state refuses a GPU
+        # tensor), and load_state_dict moves weights and optimiser state as needed.
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except (RuntimeError, EOFError, OSError, pickle.UnpicklingError) as error:
+        logger.warning("Checkpoint %s is unreadable (%s); training from the start", path, error)
+        return None
 
 
 def _save_checkpoint(path: str | Path, state: dict[str, Any]) -> None:

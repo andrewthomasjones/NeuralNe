@@ -8,7 +8,7 @@ MESSAGE_FORMAT = 1
 WARNING_CODES = {
     "all_biallelic": "said to be microsatellites, but no locus has more than two alleles",
     "alleles_lumped": "a locus has more alleles than the model was trained for",
-    "cache_damaged": "a saved model or saved simulations could not be read",
+    "cache_damaged": "a saved model, simulations or unfinished training could not be read",
     "cache_unwritable": "the cache could not be written to, or cleared",
     "fewer_alleles": "a locus has fewer alleles than the model was trained for",
     "individuals_dropped": "individuals were left out for missing genotypes",

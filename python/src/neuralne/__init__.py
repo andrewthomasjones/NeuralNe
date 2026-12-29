@@ -17,6 +17,11 @@ from typing import Any
 
 __version__ = version("neuralne")
 
+# Raise this by hand whenever the simulations, the networks or the files saved from them change, so
+# that nothing made before is used again: neither models, nor simulations, nor unfinished training.
+# A new version of the package alone does not need it.
+COMPATIBILITY = 1
+
 # A library must not configure logging itself: that is for the application.
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 

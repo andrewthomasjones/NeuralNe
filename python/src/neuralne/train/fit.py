@@ -5,6 +5,7 @@ The three data sources never overlap: training streams from `seed`, model select
 which played no part in training or choosing the weights.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -497,6 +498,8 @@ def simulated_pool(
             logger.warning("Cached batches %s are unreadable (%s); simulating again", path, error)
         else:
             logger.info("Read %d cached batches from %s", len(batches), path)
+            with contextlib.suppress(OSError):  # a folder that can only be read
+                path.touch()  # simulations are kept by when they were last used
             return batches
     logger.info("Simulating %d datasets (seed %d) to cache", n_batches * batch_size, seed)
     # Simulated in chunks, each saved as it completes, so an interrupted pool resumes at its

@@ -14,7 +14,7 @@ from typing import Any
 
 import torch
 
-from neuralne import __version__
+from neuralne import COMPATIBILITY, __version__
 from neuralne.design import SamplingDesign
 from neuralne.io.files import save_torch
 from neuralne.nets import NeNetwork, NetConfig
@@ -126,6 +126,7 @@ def save_model(
     save_torch(network.state_dict(), directory / "model.pt")
     meta = {
         "registry_format": REGISTRY_FORMAT,
+        "compatibility": COMPATIBILITY,
         "neuralne_version": __version__,
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         **(provenance if provenance is not None else git_commit()),

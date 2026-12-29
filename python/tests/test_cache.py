@@ -10,6 +10,7 @@ import pytest
 import torch
 
 import neuralne
+from neuralne import cache
 from neuralne.cache import current_cache, remove_outdated
 from neuralne.design import SamplingDesign
 from neuralne.io import GenepopData, read_genepop, write_genepop
@@ -97,6 +98,7 @@ def fake_model(root, key, wanted, registry_format=1):
     plan = wanted["plan"]
     meta = {
         "registry_format": registry_format,
+        "compatibility": cache.COMPATIBILITY,
         "neuralne_version": neuralne.__version__,
         "created": f"2026-01-0{key[0]}T00:00:00+00:00",
         **{part: plan[part] for part in ("design", "network", "prior", "simulator")},
@@ -140,7 +142,8 @@ def test_another_versions_cache_is_not_used_and_goes_when_old(tmp_path, monkeypa
     others = [old(tmp_path / "v1" / kind / name, 0) for kind in ("simulations", "checkpoints")]
     monkeypatch.setattr("neuralne.__version__", "99.0")
     assert find_model(tmp_path, request()).directory == model
-    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", 2)
+    for module in ("cache", "reuse"):
+        monkeypatch.setattr(f"neuralne.{module}.COMPATIBILITY", 2)
     assert find_model(tmp_path, request()) is None
     assert neuralne.cached_models(tmp_path).empty
     assert neuralne.cache_size(tmp_path)["simulations"] == 5
@@ -389,3 +392,51 @@ def test_the_stop_reason_is_named_as_the_argument_is(tmp_path):
     meta["result"]["stop_reason"] = "max_seconds"
     (folder / "meta.json").write_text(json.dumps(meta))
     assert neuralne.cached_models(tmp_path)["stop_reason"].tolist() == ["max_time"]
+
+
+QUICK = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
+         "n_calibration": 8}  # fmt: skip
+
+
+def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypatch):
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    options = neuralne.TrainingOptions(max_steps=2, **QUICK)
+    (model,) = neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
+    neuralne.estimate_ne(simulated.path, model=model)
+    monkeypatch.setattr("neuralne.reuse.COMPATIBILITY", 2)
+    with pytest.raises(ValueError, match="made by a version of this package whose"):
+        neuralne.estimate_ne(simulated.path, model=model)
+
+
+def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch):
+    """Regression: those used every day were removed 30 days after they were made."""
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    options = neuralne.TrainingOptions(max_steps=2, **QUICK)
+    monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
+    settings = {"linkage": 2, "training": options, "cache_dir": tmp_path}
+    neuralne.train_ne_model(simulated.path, **settings)
+    saved = list((current_cache(tmp_path) / "simulations").glob("*.pt"))
+    assert saved
+    age(tmp_path, 29)
+    neuralne.train_ne_model(simulated.path, cache=False, **settings)
+    assert all(time.time() - file.stat().st_mtime < 3600 for file in saved)
+
+
+def test_a_damaged_checkpoint_is_passed_over(tmp_path, monkeypatch):
+    """Regression: every later run stopped with an error from PyTorch."""
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    options = neuralne.TrainingOptions(max_steps=2, **QUICK)
+    settings = {"training": options, "cache_dir": tmp_path}
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr("neuralne.train.fit.save_model", interrupted)
+        neuralne.train_ne_model(simulated.path, **settings)
+    (checkpoint,) = (current_cache(tmp_path) / "checkpoints").glob("*.pt")
+    checkpoint.write_bytes(checkpoint.read_bytes()[:3000])
+    with pytest.warns(neuralne.NeWarning, match="could not read the unfinished training"):
+        (model,) = neuralne.train_ne_model(simulated.path, **settings)
+    assert model.history["step"] == [2]
+    assert not checkpoint.exists()

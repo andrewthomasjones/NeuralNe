@@ -18,16 +18,13 @@ from pathlib import Path
 import pandas as pd
 import platformdirs
 
+from neuralne import COMPATIBILITY
 from neuralne.checks import as_path
 from neuralne.events import listening
 from neuralne.results import NeModel
 
 logger = logging.getLogger(__name__)
 
-# Raise this by hand whenever the simulations, the networks or the files saved from them change, so
-# that nothing made before is used again: neither models, nor simulations, nor unfinished training.
-# A new version of the package alone does not need it.
-COMPATIBILITY = 1
 KINDS = ("models", "simulations", "checkpoints")
 REQUEST = "request.json"  # written last, so a folder that has one holds a finished model
 MAX_AGE_DAYS = 30  # for what this version can't use, or what only saves time if a run is repeated
