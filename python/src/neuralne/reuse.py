@@ -73,14 +73,17 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
         files; None if none will do.
     """
     wanted = request["plan"]
-    suitable = []
+    suitable, others = [], []
     for home, model in finished_models(root):
         try:
             kept = json.loads((home / REQUEST).read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             logger.warning("Ignoring the cached model in %s: %s", home, error)
             continue
-        if covers(kept, model.meta, request):
+        differs = differences(kept, model.meta, request)
+        if differs:
+            others.append((len(differs), str(home), differs))
+        else:
             plan = kept["plan"]
             extra = sum(plan["design"]["sample_sizes"]) - sum(wanted["design"]["sample_sizes"])
             rate = plan["simulator"]["missing_rate"] - wanted["simulator"]["missing_rate"]
@@ -94,11 +97,15 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
             with contextlib.suppress(OSError):  # a folder that can only be read
                 (Path(home) / REQUEST).touch()  # so that a model in use is not taken for an old one
             return model
+    if others and not suitable:
+        _, home, differs = min(others)
+        logger.info("No trained model fits. The closest, in %s, differs in: %s", home,
+                    ", ".join(differs))  # fmt: skip
     return None
 
 
-def covers(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a trained model does for a request.
+def differences(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -> list[str]:
+    """What stops a trained model from doing for a request.
 
     All that shapes the model must be the same, except where a model is known to work over a
     range: sample sizes (if it was trained over a range of them) and the rate of missing genotypes.
@@ -109,14 +116,35 @@ def covers(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -
         wanted: What is asked for now.
 
     Returns:
-        True if the model can be used.
+        The settings that don't fit; none if the model can be used.
     """
-    return (
-        _fixed(kept) == _fixed(wanted)
-        and _covers_sizes(kept["plan"], wanted["plan"])
-        and _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"])
-        and _trained_enough(meta, wanted)
-    )
+    have, ask = _flat(_fixed(kept)), _flat(_fixed(wanted))
+    out = [name for name in sorted({*have, *ask}) if have.get(name, ...) != ask.get(name, ...)]
+    if not _covers_sizes(kept["plan"], wanted["plan"]):
+        out.append("sample sizes")
+    if not _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"]):
+        out.append("missing rate")
+    if not _trained_enough(meta, wanted):
+        out.append("training budget")
+    return out
+
+
+def _flat(nested: dict[str, Any]) -> dict[str, Any]:
+    """A nested dictionary's values under their full names.
+
+    Args:
+        nested: Dictionaries within dictionaries.
+
+    Returns:
+        One dictionary, with names such as "plan.simulator.maf".
+    """
+    out = {}
+    for name, value in nested.items():
+        if isinstance(value, dict):
+            out |= {f"{name}.{inner}": each for inner, each in _flat(value).items()}
+        else:
+            out[name] = value
+    return out
 
 
 def _fixed(request: dict[str, Any]) -> dict[str, Any]:

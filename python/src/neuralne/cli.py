@@ -72,10 +72,23 @@ def _estimate(options: dict[str, Any]) -> None:
     estimates = neuralne.estimate_ne(**_with_training(options), progress=_show_progress)
     limits = [f"{end}_{100 * interval.level:g}"
               for interval in estimates[0].intervals for end in ("lower", "upper")]  # fmt: skip
+    _show_reused([each.model for each in estimates], [each.label for each in estimates])
     print("\t".join(["dataset", "estimate", *limits, "model"]))
     for each in estimates:
         ends = [f"{end:.1f}" for i in each.intervals for end in (i.lower, i.upper)]
         print("\t".join([each.label, f"{each.estimate:.1f}", *ends, str(each.model.directory)]))
+
+
+def _show_reused(models: Sequence[neuralne.NeModel], labels: Sequence[str]) -> None:
+    """Say which models were trained before, since the answer then comes at once.
+
+    Args:
+        models: The models used.
+        labels: What each was used for.
+    """
+    for model, label in zip(models, labels, strict=True):
+        if model.reused:
+            print(f"neuralne: {label}: used a model trained before", file=sys.stderr)
 
 
 def _train(options: dict[str, Any]) -> None:
@@ -178,7 +191,7 @@ def _as_options(text: str) -> str:
             # Not in a path, such as "/data/sample_size/a.gen" or "sample_size.gen".
             alone = rf"(?<![\w/\\.-]){name}(?![\w/\\-]|\.\w)"
             text = re.sub(alone, f"--{name.replace('_', '-')}", text)
-    return text
+    return re.sub(r"\bNone\b", "none", text)  # as the options have it
 
 
 def _clear_line() -> str:
@@ -329,7 +342,7 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     train.add_argument("--max-sims", type=_most, metavar="N",
                        help="most datasets to simulate, auto or none")  # fmt: skip
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
-                       help="longest training time, or none")  # fmt: skip
+                       help="longest time to train, after any simulating, or none")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
@@ -370,8 +383,8 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     cache.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where it is kept")
 
     run = commands.add_parser("run", help="for other programs: carry out a JSON request")
-    run.add_argument("request", type=Path)
-    run.add_argument("result", type=Path)
+    run.add_argument("request", type=Path, help="JSON file to read")
+    run.add_argument("result", type=Path, help="JSON file to write")
     run.add_argument("--stop-with-parent", action="store_true",
                      help="end when stdin closes (it must be a pipe)")  # fmt: skip
     if with_defaults:

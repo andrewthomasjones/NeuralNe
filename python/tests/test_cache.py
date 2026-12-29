@@ -15,7 +15,7 @@ from neuralne.cache import current_cache, remove_outdated
 from neuralne.design import SamplingDesign
 from neuralne.io import GenepopData, read_genepop, write_genepop
 from neuralne.nets import NeNetwork, NetConfig, preset
-from neuralne.reuse import covers, describe_request, find_model, load_network
+from neuralne.reuse import describe_request, differences, find_model, load_network
 from neuralne.settings import ModelPlan, TrainingOptions
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
 from neuralne.train.loop import _read_checkpoint
@@ -71,7 +71,7 @@ def record(stop_reason="plateau", max_seconds=60, max_steps=None):
     ],
 )
 def test_which_models_cover_a_request(kept, wanted, expected):
-    assert covers(request(**kept), record(), request(**wanted)) is expected
+    assert (not differences(request(**kept), record(), request(**wanted))) is expected
 
 
 @pytest.mark.parametrize(
@@ -89,7 +89,7 @@ def test_which_models_cover_a_request(kept, wanted, expected):
 )
 def test_a_model_cut_short_is_not_reused_with_a_larger_budget(stop_reason, kept, wanted, expected):
     meta = record(stop_reason, kept.get("max_time", 60), kept.get("steps"))
-    assert covers(request(**kept), meta, request(**wanted)) is expected
+    assert (not differences(request(**kept), meta, request(**wanted))) is expected
 
 
 def fake_model(root, key, wanted, registry_format=1):
@@ -322,7 +322,7 @@ def test_listing(tmp_path):
     assert table["bytes"].sum() == neuralne.cache_size(tmp_path)["models"]
 
 
-def test_leaving_out_one_individual_uses_the_same_model(tmp_path):
+def test_leaving_out_one_individual_uses_the_same_model(tmp_path, caplog):
     """The case the cache is for: retraining is not needed after dropping an individual."""
     options = neuralne.TrainingOptions(
         network="small", max_steps=4, eval_every=2, batch_size=8, n_validation=8, n_calibration=8
@@ -338,8 +338,12 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path):
     assert second.model.directory == first.model.directory
     assert (second.sample_sizes, second.n_loci) == ((11,), 30)
     assert second.estimate != first.estimate
-    (exact,) = neuralne.estimate_ne(path, **{**settings, "min_sample_size": "exact"})
+    with caplog.at_level("INFO", "neuralne.reuse"):
+        (exact,) = neuralne.estimate_ne(path, **{**settings, "min_sample_size": "exact"})
     assert not exact.model.reused
+    (reason,) = [r.getMessage() for r in caplog.records if "No trained model fits" in r.message]
+    # The network for a range takes the sample size as an input, and one for exact sizes doesn't.
+    assert reason.endswith("differs in: plan.network.sample_size_input, sample sizes")
     assert len(neuralne.cached_models(tmp_path)) == 2
 
 
@@ -382,7 +386,7 @@ def test_a_request_survives_json():
     assert json.loads(json.dumps(wanted)) == wanted
     changed = deepcopy(wanted)
     changed["seed"] = 1
-    assert not covers(wanted, record(), changed)
+    assert differences(wanted, record(), changed) == ["seed"]
     assert np.isclose(wanted["plan"]["simulator"]["missing_range"][1], 0.2)
 
 

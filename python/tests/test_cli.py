@@ -272,6 +272,7 @@ def test_estimate_on_the_command_line(folder, capsys):
     directory = capsys.readouterr().out.strip()
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
+    assert "neuralne: a.gen: used a model trained before" in shown.err
     header, row = (line.split("\t") for line in shown.out.splitlines())
     assert header == [
         "dataset",
@@ -486,3 +487,21 @@ def _all_gone(group: int, seconds: float) -> bool:
             pass
         time.sleep(0.1)
     return False
+
+
+def test_read_genepop_by_request(folder, capsys):
+    status, answer, _ = ask(folder, capsys, "read_genepop", path=str(folder / "a.gen"))
+    assert (status, answer["ok"]) == (0, True)
+    direct = neuralne.read_genepop(folder / "a.gen")
+    assert answer["value"]["genotypes"] == [sample.tolist() for sample in direct.genotypes]
+    assert answer["value"]["loci"] == list(direct.loci)
+    assert set(answer["value"]) == {"genotypes", "individuals", "loci", "markers", "generations",
+                                    "path"}  # fmt: skip
+
+
+def test_a_wrong_time_limit_is_explained_in_the_options_own_words(folder, capsys):
+    assert main(["estimate", str(folder / "a.gen"), "--max-time", "0"]) == 1
+    message = capsys.readouterr().err
+    assert "--max-time" in message
+    assert "none" in message
+    assert "None" not in message

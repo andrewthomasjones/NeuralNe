@@ -16,7 +16,7 @@ from neuralne import api, provenance, results
 from neuralne.cache import current_cache
 from neuralne.estimators import NPEEstimator
 from neuralne.events import WorkerStoppedError
-from neuralne.io import read_genepop, to_counts
+from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
 from neuralne.settings import check_seed
 from neuralne.train import CoreBudget
@@ -705,3 +705,34 @@ def test_an_installed_copy_does_not_record_the_users_own_commit(tmp_path, monkey
 def test_the_model_record_is_plain_json(estimated):
     estimate, _ = estimated
     assert json.loads(json.dumps(estimate.model.meta)) == estimate.model.meta
+
+
+def test_read_genepop_gives_back_what_simulate_pop_wrote(tmp_path):
+    path = tmp_path / "a.gen"
+    simulated = neuralne.simulate_pop(60, (5, 7), 9, generations=(0, 3), missing_rate=0.1,
+                                      seed=2, path=path)  # fmt: skip
+    read = neuralne.read_genepop(path)
+    assert type(read) is neuralne.PopSamples
+    for one, other in zip(read.genotypes, simulated.genotypes, strict=True):
+        np.testing.assert_array_equal(one, other)
+    assert [len(sample) for sample in read.genotypes] == [5, 7]
+    assert (read.individuals, read.loci) == (simulated.individuals, simulated.loci)
+    assert (read.markers, read.generations, read.path) == ("snps", (), path)
+    copy = read.write_genepop(tmp_path / "b.gen")
+    assert copy.read_text().splitlines()[0] == "Written by neuralne [SNPs]"
+    assert copy.read_text().splitlines()[1:] == path.read_text().splitlines()[1:]
+
+
+def test_read_genepop_settles_the_marker_type_as_the_others_do(tmp_path):
+    codes = np.random.default_rng(3).integers(100, 102, (6, 4, 2))
+    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
+    with pytest.raises(ValueError, match="can't tell whether the loci are SNPs"):
+        neuralne.read_genepop(path)
+    assert neuralne.read_genepop(path, markers="snps").markers == "snps"
+
+
+@pytest.mark.parametrize("function", ["read_genepop", "estimate_ne", "check_data"])
+def test_a_file_that_is_not_there_is_named(function, tmp_path):
+    missing = tmp_path / "none.gen"
+    with pytest.raises(FileNotFoundError, match=r"^there is no file .*none\.gen$"):
+        getattr(neuralne, function)(missing)
