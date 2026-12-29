@@ -1,6 +1,7 @@
 """Reading back what was saved: damage is told apart from a file that can't be read now."""
 
 import errno
+import re
 
 import numpy as np
 import pytest
@@ -53,12 +54,32 @@ def test_a_passing_error_is_not_damage(saved, monkeypatch, error):
     assert read_torch(saved)["step"] == 5
 
 
-def test_errors_that_last_keep_their_kind(saved, monkeypatch):
-    def failing(*args, **kwargs):
-        raise RuntimeError("DefaultCPUAllocator: can't allocate memory: you tried to allocate 9")
-
+def test_a_missing_file_is_not_damage(saved):
     with pytest.raises(FileNotFoundError):
         read_torch(saved.with_name("nowhere.pt"))
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes",
+        "DefaultCPUAllocator: not enough memory: you tried to allocate 9 bytes",  # Windows
+        "PytorchStreamReader failed reading zip archive: allocation failed",
+    ],
+)
+def test_running_out_of_memory_is_not_damage(saved, monkeypatch, message):
+    def failing(*args, **kwargs):
+        raise RuntimeError(message)
+
     monkeypatch.setattr("torch.load", failing)
-    with pytest.raises(RuntimeError, match="allocate memory"):
+    with pytest.raises(RuntimeError, match=re.escape(message)):
+        read_torch(saved)
+
+
+def test_only_the_first_line_of_a_long_message_is_given(saved, monkeypatch):
+    def failing(*args, **kwargs):
+        raise RuntimeError("bad header\nand a page of advice")
+
+    monkeypatch.setattr("torch.load", failing)
+    with pytest.raises(DamagedFileError, match=r"^bad header$"):
         read_torch(saved)

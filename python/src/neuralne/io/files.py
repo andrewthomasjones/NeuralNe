@@ -38,7 +38,7 @@ def read_torch(path: str | Path, **options: Any) -> Any:
     except Exception as error:  # damaged contents can raise almost anything
         if ran_out_of_memory(error):
             raise
-        why = str(error).strip().split("\\n")[0]  # PyTorch's message can go on for a page
+        why = str(error).strip().split("\n")[0]  # PyTorch's message can go on for a page
         raise DamagedFileError(why or type(error).__name__) from error
 
 
@@ -51,7 +51,9 @@ def ran_out_of_memory(error: Exception) -> bool:
     Returns:
         True if it is.
     """
-    return isinstance(error, MemoryError) or "allocate memory" in str(error)
+    # As PyTorch says it on Linux and macOS, on Windows, and when it reads a file.
+    said = ("allocate memory", "not enough memory", "allocation failed")
+    return isinstance(error, MemoryError) or any(words in str(error) for words in said)
 
 
 def save_torch(obj: Any, path: str | Path) -> None:
