@@ -36,7 +36,7 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
   the size is constant for t ~ U{2..8} generations, as in training (so the whole simulation can
   be a few generations longer than a training one: the change comes on top). The truth keeps its
   definition (realized Ne of the parents; harmonic mean over the transitions between samples,
-  Waples 2005).
+  Waples 2005; which transitions under Plan II, see `target_ne`).
 - The first sample is taken t ~ U{2..8} generations after the founders (ONeSAMP's duration prior),
   then later samples follow the design's gaps, so a temporal dataset simulates t + sum(gaps)
   generations in all. A sampled generation holds max(N, S_i) individuals
@@ -780,19 +780,20 @@ def target_ne(pedigree: Pedigree, per_transition: np.ndarray) -> float:
     Returns:
         Realized Ne of the parents of the (single) sampled generation, or the harmonic mean
         of realized Ne over the transitions between the first and last samples. Under Plan II
-        those are the transitions between the two samples' parents, if the parents of both are
-        equally many. A single Plan II sample is not among the offspring counted for its parents:
-        its truth has the right level, but varies independently of the sample.
+        those are the transitions between the parents of the first and of the last sample, if these
+        are equally many, and the same as under Plan I if not. A single Plan II sample is not among
+        the offspring counted for its parents: its truth has the right level, but given the parents
+        it varies independently of the sample.
     """
     first, last = pedigree.sample_generations[0], pedigree.sample_generations[-1]
     if first == last:
         return float(per_transition[first - 1])
     if pedigree.extra and pedigree.breeders_at(first - 1) == pedigree.breeders_at(last - 1):
         # A Plan II sample shows its parents' allele frequencies, so the drift between samples is
-        # that from generation first - 1 to last - 1. Drift goes by the number of offspring, and
-        # realized Ne by the number of parents, one generation before. Over the whole period the
-        # two agree only if it starts and ends at the same size; otherwise the later transitions
-        # have the right level, though the samples did not see the last of them.
+        # that from generation first - 1 to last - 1 (Waples 1989). A transition's drift goes by
+        # its number of offspring (Waples 2005), but its realized Ne by its number of parents. Over
+        # the whole period the two agree only if it starts and ends at the same size; otherwise the
+        # later transitions have the right level, though the samples did not see the last of them.
         first, last = first - 1, last - 1
     # Transitions producing generations first + 1 .. last.
     return harmonic_mean(per_transition[first:last])
