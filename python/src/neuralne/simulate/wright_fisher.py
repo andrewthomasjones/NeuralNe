@@ -49,10 +49,11 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
 
 Targets are realized, not nominal, Ne (Jones, Ovenden & Wang 2016, Heredity 117:217, after
 Waples & Faulkner 2009): realized Ne varies around N between generations, so each transition's
-demographic Ne is computed from the pedigree with Crow & Denniston's (1988) formula for separate
-sexes, Ne = (k N - 2) / (k - 1 + Vk / k) + 0.5 (Jones, Ovenden & Wang 2016, eq. 5; the 0.5 is
-there because the ideal population allows selfing, Waples 2006), where k and Vk are the mean and
-variance (divisor N) of the number of offspring of each of the N breeders (k = 2 at constant size).
+demographic Ne is computed from the pedigree as Ne = (k N - 2) / (k - 1 + Vk / k) + 0.5 (Jones,
+Ovenden & Wang 2016, eq. 5): Crow & Denniston's (1988) inbreeding effective number for separate
+sexes (eq. 2), plus 0.5 because the ideal population allows selfing (Waples 2006). Here k and Vk
+are the mean and variance (divisor N) of the number of offspring of each of the N breeders (k = 2
+at constant size).
 - One sample: realized Ne of the parents that produced the sampled generation.
 - Several samples: harmonic mean of realized Ne over the transitions between the first and
   last sample (Ne is only ever averaged harmonically).
