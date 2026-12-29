@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Check that AI-written documentation says so (AGENTS.md section 3).
 
-A function documented by an AI carries a FIXME_AI comment directly above its roxygen block (R) or
-its definition (Python), and its description says "AI-written draft, awaiting review." for users
-to see. A person removes both after checking the text; this fails when only one is there.
+Documentation written by an AI carries a FIXME_AI comment directly above the roxygen block (R), or
+above the definition or module docstring (Python), and its description says "AI-written draft,
+awaiting review." for users to see. A person removes both after checking the text; this fails when
+only one is there.
 
 Usage: .github/scripts/check-ai-flags.py [ROOT]
 Prints how many descriptions still await review, and exits 1 on a mismatch.
@@ -16,6 +17,7 @@ from pathlib import Path
 
 TEXT = "AI-written draft, awaiting review."
 TAG = re.compile(r"^\s*#\s?FIXME_AI\s*$")
+DOCUMENTED = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 def r_blocks(lines):
@@ -35,16 +37,22 @@ def r_blocks(lines):
 
 
 def python_blocks(lines):
-    """Yield (line number, tagged, says so) for each definition, and for each stray tag."""
+    """Yield (line number, tagged, says so) for each documentable thing, and for each stray tag."""
     used = set()
     for node in ast.walk(ast.parse("\n".join(lines))):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        doc = ast.get_docstring(node) if isinstance(node, DOCUMENTED) else None
+        if isinstance(node, ast.Module):
+            if doc is None:
+                continue
+            first = node.body[0].lineno
+        elif isinstance(node, DOCUMENTED):
             first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-            tagged = first > 1 and bool(TAG.match(lines[first - 2]))
-            if tagged:
-                used.add(first - 1)
-            doc = " ".join((ast.get_docstring(node) or "").split())
-            yield first, tagged, TEXT in doc
+        else:
+            continue
+        tagged = first > 1 and bool(TAG.match(lines[first - 2]))
+        if tagged:
+            used.add(first - 1)
+        yield first, tagged, TEXT in " ".join((doc or "").split())
     for number, line in enumerate(lines, 1):
         if TAG.match(line) and number not in used:
             yield number, True, False
