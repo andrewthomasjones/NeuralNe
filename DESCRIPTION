@@ -8,7 +8,7 @@ Description: Estimates contemporary effective population size (Ne) from
     simulations matched to the sampling design of the data, and returns a
     posterior for Ne with credible intervals. The computation is done by the
     'neuralne' 'Python' package, called through 'reticulate'.
-License: MIT + file LICENSE
+License: GPL (>= 3)
 Config/roxygen2/version: 8.1.0
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
