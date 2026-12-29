@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "ruff"]
+dev = ["pytest", "pytest-cov", "pytest-xdist", "ruff"]
 
 [build-system]
 requires = ["hatchling>=1.25"]
