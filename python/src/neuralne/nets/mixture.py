@@ -1,4 +1,8 @@
-"""Gaussian-mixture posterior on log10 Ne: density, CDF and quantiles."""
+"""Gaussian-mixture posterior on log10 Ne: density, CDF and quantiles.
+
+The network gives the mixture's weights, means and standard deviations: a mixture density network
+(Bishop 1994).
+"""
 
 import math
 from dataclasses import dataclass

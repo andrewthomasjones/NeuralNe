@@ -3,7 +3,8 @@
 The trainer consumes batches from a `BatchStream` through a DataLoader whose worker processes
 simulate and encode the data. It records how long it waited for data (queue starvation), and
 stops on a validation-loss plateau or on a step, wall-clock or simulation budget, whichever comes
-first. The weights with the best validation loss are restored at the end.
+first. The weights with the best validation loss are restored at the end. The optimiser is AdamW
+(Loshchilov & Hutter 2019), with the norm of the gradient clipped (Pascanu et al. 2013).
 """
 
 import contextlib

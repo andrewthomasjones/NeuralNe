@@ -177,7 +177,7 @@ def test_a_time_limit_must_be_positive(simulated, tmp_path, max_time):
         neuralne.train_ne_model(simulated.path, max_time=max_time, cache_dir=tmp_path)
 
 
-@pytest.mark.parametrize("max_time", [None, float("inf")])
+@pytest.mark.parametrize("max_time", [None, float("inf"), "Inf"])
 def test_training_without_a_time_limit(simulated, tmp_path, options, max_time):
     """Regression: None was an error, and infinity was saved, which JSON does not have."""
     unlimited = replace(options, max_steps=None, patience=1, lr_cuts=0, eval_every=1)

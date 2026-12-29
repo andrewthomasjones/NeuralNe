@@ -77,7 +77,7 @@ def test_pedigree_flags_immigrants_at_the_set_rates():
 
 
 def test_local_realized_ne_leaves_out_immigrants():
-    """Truth is the local Ne: Crow & Denniston over the locally born offspring only."""
+    """Truth is the local Ne: `realized_ne` over the locally born offspring only."""
     parents = np.array([[0, 2], [1, 3], [-1, -1], [0, 3]])
     assert realized_ne(4, parents) == realized_ne(4, parents[[0, 1, 3]])
     pedigree = draw_pedigree(400, ONE, 5, np.random.default_rng(8), migration=0.2)

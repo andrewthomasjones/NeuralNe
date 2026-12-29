@@ -262,6 +262,31 @@ def test_stopping_leaves_no_process_behind(folder, linkage, line, way, status):
         assert not result.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
+def test_workers_end_with_the_caller(tmp_path):
+    """A worker that never looks up from its work, as one does in a long simulation."""
+    script = tmp_path / "busy.py"
+    script.write_text(
+        "import multiprocessing, time\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    multiprocessing.Process(target=time.sleep, args=(60,)).start()\n"
+        "    print('started', flush=True)\n"
+        "    time.sleep(60)\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:  # fmt: skip
+        try:
+            assert process.stdout.readline() == "started\n"
+            process.stdin.close()
+            assert process.wait(timeout=30) == 3
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
 def _all_gone(group: int, seconds: float) -> bool:
     """Whether every process of a group ends within some seconds."""
     deadline = time.monotonic() + seconds
