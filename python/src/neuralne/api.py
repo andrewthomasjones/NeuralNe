@@ -122,8 +122,10 @@ def estimate_ne(
             model is trained at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
             file with columns `locus` and `chromosome`.
-        prior: Smallest and largest Ne considered. The posterior is cut off there, with a warning
-            if a notable part of it lay outside.
+        prior: Smallest and largest population size to simulate. The posterior of Ne is cut off
+            there, with a warning if a notable part of it lay outside. The Ne of a simulated
+            population varies a little around its size, so set the limits well beyond the values
+            you think likely.
         maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
             and no filter for microsatellites.
         min_sample_size: Smallest sample size the model should also cover, or "exact" to train
@@ -323,8 +325,8 @@ def simulate_genepop(
     **AI-written draft, awaiting review.**
 
     Args:
-        ne: Population size to simulate, rounded to an even number: half are female and half male.
-            The realized Ne varies a little around it.
+        ne: Population size to simulate. Half are female and half male, so an odd number is
+            rounded up. The realized Ne varies a little around it.
         sample_size: Individuals sampled, or one number for each sample over time.
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
@@ -366,7 +368,9 @@ def simulate_genepop(
         **linked,
     )
     with listening():
-        dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
+        # The simulator itself would round an odd size to a multiple of four.
+        size = 2 * math.floor(ne / 2 + 0.5)
+        dataset = simulate_dataset(design, size, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
     # The tag tells whoever reads the file, since the alleles alone may not.
     title = f"Simulated by neuralne {TAGS[markers]}"

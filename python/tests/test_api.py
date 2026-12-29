@@ -297,6 +297,14 @@ def test_simulations_follow_the_seed():
     assert not np.array_equal(first.data.populations[0], other.data.populations[0])
 
 
+def test_an_odd_population_size_is_rounded_up():
+    """Regression: 101 was simulated as 100, and 103 as 104."""
+    for ne in (101, 103):
+        odd, even = (neuralne.simulate_genepop(n, 5, 10, seed=1) for n in (ne, ne + 1))
+        assert (odd.ne, odd.realized_ne) == (ne, even.realized_ne)
+        np.testing.assert_array_equal(odd.data.populations[0], even.data.populations[0])
+
+
 def test_simulated_microsatellites():
     data = neuralne.simulate_genepop(50, 10, 6, markers="microsatellites").data
     assert data.populations[0].shape == (10, 6, 2)

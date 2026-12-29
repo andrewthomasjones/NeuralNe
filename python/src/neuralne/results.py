@@ -101,7 +101,8 @@ class NeModel:
     def calibration(self) -> dict[str, float]:
         """Accuracy and interval coverage on simulated data the model never trained on.
 
-        Measured before posteriors are cut off at the prior's limits.
+        Measured on posteriors before they are cut off at the prior's limits, with the median put at
+        the limit it lies beyond. So for Ne near a limit they differ from what estimates give.
         """
         return self.meta["calibration"]
 
@@ -142,7 +143,8 @@ class NeEstimate:
     **AI-written draft, awaiting review.**
 
     The posterior is cut off at the smallest and largest Ne of the model's prior, since the model
-    has learned nothing about values outside them.
+    has seen almost no values outside them. A population whose Ne is at a limit is not described
+    well: its interval may miss the true value.
 
     Attributes:
         label: The file or population it is for.
@@ -271,4 +273,5 @@ def _mixture(posterior: dict[str, list[float]]) -> Mixture:
     weights, means, sds = (
         torch.tensor([posterior[name]], dtype=torch.float64) for name in ("weights", "means", "sds")
     )
+    weights /= weights.sum()  # saved in single precision, so they don't quite add up to 1
     return Mixture(weights.log(), means, sds.log())
