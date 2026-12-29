@@ -49,11 +49,11 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
 
 Targets are realized, not nominal, Ne (Jones, Ovenden & Wang 2016, Heredity 117:217, after
 Waples & Faulkner 2009): realized Ne varies around N between generations, so each transition's
-demographic Ne is computed from the pedigree as Ne = (k N - 2) / (k - 1 + Vk / k) + 0.5 (Jones,
-Ovenden & Wang 2016, eq. 5): Crow & Denniston's (1988) inbreeding effective number for separate
-sexes (eq. 2), plus 0.5 because the ideal population allows selfing (Waples 2006). Here k and Vk
-are the mean and variance (divisor N) of the number of offspring of each of the N breeders (k = 2
-at constant size).
+demographic Ne is computed from the pedigree as Ne = (k N - 2) / (k - 1 + Vk / k) + 0.5 (Waples
+2006, eq. 11). The original is Crow & Denniston's (1988) inbreeding effective number for separate
+sexes (eq. 2), without the 0.5, which Waples adds because the ideal population allows selfing. Here
+k and Vk are the mean and variance (divisor N) of the number of offspring of each of the N breeders
+(k = 2 at constant size).
 - One sample: realized Ne of the parents that produced the sampled generation.
 - Several samples: harmonic mean of realized Ne over the transitions between the first and
   last sample (Ne is only ever averaged harmonically).
@@ -724,7 +724,7 @@ def breeding_sizes(nominal_ne: int, config: SimulatorConfig, last_generation: in
 
 
 def realized_ne(n_parents: int, parents: np.ndarray) -> float:
-    """Demographic Ne of one generation transition (Crow & Denniston 1988, separate sexes).
+    """Demographic Ne of one transition, for separate sexes (Waples 2006; Crow & Denniston 1988).
 
     Args:
         n_parents: Number of breeders in the parental generation (N, both sexes).
@@ -732,7 +732,7 @@ def realized_ne(n_parents: int, parents: np.ndarray) -> float:
             of -1 (immigrants) are left out, so this is the local Ne.
 
     Returns:
-        (k N - 2) / (k - 1 + Vk / k) + 0.5 (Jones, Ovenden & Wang 2016, eq. 5), with k and Vk
+        (k N - 2) / (k - 1 + Vk / k) + 0.5 (Waples 2006, eq. 11), with k and Vk
         the mean and variance (divisor N) of the number of offspring of each breeder. Under
         random mating with N/2 of each sex at constant size, k = 2 and E[Vk] = 2 - 4/N, which
         gives N + 0.5.
