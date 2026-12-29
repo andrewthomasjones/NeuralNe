@@ -208,13 +208,13 @@ def test_a_damaged_model_is_trained_again(tmp_path):
     options = neuralne.TrainingOptions(network="small", max_steps=2, eval_every=2, batch_size=8,
                                        n_validation=8, n_calibration=8)  # fmt: skip
     keep = {"training": options, "cache_dir": tmp_path}
-    (first,) = neuralne.train_ne_model(simulated.path, **keep)
+    (first,) = neuralne.train_ne_model(simulated.path, **keep, cores=1)
     damaged(first.directory, "cut short")
     with pytest.warns(neuralne.NeWarning, match="could not read the saved model") as found:
-        (second,) = neuralne.estimate_ne(simulated.path, **keep)
+        (second,) = neuralne.estimate_ne(simulated.path, **keep, cores=1)
     assert "cache_damaged" in [getattr(w.message, "code", None) for w in found]
     assert not second.model.reused
-    assert neuralne.train_ne_model(simulated.path, **keep)[0].reused
+    assert neuralne.train_ne_model(simulated.path, **keep, cores=1)[0].reused
 
 
 @pytest.mark.parametrize("call", ["cached_models()", "cache_size()", "clear_cache()"])
@@ -330,17 +330,18 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path, caplog):
     )
     settings = {"min_sample_size": 6, "maf": 0.0, "training": options, "cache_dir": tmp_path}
     simulated = neuralne.simulate_pop(80, 12, 30, maf=0.2, path=tmp_path / "all.gen")
-    (first,) = neuralne.estimate_ne(simulated.path, **settings)
+    (first,) = neuralne.estimate_ne(simulated.path, **settings, cores=1)
     data = read_genepop(simulated.path)
     fewer = GenepopData(data.title, data.loci, [data.populations[0][1:]], [data.names[0][1:]])
     path = write_genepop(tmp_path / "fewer.gen", fewer)
-    (second,) = neuralne.estimate_ne(path, **settings)
+    (second,) = neuralne.estimate_ne(path, **settings, cores=1)
     assert (first.model.reused, second.model.reused) == (False, True)
     assert second.model.directory == first.model.directory
     assert (second.sample_sizes, second.n_loci) == ((11,), 30)
     assert second.estimate != first.estimate
     with caplog.at_level("INFO", "neuralne.reuse"):
-        (exact,) = neuralne.estimate_ne(path, **{**settings, "min_sample_size": "exact"})
+        (exact,) = neuralne.estimate_ne(path, **{**settings, "min_sample_size": "exact"},
+                                         cores=1)  # fmt: skip
     assert not exact.model.reused
     (reason,) = [r.getMessage() for r in caplog.records if "No trained model fits" in r.message]
     # The network for a range takes the sample size as an input, and one for exact sizes doesn't.
@@ -392,7 +393,9 @@ def test_more_steps_train_again_and_replace_the_model(tmp_path):
              "n_calibration": 8}  # fmt: skip
     for steps, reused, history in [(2, False, [2]), (4, False, [2, 4]), (2, True, [2, 4])]:
         options = neuralne.TrainingOptions(max_steps=steps, **quick)
-        (model,) = neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
+        (model,) = neuralne.train_ne_model(
+            simulated.path, training=options, cache_dir=tmp_path, cores=1
+        )
         assert model.reused is reused
         assert model.history["step"] == history
     assert len(neuralne.cached_models(tmp_path)) == 1
@@ -405,7 +408,7 @@ def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monk
              "n_calibration": 8}  # fmt: skip
     long, short = (neuralne.TrainingOptions(max_steps=steps, **quick) for steps in (4, 2))
     unused = old(current_cache(tmp_path) / "simulations" / f"S9_L9_{'d' * 16}.pt", 31)
-    neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path)
+    neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path, cores=1)
     assert not unused.exists()  # tidied on the way
 
     def interrupted(home, request):
@@ -413,9 +416,11 @@ def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monk
 
     with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr("neuralne.api.save_request", interrupted)
-        neuralne.train_ne_model(simulated.path, training=short, cache=False, cache_dir=tmp_path)
+        neuralne.train_ne_model(
+            simulated.path, training=short, cache=False, cache_dir=tmp_path, cores=1
+        )
     (model,) = neuralne.train_ne_model(simulated.path, training=long, cache_dir=tmp_path,
-                                       max_time=np.int64(3600))  # fmt: skip
+                                       max_time=np.int64(3600), cores=1)  # fmt: skip
     assert not model.reused
     assert model.history["step"] == [2, 4]
 
@@ -452,11 +457,13 @@ QUICK = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8
 def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypatch):
     simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
-    (model,) = neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
-    neuralne.estimate_ne(simulated.path, model=model)
+    (model,) = neuralne.train_ne_model(
+        simulated.path, training=options, cache_dir=tmp_path, cores=1
+    )
+    neuralne.estimate_ne(simulated.path, model=model, cores=1)
     monkeypatch.setattr("neuralne.reuse.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
     with pytest.raises(ValueError, match="made by a version of this package whose"):
-        neuralne.estimate_ne(simulated.path, model=model)
+        neuralne.estimate_ne(simulated.path, model=model, cores=1)
 
 
 def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch):
@@ -465,11 +472,11 @@ def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch)
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
     settings = {"linkage": 2, "training": options, "cache_dir": tmp_path}
-    neuralne.train_ne_model(simulated.path, **settings)
+    neuralne.train_ne_model(simulated.path, **settings, cores=1)
     saved = list((current_cache(tmp_path) / "simulations").glob("*.pt"))
     assert saved
     age(tmp_path, 29)
-    neuralne.train_ne_model(simulated.path, cache=False, **settings)
+    neuralne.train_ne_model(simulated.path, cache=False, **settings, cores=1)
     assert all(time.time() - file.stat().st_mtime < 3600 for file in saved)
 
 
@@ -484,11 +491,11 @@ def test_a_damaged_checkpoint_is_passed_over(tmp_path, monkeypatch):
 
     with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
         patch.setattr("neuralne.train.fit.save_model", interrupted)
-        neuralne.train_ne_model(simulated.path, **settings)
+        neuralne.train_ne_model(simulated.path, **settings, cores=1)
     (checkpoint,) = (current_cache(tmp_path) / "checkpoints").glob("*.pt")
     checkpoint.write_bytes(checkpoint.read_bytes()[:3000])
     with pytest.warns(neuralne.NeWarning, match="could not read the unfinished training"):
-        (model,) = neuralne.train_ne_model(simulated.path, **settings)
+        (model,) = neuralne.train_ne_model(simulated.path, **settings, cores=1)
     assert model.history["step"] == [2]
     assert not checkpoint.exists()
 

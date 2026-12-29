@@ -84,7 +84,7 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     path = write_genepop(tmp_path / "a.gen", from_counts([counts]))
     seen = []
     _, found = caught(neuralne.estimate_ne, path, training=quick, cache_dir=tmp_path,
-                      progress=seen.append)  # fmt: skip
+                      progress=seen.append, cores=1)  # fmt: skip
     by_code = {w.code: w for w in found}
     assert len(by_code) == len(found)  # each said once
     assert {"individuals_dropped", "loci_dropped", "training_cut_short"} <= set(by_code)
@@ -120,14 +120,16 @@ def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
 def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
     path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     for reused in (False, True):
-        (model,), found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
+        (model,), found = caught(
+            neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path, cores=1
+        )
         assert model.reused is reused
         assert "training_cut_short" in [w.code for w in found]
-    _, found = caught(neuralne.estimate_ne, path, model=model)
+    _, found = caught(neuralne.estimate_ne, path, model=model, cores=1)
     assert [w.code for w in found].count("training_cut_short") == 1
     result = {**model.meta["result"], "stop_reason": "max_seconds"}
     out_of_time = replace(model, meta={**model.meta, "result": result})
-    _, found = caught(neuralne.estimate_ne, path, model=out_of_time)
+    _, found = caught(neuralne.estimate_ne, path, model=out_of_time, cores=1)
     (warning,) = [w for w in found if w.code == "training_cut_short"]
     assert "reached max_time" in warning.message
 
@@ -137,7 +139,7 @@ def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
     path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
         warnings.simplefilter("error", neuralne.NeWarning)
-        neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path)
+        neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path, cores=1)
     assert len(neuralne.cached_models(tmp_path)) == 1
 
 
@@ -146,13 +148,13 @@ def test_few_missing_genotypes_warn_once_and_many_warn_of_the_model(tmp_path, qu
     settings = {"maf": 0.0, "cache_dir": tmp_path}
     counts[0, 0] = -1  # 1 of 3,000 genotypes: rounds to a rate of 0
     few = write_genepop(tmp_path / "few.gen", from_counts([counts]))
-    (estimate,), found = caught(neuralne.estimate_ne, few, training=quick, **settings)
+    (estimate,), found = caught(neuralne.estimate_ne, few, training=quick, **settings, cores=1)
     assert [w.code for w in found if "missing" in w.code] == ["missing_rate_rounded"]
     _, found = caught(plan_model, load_datasets(few)[0], ModelSettings(missing_range=(0, 0.1)))
     assert found == []
     counts[1, :60] = -1
     many = write_genepop(tmp_path / "many.gen", from_counts([counts]))
-    _, found = caught(neuralne.estimate_ne, many, model=estimate.model)
+    _, found = caught(neuralne.estimate_ne, many, model=estimate.model, cores=1)
     assert [w.code for w in found if "missing" in w.code] == ["missing_rate_outside_model"]
 
 
@@ -189,6 +191,7 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
     seen = []
     caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path,
            progress=seen.append)  # fmt: skip
+    # On the default cores, as the one test of the whole of training with worker processes.
     simulating = [p for p in seen if p.stage == "simulating" and p.total]
     # 8 datasets to a batch: two sets of 8 that test the model, then 16 that it learns from.
     assert [(p.done, p.total) for p in simulating] == [(1, 1), (1, 1), (1, 2), (2, 2)]
@@ -205,7 +208,7 @@ def test_the_users_own_log_is_left_as_it_was(tmp_path, quick):
     root.setLevel(logging.WARNING)
     try:
         caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path,
-               progress=lambda _: None)  # fmt: skip
+               progress=lambda _: None, cores=1)  # fmt: skip
         logger.warning("heard")
     finally:
         root.setLevel(level)
@@ -227,7 +230,7 @@ def test_loggers_disabled_by_the_users_logging_setup_are_heard(tmp_path, quick):
         for logger in loggers:
             logger.disabled = True
         _, found = caught(neuralne.estimate_ne, path, training=quick, cache_dir=tmp_path,
-                          progress=seen.append)  # fmt: skip
+                          progress=seen.append, cores=1)  # fmt: skip
         assert all(logger.disabled for logger in loggers)
     finally:
         for logger in loggers:
@@ -256,7 +259,7 @@ def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
     """Regression: without progress, the user's own INFO messages were lost."""
     path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with caplog.at_level(logging.DEBUG, logger="neuralne"):
-        caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
+        caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path, cores=1)
     assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)
 
 
