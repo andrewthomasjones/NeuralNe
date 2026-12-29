@@ -76,6 +76,8 @@ class TrainingOptions:
         """
         if self.network not in NETWORKS:
             raise ValueError(f"network must be 'small', 'default' or 'large', got {self.network!r}")
+        if isinstance(self.augment, str):
+            raise ValueError(f"augment takes a tuple, such as ('flip',), got {self.augment!r}")
         if unknown := set(self.augment) - set(AUGMENTATIONS):
             raise ValueError(f"augment takes 'flip' and 'permute', got {sorted(unknown)}")
 
@@ -238,9 +240,9 @@ def plan_model(
     smallest = 0
     if settings.min_sample_size != "exact":
         smallest = int(settings.min_sample_size)
-        if not 2 <= smallest < min(design.sample_sizes):
+        if not 2 <= smallest <= min(design.sample_sizes):
             raise ValueError(
-                f"min_sample_size must be at least 2 and below the smallest sample "
+                f"min_sample_size must be at least 2 and at most the smallest sample "
                 f"({min(design.sample_sizes)}), got {smallest}"
             )
     temporal = design.n_samples > 1
@@ -250,10 +252,13 @@ def plan_model(
         net = preset(f"{network}-no-cross")
     # A model over a range of sample sizes needs each sample's size as an input.
     net = replace(net, sample_size_input=bool(smallest))
+    # Plain floats, so that 10 and 10.0 name the same model.
+    missing_range = settings.missing_range and tuple(float(rate) for rate in settings.missing_range)
+    low, high = settings.prior
     simulator = SimulatorConfig(
         maf=dataset.maf,
         missing_rate=0.0 if settings.missing_range else about.missing_rate,
-        missing_range=settings.missing_range,
+        missing_range=missing_range,
         founders=settings.founders or ("coalescent" if linked else "independent"),
         min_sample_size=smallest,
         # The plans differ only in relatives between samples, so one sample is always "I".
@@ -269,7 +274,7 @@ def plan_model(
         design=design,
         network=net,
         simulator=simulator,
-        prior=LogUniformPrior(*settings.prior),
+        prior=LogUniformPrior(float(low), float(high)),
         pool=AUTO_POOL if automatic and slow else None,
         simulation_cap=None if automatic or settings.max_sims is None else int(settings.max_sims),
     )

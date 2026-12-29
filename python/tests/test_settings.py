@@ -95,9 +95,9 @@ def test_min_sample_size_trains_over_a_range(snps):
     assert plan.network.sample_size_input
 
 
-@pytest.mark.parametrize("size", [1, 20, 25])
+@pytest.mark.parametrize("size", [1, 21, 25])
 def test_min_sample_size_out_of_range(snps, size):
-    with pytest.raises(ValueError, match=r"below the smallest sample \(20\)"):
+    with pytest.raises(ValueError, match=r"at most the smallest sample \(20\)"):
         plan_model(snps, ModelSettings(min_sample_size=size))
 
 
@@ -131,6 +131,8 @@ def test_training_options_are_checked(snps):
         TrainingOptions(network="huge")
     with pytest.raises(ValueError, match=r"augment takes 'flip' and 'permute', got \['spin'\]"):
         TrainingOptions(augment=("spin",))
+    with pytest.raises(ValueError, match=r"augment takes a tuple, such as \('flip',\)"):
+        TrainingOptions(augment="flip")
     flip = TrainingOptions(augment=("flip",))
     for unlimited in ("auto", None):
         with pytest.raises(ValueError, match="set max_sims to a number"):
@@ -153,6 +155,12 @@ def test_key_changes_with_what_the_model_learns_but_not_with_its_budget(snps):
         plan_model(snps, ModelSettings(max_sims=5000)).key(options, 0),
     ]
     assert len({key, *others}) == 6
+
+
+def test_whole_and_decimal_numbers_name_the_same_model(snps):
+    whole = plan_model(snps, ModelSettings(prior=(10, 500), missing_range=(0, 0.5)))
+    decimal = ModelSettings(prior=(np.float64(10), 500.0), missing_range=(0.0, 0.5))
+    assert whole.key(TrainingOptions(), 0) == plan_model(snps, decimal).key(TrainingOptions(), 0)
 
 
 def test_cache_root(tmp_path):
