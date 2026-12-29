@@ -339,7 +339,7 @@ def check_data(
 
 # FIXME_AI
 def read_genepop(path: str | Path, *, markers: Markers = "auto") -> PopSamples:
-    """Read a genepop file as it is, with nothing left out.
+    """Read a genepop file, with every individual and locus.
 
     **AI-written draft, awaiting review.**
 

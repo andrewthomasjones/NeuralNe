@@ -271,9 +271,9 @@ def test_estimate_on_the_command_line(folder, capsys):
     assert main(["train", str(folder / "a.gen"), *shared]) == 0
     shown = capsys.readouterr()
     directory = shown.out.strip()
-    # In a log, a line when training starts and one when it ends.
-    said = [line for line in shown.err.splitlines() if line.startswith("neuralne: a.gen: train")]
-    assert said[0 :: len(said) - 1] == ["neuralne: a.gen: training", "neuralne: a.gen: trained"]
+    # In a log, a line for each stage.
+    said = [line.removeprefix("neuralne: a.gen: ") for line in shown.err.splitlines()]
+    assert [line for line in said if " " not in line] == ["simulating", "training", "trained"]
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
     assert "neuralne: a.gen: used a model already trained" in shown.err

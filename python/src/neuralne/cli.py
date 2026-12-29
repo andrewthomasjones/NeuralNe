@@ -205,13 +205,14 @@ def _clear_line() -> str:
 
 
 def _show_progress(progress: neuralne.Progress) -> None:
-    """Keep one line on the terminal up to date, or say when training starts and ends in a log.
+    """Keep one line on the terminal up to date, or in a log say when each stage starts.
 
     Args:
         progress: The progress.
     """
     if not sys.stderr.isatty():
-        if progress.stage == "trained" or (progress.stage == "training" and not progress.done):
+        first = not progress.done and progress.total is None
+        if progress.stage == "trained" or first:
             print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)
         return
     line = f"{progress.label}: {progress.stage}, {progress.done}"
@@ -345,10 +346,12 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     train.add_argument("--max-sims", type=_most, metavar="N",
                        help="most datasets to simulate, auto or none")  # fmt: skip
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
-                       help="longest time to train, after any simulating, or none")  # fmt: skip
+                       help="longest training time, without what is simulated first, or none")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
-    train.add_argument("--device", help="cpu, cuda or mps")
+    train.add_argument(
+        "--device", help="cpu, cuda, mps, or one of several graphics cards, as cuda:1"
+    )
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
     train.add_argument("--no-cache", dest="cache", action="store_false",
                        help="train even if a model that suits the data is saved")  # fmt: skip

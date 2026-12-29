@@ -719,6 +719,7 @@ def test_read_genepop_gives_back_what_simulate_pop_wrote(tmp_path):
     assert [len(sample) for sample in read.genotypes] == [5, 7]
     assert (read.individuals, read.loci) == (simulated.individuals, simulated.loci)
     assert (read.markers, read.generations, read.path) == ("snps", (), path)
+    assert read != neuralne.read_genepop(path)  # an answer, where arrays would give an error
     copy = read.write_genepop(tmp_path / "b.gen")
     assert copy.read_text().splitlines()[0] == "Written by neuralne [SNPs]"
     assert copy.read_text().splitlines()[1:] == path.read_text().splitlines()[1:]

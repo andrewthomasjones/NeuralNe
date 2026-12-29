@@ -366,7 +366,7 @@ def test_the_default_filter_can_leave_fewer_loci_which_need_a_new_model(tmp_path
     assert (first.settings["n_loci"], second.settings["n_loci"]) == (30, 29)
     assert not second.reused
     (reason,) = [text for text in caplog.messages if "No trained model fits" in text]
-    assert reason.endswith("differs in: number of loci left by `maf`")
+    assert reason.endswith("differs in: number of loci used")
 
 
 def test_the_closest_model_that_does_not_fit_is_named(tmp_path, caplog):

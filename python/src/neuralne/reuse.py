@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 # Settings in a request whose names differ from the arguments that decide them, by how they start.
 ARGUMENTS = {
-    "plan.design.n_loci": "number of loci left by `maf`",
+    "plan.design.n_loci": "number of loci used",
     "plan.design.gaps": "generations",
     "plan.design.alleles": "numbers of alleles",
     "plan.network.sample_size_input": "min_sample_size",

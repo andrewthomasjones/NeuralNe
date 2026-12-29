@@ -245,7 +245,7 @@ class NeEstimate:
 
 
 # FIXME_AI
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)  # arrays have no single answer to ==
 class PopSamples:
     """Genotypes of samples from one population or several.
 
@@ -288,12 +288,16 @@ class PopSamples:
         )
 
     def _title(self) -> str:
-        """The start of the title line of a file they are written to."""
+        """The start of the title line of a file they are written to.
+
+        Returns:
+            The text, to which a tag for the marker type is added.
+        """
         return "Written by neuralne"
 
 
 # FIXME_AI
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, eq=False)  # arrays have no single answer to ==
 class SimulatedPop(PopSamples):
     """Simulated samples from a population, with the Ne they came from.
 
@@ -316,7 +320,11 @@ class SimulatedPop(PopSamples):
         return names if self.path is None else tuple(n for n in names if n != "genotypes")
 
     def _title(self) -> str:
-        """The start of the title line of a file they are written to."""
+        """The start of the title line of a file they are written to.
+
+        Returns:
+            The text, to which a tag for the marker type is added.
+        """
         return "Simulated by neuralne"
 
 
