@@ -175,15 +175,18 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
         A row for each model, oldest first: its folder, when it was trained, what it was trained
         for (generations count from the first sample), why training stopped, and its size in bytes.
     """
-    columns = ["directory", "created", "sample_sizes", "n_loci", "generations", "prior",
-               "stop_reason", "bytes"]  # fmt: skip
+    asked = ["created", "sample_sizes", "min_sample_size", "n_loci", "markers", "generations",
+             "sampling", "linkage", "prior", "missing_rate", "missing_range", "seed"]  # fmt: skip
     rows = []
     with listening():
         models = list(_models(cache_root(cache_dir)))
     for home, model in models:
-        asked = [model.settings[name] for name in columns[1:6]]
-        rows.append((str(model.directory), *asked, model.stop_reason, _size(home)))
-    table = pd.DataFrame(rows, columns=columns)
+        settings = [model.settings[name] for name in asked]
+        rows.append((str(model.directory), *settings, model.stop_reason, _size(home)))
+    # As objects, or pandas turns the None of a setting that doesn't apply into a number, NaN.
+    names = ["directory", *asked, "stop_reason", "bytes"]
+    table = pd.DataFrame(rows, columns=names, dtype=object)
+    table = table.astype({"n_loci": int, "seed": int, "bytes": int})
     return table.sort_values(["created", "directory"], ignore_index=True)
 
 

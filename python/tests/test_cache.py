@@ -228,6 +228,10 @@ def test_listing(tmp_path):
     assert table["directory"].tolist() == [str(first), str(second)]
     assert table["sample_sizes"].tolist() == [(20,), (20, 30)]
     assert table["generations"].tolist() == [(), (0, 2)]
+    first = table.iloc[0]
+    assert (first["markers"], first["linkage"], first["seed"]) == ("snps", "unlinked", 0)
+    assert (first["min_sample_size"], first["missing_rate"]) == ("exact", 0)
+    assert table["sampling"].tolist() == [None, "I"]
     assert table["prior"].tolist() == [(10, 2000)] * 2
     assert table["bytes"].sum() == neuralne.cache_size(tmp_path)["models"]
 
@@ -238,7 +242,7 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path):
         network="small", max_steps=4, eval_every=2, batch_size=8, n_validation=8, n_calibration=8
     )
     settings = {"min_sample_size": 6, "maf": 0.0, "training": options, "cache_dir": tmp_path}
-    simulated = neuralne.simulate_genepop(80, 12, 30, maf=0.2, path=tmp_path / "all.gen")
+    simulated = neuralne.simulate_pop(80, 12, 30, maf=0.2, path=tmp_path / "all.gen")
     (first,) = neuralne.estimate_ne(simulated.path, **settings)
     data = read_genepop(simulated.path)
     fewer = GenepopData(data.title, data.loci, [data.populations[0][1:]], [data.names[0][1:]])
@@ -254,7 +258,7 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path):
 
 
 def test_more_steps_train_again_and_replace_the_model(tmp_path):
-    simulated = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
     quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
              "n_calibration": 8}  # fmt: skip
     for steps, reused, history in [(2, False, [2]), (4, False, [2, 4]), (2, True, [2, 4])]:
@@ -267,7 +271,7 @@ def test_more_steps_train_again_and_replace_the_model(tmp_path):
 
 def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monkeypatch):
     """Regression: the shorter model was saved, but the longer one's record was still there."""
-    simulated = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
     quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
              "n_calibration": 8}  # fmt: skip
     long, short = (neuralne.TrainingOptions(max_steps=steps, **quick) for steps in (4, 2))
@@ -302,3 +306,11 @@ def test_a_damaged_model_is_left_out_of_the_list_with_a_warning(tmp_path):
     with pytest.warns(neuralne.NeWarning) as found:
         assert neuralne.cached_models(tmp_path).empty
     assert [w.message.code for w in found] == ["cache_damaged"]
+
+
+def test_the_stop_reason_is_named_as_the_argument_is(tmp_path):
+    folder = fake_model(tmp_path, "1" * 16, request())
+    meta = json.loads((folder / "meta.json").read_text())
+    meta["result"]["stop_reason"] = "max_seconds"
+    (folder / "meta.json").write_text(json.dumps(meta))
+    assert neuralne.cached_models(tmp_path)["stop_reason"].tolist() == ["max_time"]

@@ -2,11 +2,11 @@
 
 The caller writes a JSON request, `{"format", "caller", "function", "arguments"}`, and reads a JSON
 result: `{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`, both
-with `format`, `version` (this package's) and `warnings` (all those given, each with `code`, `label`
-and `message`). `neuralne.ERROR_CODES` and `neuralne.WARNING_CODES` explain the codes. No result
-file means that Python could not start, was stopped, or could not write there. Meanwhile warnings
-and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there is not
-ours. Tracebacks go to stderr.
+with `format`, `version` (this package's) and `warnings` (all those given, each with `code`,
+`label`, `population` and `message`). `neuralne.ERROR_CODES` and `neuralne.WARNING_CODES` explain
+the codes. No result file means that Python could not start, was stopped, or could not write there.
+Meanwhile warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else
+printed there is not ours. Tracebacks go to stderr.
 
 `format` is the number of the message format, `MESSAGE_FORMAT`, which `neuralne --version` prints. A
 request in another format is refused before any work, whatever the two packages' versions are;
@@ -34,6 +34,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import asdict, fields, is_dataclass
 from functools import partial
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,7 @@ from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
-             "simulate_genepop", "train_ne_model")  # fmt: skip
+             "simulate_pop", "train_ne_model")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
 
 
@@ -85,7 +86,7 @@ def run(request: Path, result: Path) -> int:
         print(f"neuralne: can't write the result: {error}", file=sys.stderr)
         return 1
     status = 0
-    given: list[dict[str, str]] = []
+    given: list[dict[str, Any]] = []
     with warnings.catch_warnings():
         warnings.simplefilter("always", NeWarning)
         warnings.showwarning = partial(_show_warning, given)
@@ -189,7 +190,7 @@ def plain(value: Any) -> Any:
 
     Returns:
         Dictionaries, lists, strings, numbers, booleans and None. A data frame is a dictionary
-        of columns. An object is a dictionary of its fields, or of what its class lists in `SENT`.
+        of columns. An object is a dictionary of its fields, or of what its `sent_fields()` lists.
     """
     if isinstance(value, np.generic):
         value = value.item()
@@ -200,7 +201,8 @@ def plain(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if is_dataclass(value):
-        names = getattr(value, "SENT", [field.name for field in fields(value)])
+        listed = getattr(value, "sent_fields", None)
+        names = listed() if listed else [field.name for field in fields(value)]
         return {name: plain(getattr(value, name)) for name in names}
     if isinstance(value, pd.DataFrame):
         return {str(name): plain(list(value[name])) for name in value.columns}
@@ -222,16 +224,35 @@ def stop_with_parent() -> None:
     """
     if sys.platform == "win32":
         return
+    starting = threading.Lock()
+    start = BaseProcess.start
+    owner = os.getpid()
+
+    def start_alone(process: BaseProcess) -> None:
+        """Start a worker, unless this process is ending.
+
+        Args:
+            process: The worker.
+        """
+        if os.getpid() != owner:  # a forked worker, whose copy of the lock is never released
+            start(process)
+            return
+        with starting:
+            start(process)
 
     def wait() -> None:
         """Read stdin to its end, then exit at once."""
         while os.read(0, 1024):  # not sys.stdin, whose lock would be held at a normal exit
             pass
+        # A worker is listed only once its start is complete, so let that finish and allow no more:
+        # one that was missed would carry on alone. The limit is in case the start itself is stuck.
+        starting.acquire(timeout=10)
         # Workers don't notice for as long as they are busy, or waiting to hand over a batch.
         for worker in multiprocessing.active_children():
             worker.kill()
         os._exit(3)
 
+    BaseProcess.start = start_alone
     threading.Thread(target=wait, daemon=True).start()
 
 
@@ -266,7 +287,7 @@ def _show_progress(progress: Progress) -> None:
 
 
 def _show_warning(
-    given: list[dict[str, str]], message: Warning | str, category: type[Warning], *rest: Any
+    given: list[dict[str, Any]], message: Warning | str, category: type[Warning], *rest: Any
 ) -> None:
     """Send this package's warnings to the caller, and others to stderr.
 
@@ -277,7 +298,7 @@ def _show_warning(
         rest: Where it came from.
     """
     if isinstance(message, NeWarning):
-        text = {"code": message.code, "label": message.label, "message": message.message}
+        text = {name: getattr(message, name) for name in ("code", "label", "population", "message")}
         given.append(text)
         _send("warning", text)
     else:

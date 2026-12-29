@@ -92,11 +92,11 @@ def _simulate(options: dict[str, Any]) -> None:
     """Write a simulated file and print the Ne asked for and realized.
 
     Args:
-        options: Arguments of `simulate_genepop`.
+        options: Arguments of `simulate_pop`.
     """
     sizes = options.pop("sample_size")
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
-    simulated = neuralne.simulate_genepop(**options)
+    simulated = neuralne.simulate_pop(**options)
     print("data\tne\trealized_ne")
     print(f"{simulated.path}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
 
@@ -244,7 +244,7 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("--generations", nargs="+", type=int, metavar="G",
                       help="when each sample was taken, in whole generations")  # fmt: skip
     data.add_argument("--markers", choices=("auto", "microsatellites", "snps"),
-                      help="what the loci are; auto goes by the file")  # fmt: skip
+                      help="what the loci are; auto goes by the file, if it is clear")  # fmt: skip
     data.add_argument("--sampling", choices=("unknown", "I", "II"),
                       help="how samples over time were taken: I, those sampled could be among "
                       "the next generation's parents; II, they could not")  # fmt: skip

@@ -1,19 +1,40 @@
 """What the public functions return: estimates, trained models and simulated data."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from itertools import accumulate
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
+import numpy as np
 import torch
 
-from neuralne.io import GenepopData
+from neuralne.datasets import TAGS
+from neuralne.io import GenepopData, write_genepop
 from neuralne.nets.mixture import Mixture
 
 # With less of the posterior than this within the prior's limits, rounding error decides where its
 # quantiles fall, so all of them are put at the limit it lies beyond.
 NOTHING_INSIDE = 1e-9
+
+# What a model's measures and training history are called here, and in its own record.
+CALIBRATION = {
+    "rmse": "rmse",
+    "bias": "bias",
+    "relative_bias": "relative_bias",
+    "coverage_90": "coverage_90",
+    "coverage_95": "coverage_95",
+    "coverage_99": "coverage_99",
+    "coverage_gap": "coverage_dev",
+    "coverage_gap_noise": "coverage_dev_noise95",
+}
+HISTORY = {
+    "step": "step",
+    "elapsed": "elapsed_s",
+    "loss": "val_loss",
+    "training_loss": "train_loss",
+    "learning_rate": "lr",
+}
 
 
 # FIXME_AI
@@ -30,14 +51,13 @@ class NeModel:
         reused: Whether it was already trained, rather than trained by this call.
     """
 
-    # What another program is sent: `meta` is left out, as nothing should depend on its layout.
-    SENT: ClassVar[tuple[str, ...]] = (
-        "directory", "reused", "settings", "calibration", "history", "stop_reason"
-    )  # fmt: skip
-
     directory: Path
     meta: dict[str, Any]
     reused: bool = False
+
+    def sent_fields(self) -> tuple[str, ...]:
+        """What another program is sent: not `meta`, as nothing should depend on its layout."""
+        return ("directory", "reused", "settings", "calibration", "history", "stop_reason")
 
     @classmethod
     def load(cls, directory: str | Path, reused: bool = True) -> "NeModel":
@@ -101,20 +121,37 @@ class NeModel:
     def calibration(self) -> dict[str, float]:
         """Accuracy and interval coverage on simulated data the model never trained on.
 
+        - `datasets`: how many were simulated for this
+        - `rmse`, `bias`: of the estimate, on the scale of log10 Ne
+        - `relative_bias`: harmonic mean of estimate / true Ne, minus 1
+        - `coverage_90`, `coverage_95`, `coverage_99`: share of intervals that hold the true Ne
+        - `coverage_gap`: largest difference between the coverage and the level of an interval,
+          over all levels, below 0 if intervals are too narrow
+        - `coverage_gap_noise`: how large a gap at one level, chosen beforehand, stays by chance
+          alone 95 times in 100. The largest of all gaps goes beyond it more often, even for a sound
+          model: a scale to judge `coverage_gap` by, not a test
+
         Measured on posteriors before they are cut off at the prior's limits, with the median put at
         the limit it lies beyond. So for Ne near a limit they differ from what estimates give.
         """
-        return self.meta["calibration"]
+        scores = self.meta["calibration"]
+        measures = {name: scores[own] for name, own in CALIBRATION.items()}
+        return {"datasets": int(scores["n"]), **measures}
 
     @property
     def history(self) -> dict[str, list[float]]:
-        """Training and validation loss at each check during training."""
-        return self.meta["history"]
+        """The course of training: one value for each check on the validation data.
+
+        `step`; `elapsed`, in seconds; `loss`, on the validation data, and `training_loss` (lower is
+        better); and `learning_rate`.
+        """
+        return {name: self.meta["history"][own] for name, own in HISTORY.items()}
 
     @property
     def stop_reason(self) -> str:
-        """Why training stopped: "plateau" (it no longer improved), "max_seconds" or "max_steps"."""
-        return self.meta["result"]["stop_reason"]
+        """Why training stopped: "plateau" (it no longer improved), "max_time" or "max_steps"."""
+        reason = self.meta["result"]["stop_reason"]
+        return "max_time" if reason == "max_seconds" else reason
 
 
 # FIXME_AI
@@ -148,6 +185,7 @@ class NeEstimate:
 
     Attributes:
         label: The file or population it is for.
+        population: The population's number in its file, from 1; None for samples over time.
         files: The genepop files the data came from.
         estimate: The posterior median of Ne.
         intervals: One credible interval per level asked for.
@@ -165,6 +203,7 @@ class NeEstimate:
     """
 
     label: str
+    population: int | None
     files: tuple[Path, ...]
     estimate: float
     intervals: tuple[NeInterval, ...]
@@ -195,23 +234,53 @@ class NeEstimate:
 
 # FIXME_AI
 @dataclass(frozen=True)
-class SimulatedGenepop:
-    """Simulated genotypes with the Ne they came from.
+class SimulatedPop:
+    """Simulated samples from a population, with the Ne they came from.
 
     **AI-written draft, awaiting review.**
 
     Attributes:
-        data: The genotypes, one population per sample.
+        genotypes: For each sample, allele codes by individual, locus and copy; 0 is missing.
+        individuals: For each sample, the individuals' names.
+        loci: The loci's names.
+        markers: "snps" or "microsatellites".
+        generations: When each sample was taken (empty for one sample).
         ne: The population size asked for, before any rounding.
         realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
             `ne` and is what a method should recover.
         path: The genepop file written, if one was asked for.
     """
 
-    data: GenepopData
+    genotypes: tuple[np.ndarray, ...]
+    individuals: tuple[tuple[str, ...], ...]
+    loci: tuple[str, ...]
+    markers: str
+    generations: tuple[int, ...]
     ne: float
     realized_ne: float
     path: Path | None = None
+
+    def sent_fields(self) -> tuple[str, ...]:
+        """What another program is sent: no genotypes, which can be many, if a file has them."""
+        names = tuple(field.name for field in fields(self))
+        return names if self.path is None else tuple(n for n in names if n != "genotypes")
+
+    # FIXME_AI
+    def write_genepop(self, path: str | Path) -> Path:
+        """Write the samples to a genepop file, one population for each.
+
+        **AI-written draft, awaiting review.**
+
+        Args:
+            path: File to write. One that exists is replaced.
+
+        Returns:
+            The path.
+        """
+        # The tag tells whoever reads the file what the loci are, since the alleles may not.
+        title = f"Simulated by neuralne {TAGS[self.markers]}"
+        names = [list(sample) for sample in self.individuals]
+        return write_genepop(path, GenepopData(title, list(self.loci), list(self.genotypes), names))
 
 
 def posterior_quantiles(

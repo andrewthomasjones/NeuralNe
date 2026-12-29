@@ -17,6 +17,7 @@ from types import FrameType
 from typing import Any, Literal
 
 _label: ContextVar[str] = ContextVar("label", default="")
+_population: ContextVar[int | None] = ContextVar("population", default=None)
 # Warnings already given by the function that is running, which may describe the data twice.
 _given: ContextVar[set[tuple[str, str]] | None] = ContextVar("given", default=None)
 
@@ -33,19 +34,23 @@ class NeWarning(Warning):
         code: What kind of warning it is, such as "loci_dropped": `WARNING_CODES` lists them.
             Codes stay the same when the wording changes.
         label: The file or population it is about, or "".
+        population: The population's number in its file, from 1, or None if it is not about one.
         message: The explanation.
     """
 
-    def __init__(self, code: str, message: str, label: str = "") -> None:
+    def __init__(
+        self, code: str, message: str, label: str = "", population: int | None = None
+    ) -> None:
         """Make the warning (see the class for its arguments)."""
         super().__init__(f"{label}: {message}" if label else message)
         self.code = code
         self.label = label
+        self.population = population
         self.message = message
 
-    def __reduce__(self) -> tuple[type, tuple[str, str, str]]:
+    def __reduce__(self) -> tuple[type, tuple[str, str, str, int | None]]:
         """Let the warning pass between processes, though its text holds the label too."""
-        return type(self), (self.code, self.message, self.label)
+        return type(self), (self.code, self.message, self.label, self.population)
 
 
 # FIXME_AI
@@ -57,6 +62,7 @@ class Progress:
 
     Attributes:
         label: The file or population being worked on.
+        population: The population's number in its file, from 1; None for samples over time.
         stage: "simulating" (before training, for some data), "training" or "trained".
         done: Batches simulated so far, or training steps.
         total: Batches to simulate. None in training, which ends when it stops improving.
@@ -70,6 +76,7 @@ class Progress:
     total: int | None = None
     elapsed: float | None = None
     loss: float | None = None
+    population: int | None = None
 
 
 Listener = Callable[[Progress], None]
@@ -106,9 +113,6 @@ def _dropped(why: str) -> Callable[..., str]:
 WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
     "%d of %d loci are not in %s": ("loci_not_in_map", lambda n, total, path: (
         f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
-    "Every locus has at most two alleles": ("maybe_microsatellites", lambda largest: (
-        f"read as SNPs, as no locus has more than two alleles, but allele codes up to {largest} "
-        "look like microsatellites: set markers to say which they are")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped(
         "with no variation, or with a rarer allele below the frequency filter")),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),
@@ -143,6 +147,7 @@ IGNORED = {
     "Sample %d: dropping %d individual(s)": "filter_dataset says it",
     "%d missing genotype(s): the model was": "_estimate says it, unless they are very few",
     "Simulated %d loci to keep": "for one dataset of many; slow_simulation says if it matters",
+    "Every locus has at most two alleles": "load_datasets stops at such data",
     "No git commit available": "installed copies have none",
     "Training from a checkout with": "for research runs from a checkout",
     "%d chromosomes is outside": "for networks the public functions don't train",
@@ -187,7 +192,7 @@ def warn(code: str, message: str) -> None:
         code: The kind of warning.
         message: The explanation.
     """
-    warning = NeWarning(code, message, _label.get())
+    warning = NeWarning(code, message, _label.get(), _population.get())
     given = _given.get()
     if given is not None:
         if (code, str(warning)) in given:
@@ -213,20 +218,22 @@ def _caller() -> FrameType:
 
 
 @contextmanager
-def about(label: str) -> Iterator[None]:
+def about(label: str, population: int | None = None) -> Iterator[None]:
     """Say which dataset the warnings and progress in this block are about.
 
     Args:
         label: The file or population.
+        population: The population's number in its file, or None.
 
     Yields:
         Nothing.
     """
-    token = _label.set(label)
+    token, number = _label.set(label), _population.set(population)
     try:
         yield
     finally:
         _label.reset(token)
+        _population.reset(number)
 
 
 @contextmanager
@@ -310,7 +317,7 @@ class _Watcher(logging.Filter):
                 except NeWarning as error:
                     self.raised.append(error)
         elif self.progress and (read := _match(_PROGRESS, record.msg)):
-            self.progress(Progress(_label.get(), **read(*args)))
+            self.progress(Progress(_label.get(), population=_population.get(), **read(*args)))
         return record.levelno >= self.level and not self.silent
 
 

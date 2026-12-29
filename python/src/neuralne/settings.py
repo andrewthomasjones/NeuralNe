@@ -242,7 +242,7 @@ def plan_model(
         ValueError: If the settings don't suit the data.
     """
     network = (options or TrainingOptions()).network
-    with about(dataset.label):
+    with about(dataset.label, dataset.population):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
         linked = linkage_fields(settings.linkage, dataset.data.loci)
         # Only the loci the model sees count: others may miss many calls without mattering.

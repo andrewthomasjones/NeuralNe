@@ -3,6 +3,7 @@ import logging
 import logging.handlers
 import pickle
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,7 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     assert str(by_code["individuals_dropped"]) == (
         "a.gen: left out 1 individual, missing over 50% of their loci: s1_4"
     )
+    assert by_code["individuals_dropped"].population == 1
     assert by_code["loci_dropped"].label == "a.gen"
     assert by_code["loci_dropped"].message.startswith("left out 1 locus with no variation")
     assert "max_steps" in by_code["training_cut_short"].message
@@ -116,18 +118,23 @@ def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
 
 
 def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     for reused in (False, True):
         (model,), found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
         assert model.reused is reused
         assert "training_cut_short" in [w.code for w in found]
     _, found = caught(neuralne.estimate_ne, path, model=model)
     assert [w.code for w in found].count("training_cut_short") == 1
+    result = {**model.meta["result"], "stop_reason": "max_seconds"}
+    out_of_time = replace(model, meta={**model.meta, "result": result})
+    _, found = caught(neuralne.estimate_ne, path, model=out_of_time)
+    (warning,) = [w for w in found if w.code == "training_cut_short"]
+    assert "reached max_time" in warning.message
 
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
     monkeypatch.setattr("neuralne.train.fit.SIMULATION_BOUND", -1.0)  # always "slow"
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
         warnings.simplefilter("error", neuralne.NeWarning)
         neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path)
@@ -160,8 +167,9 @@ def test_genotypes_missing_only_at_unused_loci_are_not_mentioned(tmp_path):
 
 
 def test_a_warning_survives_pickling():
-    warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen")))
-    assert (warning.code, warning.label, str(warning)) == ("a_code", "a.gen", "a.gen: text")
+    warning = pickle.loads(pickle.dumps(neuralne.NeWarning("a_code", "text", "a.gen", 2)))
+    assert (warning.code, warning.label, warning.population) == ("a_code", "a.gen", 2)
+    assert str(warning) == "a.gen: text"
 
 
 def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
@@ -176,7 +184,7 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
 
 
 def test_the_users_own_log_is_left_as_it_was(tmp_path, quick):
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     logger = logging.getLogger("neuralne.train.loop")
     before = (logger.level, list(logger.filters), logger.disabled)
     root, logged = logging.getLogger(), logging.handlers.BufferingHandler(10**6)
@@ -226,31 +234,31 @@ def test_every_call_warns_again_and_names_the_callers_line(tmp_path):
         warnings.resetwarnings()
         warnings.simplefilter("default")
         for _ in range(2):
-            neuralne.check_data(path, n=10)
+            neuralne.check_data(path, markers="microsatellites", n=10)
     found = [w for w in seen if isinstance(w.message, neuralne.NeWarning)]
-    assert [w.message.code for w in found].count("maybe_microsatellites") == 2
+    assert [w.message.code for w in found].count("all_biallelic") == 2
     assert {w.filename for w in found} == {__file__}
 
 
 def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
     """Regression: without progress, the user's own INFO messages were lost."""
-    path = neuralne.simulate_genepop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
     with caplog.at_level(logging.DEBUG, logger="neuralne"):
         caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path)
     assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)
 
 
-def test_low_diversity_microsatellites_are_pointed_out(tmp_path):
+def test_low_diversity_microsatellites_must_be_named(tmp_path):
     codes = np.random.default_rng(3).integers(100, 102, (8, 6, 2))
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    _, found = caught(neuralne.check_data, path, n=10)
-    assert [(w.code, w.label) for w in found if w.code.startswith("maybe")] == [
-        ("maybe_microsatellites", "m.gen")
-    ]
-    assert "up to 101" in found[0].message
+    with pytest.raises(ValueError, match=r"m\.gen: can't tell .* up to 101 .* Set markers"):
+        neuralne.check_data(path, n=10)
     two = write_genepop(tmp_path / "two.gen", from_alleles([codes, codes]))
-    _, found = caught(neuralne.check_data, two, generations=[0, 1], n=10)
-    assert [w.label for w in found if w.code == "maybe_microsatellites"] == ["two.gen"]
+    with pytest.raises(ValueError, match=r"two\.gen: can't tell"):
+        neuralne.check_data(two, generations=[0, 1], n=10)
+    for markers in ("snps", "microsatellites"):
+        table, _ = caught(neuralne.check_data, path, markers=markers, n=10)
+        assert len(table)
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
@@ -270,23 +278,3 @@ def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     path = tmp_path / "odd.gen"
     path.write_bytes(b"caf\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
     assert read_genepop(path).title == "café \ufffd"
-
-
-@pytest.mark.parametrize(("largest", "n_loci"), [(2, 1), (4, 10), (101, 4)])
-def test_snps_with_loci_of_three_alleles_are_warned_about(tmp_path, largest, n_loci):
-    """Regression: one such locus made the whole file microsatellites, and nothing said so."""
-    codes = np.random.default_rng(3).integers(largest - 1, largest + 1, (20, 10, 2))
-    codes[0, :n_loci, 0] = largest - 2 or 3
-    path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
-    (dataset,), found = caught(load_datasets, path)
-    (warning,) = [w for w in found if w.code == "maybe_snps"]
-    assert warning.label == "s.gen"
-    assert f"{n_loci} of 10 loci have more than two alleles" in warning.message
-    assert dataset.data.loci[0] in warning.message
-    assert not caught(load_datasets, path, markers="microsatellites")[1]
-
-
-def test_ordinary_microsatellites_are_not_taken_for_snps(tmp_path):
-    codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
-    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
-    assert "maybe_snps" not in [w.code for w in caught(load_datasets, path)[1]]

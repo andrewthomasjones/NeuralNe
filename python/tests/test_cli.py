@@ -24,7 +24,7 @@ QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
 @pytest.fixture(scope="module")
 def folder(tmp_path_factory):
     folder = tmp_path_factory.mktemp("cli")
-    neuralne.simulate_genepop(100, 10, 25, path=folder / "a.gen")
+    neuralne.simulate_pop(100, 10, 25, path=folder / "a.gen")
     return folder
 
 
@@ -66,6 +66,7 @@ def test_an_estimate_by_request(folder, capsys):
     assert steps == [0, 2, 4]
     codes = {e["code"]: e for e in sent if e["event"] == "warning"}
     assert codes["training_cut_short"]["label"] == "a.gen"
+    assert {e["population"] for e in sent} == {1}
     told = [{k: v for k, v in e.items() if k != "event"} for e in sent if e["event"] == "warning"]
     assert answer["warnings"] == told
     assert (answer["format"], answer["version"]) == (1, neuralne.__version__)
@@ -161,10 +162,14 @@ def test_other_errors_have_codes(folder, capsys, monkeypatch, error, code, statu
 
 
 def test_simulating_and_the_cache_by_request(folder, capsys):
-    _, answer, _ = ask(folder, capsys, "simulate_genepop", ne=60, sample_size=[5, 6], n_loci=7,
+    _, answer, _ = ask(folder, capsys, "simulate_pop", ne=60, sample_size=[5, 6], n_loci=7,
                        generations=[0, 2])  # fmt: skip
-    populations = answer["value"]["data"]["populations"]
-    assert [np.shape(p) for p in populations] == [(5, 7, 2), (6, 7, 2)]
+    simulated = answer["value"]
+    assert [np.shape(p) for p in simulated["genotypes"]] == [(5, 7, 2), (6, 7, 2)]
+    path = str(folder / "sent.gen")
+    written = ask(folder, capsys, "simulate_pop", ne=60, sample_size=[5, 6], n_loci=7,
+                  generations=[0, 2], path=path)[1]["value"]  # fmt: skip
+    assert (written["path"], set(simulated) - set(written)) == (path, {"genotypes"})
     empty = str(folder / "empty")
     assert ask(folder, capsys, "cached_models", cache_dir=empty)[1]["value"]["directory"] == []
     assert ask(folder, capsys, "clear_cache", cache_dir=empty)[1]["value"] == 0
@@ -285,7 +290,7 @@ def test_simulate_and_check_on_the_command_line(folder, capsys):
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12"]) == 0
     capsys.readouterr()
     assert main(["check", path, "-n", "20"]) == 0
-    assert capsys.readouterr().out.startswith("dataset\tstatistic\t")
+    assert capsys.readouterr().out.startswith("dataset\tpopulation\tstatistic\t")
 
 
 def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatch):
@@ -293,7 +298,7 @@ def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatc
         warnings.warn(neuralne.NeWarning("a_code", "look out", "a.gen"), stacklevel=1)
         raise remote.SimulationError("no luck")
 
-    monkeypatch.setattr(neuralne, "simulate_genepop", fails, raising=False)
+    monkeypatch.setattr(neuralne, "simulate_pop", fails, raising=False)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
     assert main(["simulate", "x", "--ne", "5", "--sample-size", "3", "--n-loci", "2"]) == 1
     clear = "\r\033[K"
@@ -363,6 +368,62 @@ def test_workers_end_with_the_caller(tmp_path):
         finally:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
+def test_a_worker_that_is_just_starting_ends_with_the_caller(tmp_path):
+    """Regression: only workers whose start was complete were stopped."""
+    script = tmp_path / "starting.py"
+    script.write_text(
+        "import multiprocessing, time\n"
+        "from multiprocessing.popen_spawn_posix import Popen\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "launch = Popen._launch\n"
+        "def slowly(self, process):\n"
+        "    launch(self, process)\n"
+        "    print('starting', flush=True)\n"
+        "    time.sleep(2)\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    Popen._launch = slowly\n"
+        "    spawn = multiprocessing.get_context('spawn')\n"
+        "    spawn.Process(target=time.sleep, args=(60,)).start()\n"
+        "    time.sleep(60)\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:  # fmt: skip
+        try:
+            assert process.stdout.readline() == "starting\n"
+            process.stdin.close()
+            assert process.wait(timeout=30) == 3
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't fork")
+def test_a_forked_worker_can_start_workers(tmp_path):
+    """Regression: it inherited a lock that was never released, and hung."""
+    script = tmp_path / "forking.py"
+    script.write_text(
+        "import multiprocessing\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "fork = multiprocessing.get_context('fork')\n"
+        "def nested():\n"
+        "    inner = fork.Process(target=print, args=('inner',))\n"
+        "    inner.start()\n"
+        "    inner.join()\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    outer = fork.Process(target=nested)\n"
+        "    outer.start()\n"
+        "    outer.join(20)\n"
+        "    outer.kill()\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as process:  # fmt: skip
+        assert process.stdout.read() == "inner\n"
 
 
 def _all_gone(group: int, seconds: float) -> bool:
