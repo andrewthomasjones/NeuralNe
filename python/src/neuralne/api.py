@@ -255,7 +255,7 @@ def check_data(
 
     Returns:
         A row for each statistic of each dataset: its value, the fraction of simulations below it
-        (`percentile`, from 0 to 1), their 1, 5, 50, 95 and 99 % quantiles
+        (`percentile`, from 0 to 1, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
         (`q01` to `q99`), and whether it falls outside them.
 
     Raises:
@@ -458,9 +458,10 @@ def _train(
     if cores < 1:
         raise ValueError(f"cores must be at least 1, got {cores}")
     if max_time is not None:
+        max_time = float(max_time)  # infinity is "Inf" in the JSON that R and Python exchange
         if not max_time > 0:  # nor if it is not a number
             raise ValueError(f"max_time must be above 0, or None for no limit, got {max_time}")
-        max_time = None if math.isinf(max_time) else float(max_time)
+        max_time = None if math.isinf(max_time) else max_time
     root = cache_root(cache_dir)
     seed = int(seed)
     request = describe_request(plan, options, max_time, seed)
