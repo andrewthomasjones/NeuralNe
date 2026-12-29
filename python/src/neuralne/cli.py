@@ -346,7 +346,7 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     train.add_argument("--max-sims", type=_most, metavar="N",
                        help="most datasets to simulate, auto or none")  # fmt: skip
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
-                       help="longest training time, without what is simulated first, or none")  # fmt: skip
+                       help="longest training, not counting what is simulated first")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
     train.add_argument(
