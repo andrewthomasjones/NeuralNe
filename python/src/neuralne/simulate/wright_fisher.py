@@ -19,7 +19,8 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
 - Migration test scenario (`migration`, `pulse` > 0): the population is one deme fed by a
   migrant pool (an infinite-island model). At each locus the pool has a neutral-spectrum
   frequency p and the deme's founders a frequency drawn from Beta(p(1-F)/F, (1-p)(1-F)/F) (Balding
-  & Nichols 1995, eq. 9), so the deme starts F_ST = F diverged from the pool (default: the
+  & Nichols 1995, eq. 8; their eq. 9 prints the exponents of its density, each 1 less), so the deme
+  starts F_ST = F diverged from the pool (default: the
   island-model equilibrium 1 / (1 + 4 N m), for small m; Wright 1931, p. 128). In every
   generation a fraction m of individuals, drawn at random, are immigrants with pool haplotypes
   (Hardy-Weinberg, linkage equilibrium); a pulse adds a further fraction in the generation before
@@ -159,8 +160,8 @@ class SimulatorConfig:
             island-model equilibrium 1 / (1 + 4 N m). Needed when only `pulse` is set.
         theta: Microsatellite designs only: inclusive range of the founders' theta = 4 N* mu,
             drawn uniformly per dataset (Tallmon et al. 2008: 2-12; `simulate.microsat`).
-        life_table: Age-structure scenario: name of a life table (`simulate.age_structure.
-            life_table_by_name`); "" (default) = discrete generations, as in training. The
+        life_table: Age-structure scenario, whose simulator is not part of this package: name of
+            a life table; "" (default) = discrete generations, as in training. The
             truth is then the pedigree's realized Ne by Hill's (1972) formula and `duration`
             counts generations.
         sampling: Age-structure scenario: which individuals a sample is drawn from, "cohort"

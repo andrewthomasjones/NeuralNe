@@ -22,12 +22,13 @@ For each pair of loci, with S_ij the individuals typed at both:
   (0.308 + sqrt(0.094864 - 2.08 R^2')) / (2 R^2') below (an infinite Ne when R^2' <= 0).
 With missing data NeEstimator reweights pairs by S_ij^2 / (S_ij + 3 Ne_0)^2 using a first
 estimate Ne_0 and subtracts each pair's own expectation (Peel et al. 2013, their estimator E,
-eq. A3); that is done here too, unless Ne_0 is infinite.
+eq. A3). Both are done here too, but pairs keep their first weights if Ne_0 is infinite.
 
 Four details differ from the documentation. Three follow the program's own output: the formula for
 Ne switches at S > 30, not S >= 30; the adjusted r_ij^2 is capped at 1; and the jackknife variance
-has a further factor ((k - 1) / k)^2. The fourth is a difference from the program: with missing
-data the leave-one-out values are reweighted too, which the documentation says it does not do.
+has a further factor ((k - 1) / k)^2. The fourth may differ from the program too: with
+missing data the leave-one-out values are reweighted as well, which the documentation says it does
+not do.
 """
 
 import math
@@ -225,7 +226,8 @@ class LDResult:
         A chi-square on R^2 with df = 2 R^4 / var, where var is the jackknife variance with the
         0.84 correction of Jones, Ovenden & Wang (2016). Back-solving NeEstimator's printed 95%
         bounds over many datasets also needs a further ((k-1)/k)^2 factor on the variance; with
-        it the bounds agree with NeEstimator's to about 0.3% (its own rounding is 0.1).
+        it, and complete data, the bounds agree with NeEstimator's to about 0.3% (its own rounding
+        is 0.1).
         k counts the finite leave-one-out values (with missing data a leave-one-out fit can
         have no usable pair).
 

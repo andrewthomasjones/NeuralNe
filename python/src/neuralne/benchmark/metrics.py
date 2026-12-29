@@ -258,12 +258,12 @@ def coverage_deviation(pit: np.ndarray) -> dict[str, float]:
 def pit_ks(pit: np.ndarray) -> float:
     """Kolmogorov-Smirnov distance of PIT values from Uniform(0, 1).
 
-    A calibrated posterior gives uniform PIT values (the posterior CDF at the truth; Cook, Gelman &
-    Rubin 2006, theorem 1), so 0 is perfect. With n values, about 1.36/sqrt(n) is the distance
-    sampling noise alone exceeds 5% of the time (1.36 is the 95% point of the Kolmogorov
-    distribution: asymptotic, with no multiplicity correction). It is a noise reference,
-    not a quality threshold: at large n, practically harmless deviations exceed it. Only
-    meaningful for NPE, whose posteriors give PIT values.
+    With truths drawn from the prior, an exact posterior gives uniform PIT values (the posterior CDF
+    at the truth; Cook, Gelman & Rubin 2006, theorem 1), so 0 is perfect. With n values, about
+    1.36/sqrt(n) is the distance sampling noise alone exceeds 5% of the time (1.36 is the 95%
+    point of the Kolmogorov distribution: asymptotic, with no multiplicity correction). It is a
+    noise reference, not a quality threshold: at large n, practically harmless deviations exceed
+    it. Only meaningful for NPE, whose posteriors give PIT values.
 
     Args:
         pit: PIT values in [0, 1].

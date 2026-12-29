@@ -5,7 +5,8 @@ posterior estimation for population genetics. As there, a network that learns fe
 genotypes feeds a conditional density estimator, and the two are trained together on simulations
 from the prior. Here the features come from branches built on linkage disequilibrium, drift and
 kinship, and the density is a mixture of normals (a mixture density network, Bishop 1994) where
-theirs is a normalizing flow.
+theirs is a normalizing flow; and what is estimated is the realized Ne of the simulated pedigree,
+not the number drawn from the prior.
 
 One-sample designs use the per-sample branches below. Temporal designs (k samples, fixed gaps)
 apply the same per-sample branches to every sample with shared weights, concatenate their
@@ -357,7 +358,7 @@ class ScalarBranch(nn.Module):
     """Classic one-sample drift summaries (no learned parameters; passed to the trunk as is).
 
     With `map_input`, excess r^2 is also given separately for pairs on different chromosomes
-    (free of physical linkage, the LDNe signal) and on the same chromosome.
+    (free of physical linkage, the signal of the LD method) and on the same chromosome.
     """
 
     def __init__(self, config: NetConfig, n_loci: int) -> None:
@@ -499,7 +500,8 @@ class CrossBranch(nn.Module):
         cross = torch.bmm(za, zb.transpose(1, 2)) / shared  # (B, Sa, Sb)
         # As for the kinship eigenvalues: no gradient flows here and float64 is more stable.
         svals = torch.linalg.svdvals(cross.double())[:, : self.n_svals].float()
-        # Unrelated samples give singular values ~ sqrt(Sa Sb / L) of noise; scale by that.
+        # Unrelated samples give only noise, whose squared singular values add up to about
+        # Sa Sb / L; scale by the root of that.
         n_loci = a.observed.shape[-1]
         noise = torch.sqrt(a.n_individuals * b.n_individuals / n_loci).unsqueeze(-1)
         log_l = torch.full_like(noise, math.log(n_loci) - math.log(300))
@@ -661,8 +663,9 @@ class NeNetwork(nn.Module):
     def loss(self, batch: Batch) -> torch.Tensor:
         """Mean negative log posterior density of the true log10 Ne.
 
-        This is the loss of neural posterior estimation: with parameters drawn from the prior, its
-        minimum is the posterior (Papamakarios & Murray 2016, proposition 1).
+        This is the loss of neural posterior estimation. With many simulations from the prior and a
+        flexible enough network, its minimum is the posterior (Papamakarios & Murray 2016,
+        proposition 1).
 
         Args:
             batch: Batch with `genotypes`, `present` and `target`.

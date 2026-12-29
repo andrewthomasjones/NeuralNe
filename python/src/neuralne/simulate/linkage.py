@@ -229,7 +229,7 @@ def sample_genotypes(
 
     Only the sampled genomes are simulated (Wakeley et al. 2012; the backward-time equivalent
     of the forward recording and recapitation of Haller et al. 2019, as Waples, Waples & Ward
-    2022 do): the fixed-pedigree model of msprime (Baumdicker et al. 2022) traces the
+    2022 do): the fixed-pedigree model of msprime (the program: Baumdicker et al. 2022) traces the
     samples' lineages back through our pedigree (Mendelian transmission with crossing
     over), then the population's earlier history continues above the founders at the founders'
     size N (the discrete-time Wright-Fisher model for `DTWF_GENERATIONS` generations, then the

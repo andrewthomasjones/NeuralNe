@@ -13,7 +13,7 @@ Statistics, per sample k (suffix `[k]`, 1-based):
 - `fis`: 1 - Ho / He, from the means;
 - `missing`: fraction of missing genotypes;
 - SNPs only: `maf`, mean minor-allele frequency; `r2`, the LD estimator's weighted mean r²
-  over locus pairs (Pcrit 0.02, Waples & Do's 2010 choice for samples over 25); `het_only`, the
+  over locus pairs (Pcrit 0.02 always; Waples & Do 2010: if S > 25); `het_only`, the
   share of loci whose minor allele is seen in no homozygote though Hardy-Weinberg expects at least
   HET_ONLY_EXPECTED of them (n q²): rare alleles called heterozygous in individuals without
   them raise it, at a smaller share of affected loci than FIS, averaged over all loci, picks up;

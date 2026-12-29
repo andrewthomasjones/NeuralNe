@@ -4,13 +4,12 @@ Tallmon, Koyuk, Luikart & Beaumont (2008) Mol Ecol Resour 8:299 simulate each po
 follows: its effective size is drawn from the prior, its initial genetic variation is set by
 theta = 4 N* mu (N* the historic effective size), drawn per population from U(2, 12), and it
 then reproduces as a Wright-Fisher population for 2 to 8 generations (drawn uniformly) before
-being sampled. ONeSAMP 3.0's `-m` option is not this model: it writes biallelic loci as repeat
-sizes (two alleles per locus whatever theta is), so it cannot be used to simulate microsatellites.
+being sampled.
 
 Choices the paper leaves open:
 - Founder alleles come from the standard coalescent of the founders' 2N gene copies with the
   stepwise mutation model (SMM, +/- 1 repeat: Ohta & Kimura 1973), simulated by msprime
-  (Baumdicker et al. 2022), one independent genealogy per locus
+  (the program: Baumdicker et al. 2022), one independent genealogy per locus
   (unlinked loci in linkage equilibrium). The root allele sits mid-range in a wide bounded
   range, so the bounds never bind in practice.
 - No mutation in the 2-8 forward generations: at microsatellite rates (~1e-3 per generation)
