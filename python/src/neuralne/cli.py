@@ -49,9 +49,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
             return 1
         except RuntimeError as error:
+            from neuralne.events import WorkerStoppedError
             from neuralne.simulate.wright_fisher import SimulationError
 
-            if not isinstance(error, SimulationError):
+            if not isinstance(error, SimulationError | WorkerStoppedError):
                 raise
             message = _as_options(str(error))
             print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
@@ -174,7 +175,9 @@ def _as_options(text: str) -> str:
              *inspect.signature(neuralne.simulate_pop).parameters}  # fmt: skip
     for name in names:
         if "_" in name:
-            text = re.sub(rf"\b{name}\b", f"--{name.replace('_', '-')}", text)
+            # Not in a path, such as "/data/sample_size/a.gen" or "sample_size.gen".
+            alone = rf"(?<![\w/\\.-]){name}(?![\w/\\-]|\.\w)"
+            text = re.sub(alone, f"--{name.replace('_', '-')}", text)
     return text
 
 

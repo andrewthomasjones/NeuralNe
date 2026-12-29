@@ -34,4 +34,5 @@ ERROR_CODES = {
     "out_of_memory": "there was not enough memory",
     "simulation_failed": "no data like these could be simulated",
     "version_mismatch": "the caller and this package use different message formats",
+    "worker_stopped": "a process that simulates data stopped, perhaps for lack of memory",
 }

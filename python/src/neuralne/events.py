@@ -82,6 +82,10 @@ class Progress:
     population: int | None = None
 
 
+class WorkerStoppedError(RuntimeError):
+    """A process that simulates data stopped before it was done."""
+
+
 Listener = Callable[[Progress], None]
 
 

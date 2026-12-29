@@ -18,6 +18,7 @@ from pathlib import Path
 import pandas as pd
 import platformdirs
 
+from neuralne.checks import as_path
 from neuralne.events import listening
 from neuralne.results import NeModel
 
@@ -52,10 +53,8 @@ def cache_root(cache_dir: str | Path | None = None) -> Path:
         ValueError: If it is not a folder's path.
     """
     if cache_dir is not None:
-        if not isinstance(cache_dir, str | Path) or not str(cache_dir).strip():
-            raise ValueError(f"cache_dir must be a folder's path, or None, got {cache_dir!r}")
         # In full, as the folder of a model is returned and may be used from somewhere else.
-        return Path(cache_dir).expanduser().resolve()
+        return as_path("cache_dir", cache_dir).resolve()
     return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))
 
 

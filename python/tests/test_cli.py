@@ -13,9 +13,10 @@ import pandas as pd
 import pytest
 
 import neuralne
-from neuralne import remote
+from neuralne import cli, remote
 from neuralne.cli import main
 from neuralne.codes import MESSAGE_FORMAT
+from neuralne.events import WorkerStoppedError
 
 QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
          "n_validation": 8, "n_calibration": 8}  # fmt: skip
@@ -154,6 +155,7 @@ def test_errors_have_codes(folder, capsys, function, arguments, code, message):
         (KeyboardInterrupt(), "interrupted", 130),
         (remote.SimulationError("x"), "simulation_failed", 1),
         (MemoryError(), "out_of_memory", 1),
+        (WorkerStoppedError("x"), "worker_stopped", 1),
         (RuntimeError("odd"), "internal", 1),
     ],
 )
@@ -330,6 +332,21 @@ def test_command_line_errors_are_one_line(folder, capsys):
     assert capsys.readouterr().err.startswith("neuralne: --max-sims must be a whole number")
     with pytest.raises(SystemExit):
         main(["estimate"])
+
+
+def test_only_settings_are_written_as_options():
+    message = "sample_size must be 2: see /data/sample_size/a.gen, sample_size.gen and max_sims."
+    expected = "--sample-size must be 2: see /data/sample_size/a.gen, sample_size.gen and"
+    assert cli._as_options(message) == f"{expected} --max-sims."
+
+
+def test_a_stopped_process_is_an_error_not_a_traceback(folder, capsys, monkeypatch):
+    def stopped(**options):
+        raise WorkerStoppedError("a process stopped")
+
+    monkeypatch.setattr("neuralne.train_ne_model", stopped, raising=False)
+    assert main(["train", str(folder / "a.gen")]) == 1
+    assert capsys.readouterr().err == "neuralne: a process stopped\n"
 
 
 def test_help_says_what_the_defaults_are(capsys):

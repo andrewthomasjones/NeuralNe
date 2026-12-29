@@ -1,6 +1,7 @@
 """The user's genepop files as the datasets to estimate: one per population, or one over time."""
 
 import logging
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -10,7 +11,7 @@ from typing import Literal
 
 import numpy as np
 
-from neuralne.checks import choice, number, several, whole
+from neuralne.checks import as_path, choice, number, several, whole
 from neuralne.events import about, warn
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
@@ -156,12 +157,10 @@ def _paths(files: str | Path | Sequence[str | Path]) -> list[Path]:
     given = several("files", files)
     if not given:
         raise ValueError("no genepop files given")
-    if wrong := [each for each in given if not isinstance(each, str | Path) or not str(each)]:
-        raise ValueError(f"files must be the paths of genepop files, got {wrong[0]!r}")
-    paths = [Path(each).expanduser() for each in given]
-    whole_paths = [path.resolve() for path in paths]
-    for k, path in enumerate(whole_paths):
-        if path in whole_paths[:k]:
+    paths = [as_path("files", each) for each in given]
+    real = [each.resolve() for each in paths]
+    for k, file in enumerate(real):
+        if file in real[:k]:
             raise ValueError(f"files has {paths[k]} twice")
     return paths
 
@@ -175,13 +174,14 @@ def _labels(paths: Sequence[Path]) -> list[str]:
     Returns:
         Their names, with as many of the folders they are in as it takes.
     """
-    full = [path.resolve().parts for path in paths]
+    # As the user knows them: links to different files can have the same name too.
+    full = [Path(os.path.abspath(each)).parts for each in paths]
     out = []
-    for path, parts in zip(paths, full, strict=True):
+    for parts in full:
         length = 1
         while sum(other[-length:] == parts[-length:] for other in full) > 1:
             length += 1
-        out.append(path.name if length == 1 else Path(*parts[-length:]).as_posix())
+        out.append(Path(*parts[-length:]).as_posix())
     return out
 
 
@@ -331,7 +331,8 @@ def sampling_times(generations: Sequence[int], n_samples: int) -> tuple[int, ...
         times = tuple(whole("generations", each, -MAX_GENERATION, MAX_GENERATION)
                       for each in generations)  # fmt: skip
     except ValueError as error:
-        raise ValueError(f"generations must be whole numbers, got {generations}") from error
+        raise ValueError(f"generations must be whole numbers from {-MAX_GENERATION} to "
+                         f"{MAX_GENERATION}, got {generations}") from error  # fmt: skip
     if min(gaps_between(times)) < 1:
         raise ValueError(f"generations must increase from sample to sample, got {generations}")
     if max(gaps_between(times)) > MAX_GAP:
