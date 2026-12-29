@@ -371,7 +371,12 @@ def materialize(stream: BatchStream, budget: CoreBudget | None = None) -> list[B
     with timed("materialize", n_batches=count), iterate_batches(stream, budget) as it:
         # Take exactly the remaining batches rather than running to StopIteration, which would
         # start torch's slow worker shutdown before `iterate_batches` can step in.
-        return [next(it) for _ in range(count)]
+        total = getattr(stream, "total", stream.n_batches)  # a pool is simulated in several parts
+        batches = []
+        for index in range(stream.start, stream.n_batches):
+            batches.append(next(it))
+            logger.debug("Simulated batch %d of %d", index + 1, total)
+        return batches
 
 
 def _to_device(batch: Batch, device: torch.device) -> Batch:

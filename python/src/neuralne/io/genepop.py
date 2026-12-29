@@ -13,6 +13,7 @@ locus of more than two alleles is microsatellite data (`is_microsat`), read with
 as (n, L, 2) allele codes with -1 = missing.
 """
 
+import codecs
 import logging
 import re
 from dataclasses import dataclass
@@ -63,7 +64,8 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
         ValueError: If the token is not 4 or 6 digits.
     """
     if not token.isdigit() or len(token) not in (4, 6):
-        raise ValueError(f"{path}:{line_no}: genotype {token!r} is not 4 or 6 digits")
+        raise ValueError(f"{path}:{line_no}: genotype {token!r} is not 4 or 6 digits, "
+                         "for two alleles (haploid data can't be used)")  # fmt: skip
     half = len(token) // 2
     a, b = int(token[:half]), int(token[half:])
     if (a == 0) != (b == 0):
@@ -72,15 +74,17 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
 
 
 def read_text(path: Path) -> str:
-    """The text of a file in UTF-8 or, failing that, Windows' Western European encoding.
+    """The text of a file in UTF-8, UTF-16 or, failing those, Windows' Western European encoding.
 
     Args:
         path: The file.
 
     Returns:
-        Its text, without a byte-order mark. Bytes that mean nothing in either are replaced.
+        Its text, without a byte-order mark. Bytes that mean nothing in any of them are replaced.
     """
     raw = path.read_bytes()
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):  # Excel's "Unicode text"
+        return raw.decode("utf-16", errors="replace")
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:

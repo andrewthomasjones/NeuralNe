@@ -180,7 +180,9 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
     caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path,
            progress=seen.append)  # fmt: skip
     simulating = [p for p in seen if p.stage == "simulating" and p.total]
-    assert simulating[-1].done == simulating[-1].total == 2  # 16 datasets, 8 to a batch
+    # 8 datasets to a batch: two sets of 8 that test the model, then 16 that it learns from.
+    assert [(p.done, p.total) for p in simulating] == [(1, 1), (1, 1), (1, 2), (2, 2)]
+    assert (seen[0].stage, seen[0].done, seen[0].total) == ("simulating", 0, None)
 
 
 def test_the_users_own_log_is_left_as_it_was(tmp_path, quick):

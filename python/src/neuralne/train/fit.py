@@ -522,6 +522,7 @@ def simulated_pool(
         stream = SimulationStream(design, seed, batch_size, prior, simulator,
                                   n_batches=min(first + chunk_size, n_batches))  # fmt: skip
         stream.start = first
+        stream.total = n_batches  # for the log
         chunk = materialize(stream, sim_budget)
         if len(chunk) != stream.n_batches - first:
             raise RuntimeError(f"pool part from batch {first} has {len(chunk)} batches, "
