@@ -33,8 +33,11 @@ in_use_days <- 1L
 #'
 #' @section Using your own Python:
 #' Install 'neuralne' there with `pip install neuralne`, then set
-#' `options(NeuralNe.python = "path/to/python")`. That 'Python' is only run,
-#' never changed.
+#' `options(NeuralNe.python = "path/to/python")`. The same goes for one that
+#' already has 'neuralne'. That 'Python' is only run, never changed, and is used
+#' instead of any that `install_neuralne()` made for as long as the option is
+#' set. If its 'neuralne' is too old or too new for this version of NeuralNe,
+#' an error says which to update.
 #'
 #' @param version Version of 'neuralne' to install, such as `"1.0.0"`, or the
 #'   path of a copy of it (a folder or a wheel). By default the version that

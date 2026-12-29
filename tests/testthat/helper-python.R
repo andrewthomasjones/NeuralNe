@@ -5,7 +5,7 @@ local_stand_in <- function(frame = parent.frame()) {
   # A new R may not have the library that jsonlite is in.
   withr::local_envvar(R_LIBS = dirname(system.file(package = "jsonlite")), .local_envir = frame)
   withr::local_options(NeuralNe.python = rscript, .local_envir = frame)
-  testthat::local_mocked_bindings(python_command = function(python) c(python, "--vanilla", script), .env = frame)
+  testthat::local_mocked_bindings(python_command = function(python, ours) c(python, "--vanilla", script), .env = frame)
   return(invisible(NULL))
 }
 

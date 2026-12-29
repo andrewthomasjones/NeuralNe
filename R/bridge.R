@@ -56,9 +56,10 @@ write_request <- function(name, arguments, path) {
 }
 
 # The program and arguments that run a request. Tests put a stand-in here.
-python_command <- function(python) {
-  # -I: not affected by the user's Python settings or the working directory.
-  return(c(python, "-I", "-X", "utf8", "-u", "-m", "neuralne"))
+python_command <- function(python, ours) {
+  # -I: ignore the user's Python settings, which are for other Pythons than ours. In one of their own,
+  # those settings may be how it finds neuralne (PYTHONPATH, or `pip install --user`).
+  return(c(python, if (ours) "-I", "-X", "utf8", "-u", "-m", "neuralne"))
 }
 
 # The environment variables for Python. R adds folders to where libraries are looked for, and a
@@ -66,6 +67,11 @@ python_command <- function(python) {
 # folders at all, but one of the user's may, as on a cluster, so that only loses those inside R.
 python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
   kept <- stats::setNames(as.character(inherited), names(inherited))
+  if (!ours) {
+    # Never load a file of the working directory, such as random.py, in place of a package. -I does
+    # this for ours. The option -P would too, but stops a Python older than 3.11 with an obscure error.
+    kept["PYTHONSAFEPATH"] <- "1"
+  }
   for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
     folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
     folders <- folders[!ours & nzchar(folders) & !startsWith(folders, R.home())]
@@ -81,7 +87,7 @@ start_python <- function(python, files) {
   if (ours) {
     mark_used(folder)
   }
-  command <- python_command(python)
+  command <- python_command(python, ours)
   return(processx::process$new(
     command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
     stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,

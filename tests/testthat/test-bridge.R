@@ -104,7 +104,7 @@ test_that("a run marks the install as in use, and leaves no temporary folder", {
   # The stand-in runs whatever python_command() says, so the install's own Python need not work.
   rscript <- file.path(R.home("bin"), "Rscript")
   script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
-  local_mocked_bindings(python_command = function(python) c(rscript, "--vanilla", script))
+  local_mocked_bindings(python_command = function(python, ours) c(rscript, "--vanilla", script))
   before <- list.files(tempdir(), pattern = "^neuralne-")
   call_python("echo")
   expect_lt(as.numeric(difftime(Sys.time(), file.mtime(file.path(folder, "used")), units = "mins")), 5.0)
@@ -126,8 +126,37 @@ test_that("Python does not see R's thread limits or library folders, but a user'
   )
   expect_identical(python_environment(TRUE, inherited), c(PATH = "/bin", MY_OMP_X = "kept"))
   expect_identical(
-    python_environment(FALSE, inherited), c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept")
+    python_environment(FALSE, inherited),
+    c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept", PYTHONSAFEPATH = "1")
   )
+})
+
+test_that("only our own Python ignores the user's Python settings", {
+  expect_true("-I" %in% python_command("py", ours = TRUE))
+  expect_false("-I" %in% python_command("py", ours = FALSE))
+})
+
+test_that("neuralne that a user's own Python finds through PYTHONPATH is used", {
+  skip_on_cran()
+  python <- Sys.which("python3")
+  new_enough <- c("-c", shQuote("import sys; sys.exit(sys.version_info < (3, 11))"))
+  works <- nzchar(python) && identical(system2(python, new_enough, stdout = FALSE, stderr = FALSE), 0L)
+  skip_if_not(works, "there is no python3 of version 3.11 or later")
+  packages <- withr::local_tempdir()
+  dir.create(file.path(packages, "neuralne"))
+  file.create(file.path(packages, "neuralne", "__init__.py"))
+  writeLines(c(
+    "import json, sys",
+    "answer = {'ok': True, 'value': 'found', 'format': 1, 'version': '9.9.9', 'warnings': []}",
+    "json.dump(answer, open(sys.argv[3], 'w'))"
+  ), file.path(packages, "neuralne", "__main__.py"))
+  # A file there must not stand in for one of Python's own modules.
+  working <- withr::local_tempdir()
+  writeLines("raise SystemExit('the working directory was searched')", file.path(working, "json.py"))
+  withr::local_dir(working)
+  withr::local_options(NeuralNe.python = unname(python))
+  withr::local_envvar(PYTHONPATH = packages)
+  expect_identical(call_python("anything"), "found")
 })
 
 test_that("the real Python package answers", {

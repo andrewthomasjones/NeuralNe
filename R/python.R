@@ -60,6 +60,10 @@ has_neuralne <- function() {
   return(!is.null(python) && utils::file_test("-f", python)) # not the folder of an environment
 }
 
+own_python_hint <- c(
+  i = "If your own Python already has {.pkg neuralne}, name it: {.code options(NeuralNe.python = \"path/to/python\")}."
+)
+
 # The Python to use. If there is none, offer to install it, or say how.
 require_python <- function(call = rlang::caller_env()) {
   own <- getOption("NeuralNe.python")
@@ -74,14 +78,18 @@ require_python <- function(call = rlang::caller_env()) {
     if (rlang::is_interactive()) {
       wanted <- what_to_install(call = call)
       check_system(call = call)
-      cli::cli_inform("NeuralNe needs its Python package, which is not installed yet.")
+      cli::cli_inform(c("NeuralNe needs its Python package, which is not installed yet.", own_python_hint))
       if (ask_to_install(gpu = FALSE)) {
         return(install(wanted, call = call))
       }
     }
     abort_neuralne(
       "no_python",
-      c("NeuralNe needs its Python package, which is not installed.", i = "Run {.run NeuralNe::install_neuralne()}."),
+      c(
+        "NeuralNe needs its Python package, which is not installed.",
+        i = "Run {.run NeuralNe::install_neuralne()}.",
+        own_python_hint
+      ),
       call
     )
   }
