@@ -48,7 +48,7 @@ def ask(folder, capsys, function, **arguments):
 
 def test_an_estimate_by_request(folder, capsys):
     status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
-                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK,
+                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1,
                                cache_dir=str(folder / "cache"))  # fmt: skip
     assert (status, answer["ok"]) == (0, True)
     (estimate,) = answer["value"]
@@ -267,7 +267,7 @@ def test_plain_values():
 
 def test_estimate_on_the_command_line(folder, capsys):
     shared = ["--max-steps", "3", "--network", "small", "--cache-dir", str(folder / "cli-cache"),
-              "--prior", "10", "900", "--linkage", "unlinked"]  # fmt: skip
+              "--prior", "10", "900", "--linkage", "unlinked", "--cores", "1"]  # fmt: skip
     assert main(["train", str(folder / "a.gen"), *shared]) == 0
     directory = capsys.readouterr().out.strip()
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
