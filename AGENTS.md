@@ -219,7 +219,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    Git-ignored state (secrets, untracked data, `literature/` PDFs, caches, results stores) lives in
    the main checkout only; worktrees read it from there and never copy secrets. A new worktree first
    runs §8's setup command (`renv::restore()`, `uv sync`); if that fails, stop rather than install
-   anything outside the project. Remove a worktree once its branch is merged (`tidy.sh` reports leftovers).
+   anything outside the project. A worktree is removed once its branch is merged (item 11).
 3. **One TODO job per branch**, from an up-to-date `main`, named by the kind of work:
    `feature/<name>` for new behaviour, `fix/<name>` for a bug, `chore/<name>` for upkeep that
    changes no behaviour and
@@ -248,12 +248,19 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    non-trivial changes too. **A PR never weakens its own checks** without Andrew's OK: lowering
    the coverage floor; deleting, skipping or loosening tests; relaxing lint, CI or hook rules; or
    editing the agent specs and settings that enforce them. Its summary says so, and it waits for the OK whatever item 9 says.
+   **Private changes are reviewed too**: the private repository has no PRs, so each review also covers
+   its hooks, agent specs, settings and sync tool since the last one (its tag `reviewed`, moved once the
+   findings are dealt with; they are reported to Andrew, not in the public PR).
+   **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
+   "Citations for review" with, for each, the full reference, where and for what it is cited, and
+   whether the paper itself was read. Work without a PR lists them in the message to Andrew.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
 9. **Merge with `gh pr merge --merge`** (merge commits only, D-02), as a command of its own. Every PR waits for Andrew's OK before it is merged.
 10. **At most three open PRs.** At the cap, finish and merge before opening another.
 11. **After a merge**: post a queue update (the `queue-update` skill), check whether the merged branch got
-    further commits after the merge (if so they need their own PR), and stop your own background
-    tasks and subagents whose work is done: `tidy.sh` can't see them.
+    further commits after the merge (if so they need their own PR), stop your own background
+    tasks and subagents whose work is done (`tidy.sh` can't see them), and deal with any finished
+    worktree that `tidy.sh` reports: it removes the others itself.
 12. **Parallel work**: independent tasks touching disjoint files may run as parallel subagents in
     separate worktrees.
 13. **Open issues**: `tidy.sh` lists those no `TODO.md` job names, at each session start and after
