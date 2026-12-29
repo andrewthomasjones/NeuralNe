@@ -7,12 +7,27 @@ Description: Estimates contemporary effective population size (Ne) from
     genepop files by neural posterior estimation. A model is trained on
     simulations matched to the sampling design of the data, and returns a
     posterior for Ne with credible intervals. The computation is done by the
-    'neuralne' 'Python' package, called through 'reticulate'.
+    'neuralne' 'Python' package, which is installed on request in an
+    environment of its own and run as a separate process.
 License: GPL (>= 3)
 Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-Suggests: 
-    testthat (>= 3.0.0),
+Depends: 
+    R (>= 4.0)
+SystemRequirements: the Python package 'neuralne', which
+    install_neuralne() installs with a Python of its own
+Imports: 
+    cli,
+    jsonlite,
+    processx,
+    ps,
+    reticulate (>= 1.41),
+    rlang,
+    stats,
+    tools,
+    utils,
     withr
+Suggests: 
+    testthat (>= 3.0.0)
 Config/testthat/edition: 3

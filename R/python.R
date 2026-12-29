@@ -1,0 +1,81 @@
+# Where the Python that NeuralNe uses is. Nothing here starts it, so all of it is safe on CRAN.
+#
+# `install_neuralne()` gives each install a folder of its own under `python_home()`, as an environment
+# holds absolute paths and can't be moved. `current.txt`, written last, names the one in use, so an
+# install that was cut short is never used.
+
+on_windows <- function() {
+  return(.Platform$OS.type == "windows")
+}
+
+# The folder that holds every install.
+python_home <- function() {
+  given <- getOption("NeuralNe.python_home")
+  if (!is.null(given)) {
+    return(path.expand(given))
+  }
+  # On Windows "data" is in the roaming profile, which may be copied over a network at each login.
+  kind <- if (on_windows()) "cache" else "data"
+  return(file.path(tools::R_user_dir("NeuralNe", which = kind), "python"))
+}
+
+# The Python of an install.
+python_in <- function(folder) {
+  return(file.path(folder, "env", if (on_windows()) file.path("Scripts", "python.exe") else file.path("bin", "python")))
+}
+
+# The folder of the install in use, or NULL.
+current_install <- function(home = python_home()) {
+  marker <- file.path(home, "current.txt")
+  if (!file.exists(marker)) {
+    return(NULL)
+  }
+  folder <- file.path(home, readLines(marker, n = 1L, warn = FALSE))
+  if (!file.exists(python_in(folder))) {
+    return(NULL)
+  }
+  return(folder)
+}
+
+# The Python to use, or NULL: the user's own if they name one, else the one `install_neuralne()` made.
+find_python <- function() {
+  own <- getOption("NeuralNe.python")
+  if (!is.null(own)) {
+    return(path.expand(own))
+  }
+  folder <- current_install()
+  return(if (!is.null(folder)) python_in(folder))
+}
+
+# The one guard for examples, tests and vignettes that need Python.
+has_neuralne <- function() {
+  python <- find_python()
+  return(!is.null(python) && file.exists(python))
+}
+
+# The Python to use. If there is none, offer to install it, or say how.
+require_python <- function(call = rlang::caller_env()) {
+  own <- getOption("NeuralNe.python")
+  if (!is.null(own) && !has_neuralne()) {
+    abort_neuralne(
+      "no_python",
+      c("There is no Python at {.path {own}}.", i = "It is named by {.code options(NeuralNe.python = )}."),
+      call
+    )
+  }
+  if (!has_neuralne()) {
+    if (rlang::is_interactive()) {
+      wanted <- what_to_install(call = call)
+      cli::cli_inform("NeuralNe needs its Python package, which is not installed yet.")
+      if (ask_to_install(gpu = FALSE)) {
+        return(install(wanted, call = call))
+      }
+    }
+    abort_neuralne(
+      "no_python",
+      c("NeuralNe needs its Python package, which is not installed.", i = "Run {.run NeuralNe::install_neuralne()}."),
+      call
+    )
+  }
+  return(find_python())
+}
