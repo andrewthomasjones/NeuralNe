@@ -131,7 +131,9 @@ def test_ram_none_when_sysconf_unavailable(monkeypatch):
     def broken(name):
         raise ValueError(name)
 
-    monkeypatch.setattr(timing.os, "sysconf", broken)
+    monkeypatch.setattr(timing.os, "sysconf", broken, raising=False)  # Windows has no sysconf
+    assert timing._total_ram_gb() is None
+    monkeypatch.delattr(timing.os, "sysconf")  # as on Windows
     assert timing._total_ram_gb() is None
 
 
