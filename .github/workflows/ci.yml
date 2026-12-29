@@ -92,9 +92,11 @@ jobs:
       - name: Python tests with the coverage floor
         if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
         working-directory: python
+        env:
+          OMP_NUM_THREADS: 1  # one PyTorch thread per test process, or they fight for the cores
         run: |
           floor="$(head -n1 ../.github/coverage-baseline-python.txt)"
-          uv run --frozen pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under="$floor"
+          uv run --frozen pytest -n auto --dist worksteal --cov --cov-report=term-missing --cov-report=xml --cov-fail-under="$floor"
           echo "## Python coverage (floor ${floor} %)" >>"$GITHUB_STEP_SUMMARY"
           uv run --frozen coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
 
