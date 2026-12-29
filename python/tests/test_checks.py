@@ -1,9 +1,10 @@
 import math
+from pathlib import Path, PurePath
 
 import numpy as np
 import pytest
 
-from neuralne.checks import choice, flag, number, pair, several, whole
+from neuralne.checks import as_path, choice, flag, number, pair, several, whole
 
 
 @pytest.mark.parametrize(
@@ -63,3 +64,20 @@ def test_pairs_flags_and_choices():
     for bad in ("d", 1, ["a"]):
         with pytest.raises(ValueError, match=r"^x must be 'a', 'b' or 'c', got"):
             choice("x", bad, ("a", "b", "c"))
+
+
+def test_paths():
+    assert as_path("x", "~/a.gen") == Path.home() / "a.gen"
+    assert as_path("x", PurePath("a.gen")) == Path("a.gen")  # any object with a path
+    for bad in (5, None, "", " ", ["a"]):
+        with pytest.raises(ValueError, match=r"^x must be a path, got"):
+            as_path("x", bad)
+
+
+def test_the_home_folder_of_nobody(monkeypatch):
+    def unknown(self):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr("pathlib.Path.expanduser", unknown)
+    with pytest.raises(ValueError, match=r"^x: there is no home folder for '~nobody/a'"):
+        as_path("x", "~nobody/a")

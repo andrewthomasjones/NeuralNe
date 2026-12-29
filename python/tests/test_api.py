@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from scipy.stats import norm, truncnorm
 import neuralne
 from neuralne import api, provenance, results
 from neuralne.estimators import NPEEstimator
+from neuralne.events import WorkerStoppedError
 from neuralne.io import read_genepop, to_counts
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
 from neuralne.settings import check_seed
@@ -385,11 +387,58 @@ def test_repeated_levels_and_wrong_types_are_refused():
 
 
 def test_settings_are_checked_though_a_model_is_given(simulated, estimated):
-    for bad in ({"sampling": "III"}, {"max_time": 0}, {"cores": 0}, {"prior": (5, 1)}):
+    for bad in ({"sampling": "III"}, {"max_time": 0}, {"cores": 0}, {"prior": (5, 1)},
+                {"linkage": "lnked"}, {"linkage": True}):  # fmt: skip
         with pytest.raises(ValueError, match=f"{next(iter(bad))} must be"):
             neuralne.estimate_ne(simulated.path, model=estimated[0].model, **bad)
     with pytest.raises(ValueError, match="model must be from train_ne_model"):
         neuralne.estimate_ne(simulated.path, model=5)
+
+
+def test_the_computer_is_checked_before_training(simulated, tmp_path, monkeypatch):
+    monkeypatch.setattr("torch.cuda.device_count", lambda: 0)
+    options = neuralne.TrainingOptions(**{**QUICK, "device": "cuda"})
+    with pytest.raises(ValueError, match="device is 'cuda', which this computer does not have"):
+        neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
+
+
+def test_a_worker_that_stops_is_explained(simulated, tmp_path, monkeypatch):
+    def killed(*args, **kwargs):
+        raise RuntimeError("DataLoader worker (pid 5) is killed by signal: Killed.")
+
+    monkeypatch.setattr(api, "fit_design", killed)
+    with pytest.raises(WorkerStoppedError, match="a process that simulates data stopped"):
+        neuralne.train_ne_model(simulated.path, cache_dir=tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not use TMPDIR")
+def test_training_with_a_long_temporary_folder(tmp_path):
+    """It works, or is refused at once: it must not hang."""
+    path = neuralne.simulate_pop(60, 6, 10, path=tmp_path / "a.gen").path
+    long = tmp_path / ("x" * 100)
+    long.mkdir()
+    script = tmp_path / "script.py"
+    script.write_text(
+        "import neuralne\n"
+        'if __name__ == "__main__":\n'
+        f"    neuralne.train_ne_model({str(path)!r}, cache_dir={str(tmp_path)!r},\n"
+        f"        training=neuralne.TrainingOptions(**{QUICK}))\n"
+    )
+    done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "TMPDIR": str(long)})  # fmt: skip
+    if sys.platform == "darwin":
+        assert "Set the environment variable TMPDIR" in done.stderr
+    else:
+        assert done.returncode == 0, done.stderr
+
+
+def test_a_model_and_a_file_in_the_home_folder(simulated, estimated, tmp_path, monkeypatch):
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    shutil.copytree(estimated[0].model.directory, tmp_path / "model")
+    assert neuralne.NeModel.load("~/model").directory == tmp_path / "model"
+    assert simulated.write_genepop("~/b.gen") == tmp_path / "b.gen"
+    assert (tmp_path / "b.gen").is_file()
 
 
 def test_estimating_keeps_to_the_cores_and_leaves_pytorch_as_it_was(
@@ -417,7 +466,7 @@ def test_a_script_without_a_guard_is_told_so(tmp_path):
     done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120)
     assert done.returncode == 1
     assert 'Put the calls in it under `if __name__ == "__main__":`' in done.stderr
-    assert "RuntimeError: a process that simulates data stopped" in done.stderr
+    assert "WorkerStoppedError: a process that simulates data stopped" in done.stderr
 
 
 def test_check_data_compares_with_matching_simulations(simulated):

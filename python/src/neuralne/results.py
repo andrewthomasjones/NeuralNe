@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from neuralne.checks import as_path
 from neuralne.datasets import TAGS
 from neuralne.io import GenepopData, write_genepop
 from neuralne.nets.mixture import Mixture
@@ -73,7 +74,7 @@ class NeModel:
         Raises:
             FileNotFoundError: If the folder holds no model.
         """
-        directory = Path(directory).expanduser()
+        directory = as_path("directory", directory)
         record = directory / "meta.json"
         if not record.is_file():
             raise FileNotFoundError(f"there is no trained model in {directory}")
@@ -285,7 +286,7 @@ class SimulatedPop:
         title = f"Simulated by neuralne {TAGS[self.markers]}"
         names = [list(sample) for sample in self.individuals]
         return write_genepop(
-            Path(path).expanduser(),
+            as_path("path", path),
             GenepopData(title, list(self.loci), list(self.genotypes), names),
         )
 

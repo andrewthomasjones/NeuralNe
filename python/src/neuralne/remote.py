@@ -43,7 +43,7 @@ import pandas as pd
 
 import neuralne
 from neuralne.codes import MESSAGE_FORMAT
-from neuralne.events import NeWarning, Progress
+from neuralne.events import NeWarning, Progress, WorkerStoppedError
 from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
@@ -64,6 +64,7 @@ ERRORS: tuple[tuple[type[BaseException], str], ...] = (
     (VersionMismatchError, "version_mismatch"),
     (ValueError, "invalid_input"),
     (SimulationError, "simulation_failed"),
+    (WorkerStoppedError, "worker_stopped"),
     (MemoryError, "out_of_memory"),
 )
 

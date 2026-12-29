@@ -1,3 +1,4 @@
+import sys
 import warnings
 
 import numpy as np
@@ -289,6 +290,18 @@ def test_files_of_one_name_are_told_apart(tmp_path):
         load_datasets([paths[0], paths[0].parent / ".." / "z" / "x.gen"])
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="making links needs a privilege there")
+def test_links_of_one_name_to_different_files_are_told_apart(tmp_path):
+    for folder, name in (("a", "one.gen"), ("b", "two.gen")):
+        (tmp_path / folder).mkdir()
+        write(tmp_path / name, [counts(8, 10, 4)])
+        (tmp_path / folder / "x.gen").symlink_to(tmp_path / name)
+    links = [tmp_path / "a" / "x.gen", tmp_path / "b" / "x.gen"]
+    assert [d.label for d in load_datasets(links, markers="snps")] == ["a/x.gen", "b/x.gen"]
+    with pytest.raises(ValueError, match="twice"):
+        load_datasets([links[0], tmp_path / "one.gen"])
+
+
 def test_a_file_in_the_home_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -309,6 +322,8 @@ def test_samples_very_far_apart_are_refused():
     assert sampling_times(np.array([1.0, 3.0]), 2) == (1, 3)
     with pytest.raises(ValueError, match="at most 1000 generations apart"):
         sampling_times([5, 1006], 2)
+    with pytest.raises(ValueError, match="whole numbers from -1000000 to 1000000, got"):
+        sampling_times([2_000_000, 2_000_001], 2)
     with pytest.raises(ValueError, match="one value per sample: got 1 for 2"):
         sampling_times(3, 2)
 

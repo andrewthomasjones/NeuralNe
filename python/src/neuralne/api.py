@@ -3,6 +3,7 @@
 import logging
 import math
 import multiprocessing
+import os
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -31,7 +32,7 @@ from neuralne.datasets import (
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
 from neuralne.estimators.npe import sizes_in_range
-from neuralne.events import Listener, about, listening, warn
+from neuralne.events import Listener, WorkerStoppedError, about, listening, warn
 from neuralne.io import from_alleles, from_counts, is_microsat
 from neuralne.io.describe import describe
 from neuralne.results import (
@@ -399,7 +400,7 @@ def simulate_pop(
     # The numbers of alleles only say that these are microsatellites: the simulator draws its own.
     alleles = (2,) * n_loci if markers == "microsatellites" else ()
     design = SamplingDesign(sizes, n_loci, gaps_between(times), alleles)
-    if linkage != "unlinked" and isinstance(linkage, str | Path):
+    if linkage != "unlinked" and isinstance(linkage, str | os.PathLike):
         raise ValueError("a simulation has no loci to look up in a map: give linkage as a number")
     linked = linkage_fields(linkage, [])
     if linked and design.is_microsat:
@@ -577,7 +578,7 @@ def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
         ValueError: If there are several models, but not one for each dataset.
     """
     given = several("model", model)
-    if wrong := [each for each in given if not isinstance(each, NeModel | str | Path)]:
+    if wrong := [each for each in given if not isinstance(each, NeModel | str | os.PathLike)]:
         raise ValueError(f"model must be from train_ne_model, or its folder, got {wrong[0]!r}")
     loaded = [each if isinstance(each, NeModel) else NeModel.load(each) for each in given]
     if len(loaded) == 1:
@@ -640,7 +641,7 @@ def _train(
         The model.
 
     Raises:
-        RuntimeError: If a process that simulates data stops.
+        WorkerStoppedError: If a process that simulates data stops.
     """
     options, root = run.options, run.cache_dir
     request = describe_request(plan, options, run.max_time, run.seed)
@@ -674,9 +675,9 @@ def _train(
     except RuntimeError as error:
         if not str(error).startswith("DataLoader worker"):
             raise
-        raise RuntimeError(
-            "a process that simulates data stopped: the messages above may say why. The computer "
-            "may have too little memory for these settings"
+        raise WorkerStoppedError(
+            "a process that simulates data stopped. If the messages above don't say why, the "
+            "computer may have too little memory for these settings"
         ) from error
     save_request(home, request)
     trained = NeModel.load(fit.directory, reused=False)

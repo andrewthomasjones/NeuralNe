@@ -5,8 +5,10 @@ decimal point, and infinity is a string.
 """
 
 import math
+import os
 from collections.abc import Iterable
 from numbers import Integral, Real
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -134,3 +136,24 @@ def choice(name: str, value: Any, words: Iterable[str]) -> str:
         *first, last = map(repr, words)
         raise ValueError(f"{name} must be {', '.join(first)} or {last}, got {value!r}")
     return value
+
+
+def as_path(name: str, value: Any) -> Path:
+    """A setting that is the path of a file or folder.
+
+    Args:
+        name: The setting.
+        value: What was given. "~" is the home folder.
+
+    Returns:
+        The path, with "~" filled in.
+
+    Raises:
+        ValueError: If it is anything else, or starts with "~" and a user that doesn't exist.
+    """
+    if not isinstance(value, str | os.PathLike) or not str(value).strip():
+        raise ValueError(f"{name} must be a path, got {value!r}")
+    try:
+        return Path(value).expanduser()
+    except RuntimeError as error:
+        raise ValueError(f"{name}: there is no home folder for {str(value)!r}") from error
