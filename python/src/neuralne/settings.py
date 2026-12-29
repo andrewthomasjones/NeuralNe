@@ -3,15 +3,19 @@
 import hashlib
 import json
 import math
-from collections.abc import Sequence
+import os
+import re
+import sys
+import tempfile
 from dataclasses import asdict, dataclass, replace
-from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import platformdirs
+import torch
 
+from neuralne.checks import as_path, choice, flag, number, pair, several, whole
 from neuralne.datasets import Dataset
 from neuralne.design import SamplingDesign
 from neuralne.events import about, warn
@@ -34,6 +38,21 @@ NO_LIMIT_SECONDS = 1e9
 
 # The largest whole number R has.
 MAX_SEED = 2**31 - 1
+
+# The smallest Ne has one of each sex. At the largest, one simulated dataset of 1000 loci already
+# takes about 3 GB of memory and ten seconds or more.
+MIN_NE = 2
+MAX_NE = 100_000
+
+# On macOS PyTorch makes sockets in the temporary folder, and a socket's path can have 103
+# characters, of which PyTorch's own part is 34. Elsewhere it shares simulations in other ways.
+MAX_TEMPORARY_FOLDER = 69
+
+DEVICES = ("cpu", "cuda", "mps")
+
+# The training options that are whole numbers, and the smallest value of each.
+COUNTS = {"lr_cuts": 0, "patience": 1, "eval_every": 1, "max_steps": 1, "batch_size": 1,
+          "n_validation": 1, "n_calibration": 1}  # fmt: skip
 
 # Training options that don't change what a model is, only how long and where it trains.
 BUDGETS = ("max_steps", "device", "resume")
@@ -79,17 +98,33 @@ class TrainingOptions:
     resume: bool = True
 
     def __post_init__(self) -> None:
-        """Check the choices that are words.
+        """Check the options, and make their numbers plain ones.
 
         Raises:
-            ValueError: If a choice is not one of those allowed.
+            ValueError: If an option can't be used.
         """
-        if self.network not in NETWORKS:
-            raise ValueError(f"network must be 'small', 'default' or 'large', got {self.network!r}")
-        if isinstance(self.augment, str):
-            raise ValueError(f"augment takes a tuple, such as ('flip',), got {self.augment!r}")
-        if unknown := set(self.augment) - set(AUGMENTATIONS):
-            raise ValueError(f"augment takes 'flip' and 'permute', got {sorted(unknown)}")
+        choice("network", self.network, NETWORKS)
+        if not (
+            isinstance(self.device, str) and re.fullmatch(r"cuda:\d+", self.device)
+        ):  # one of several GPUs
+            choice("device", self.device, DEVICES)
+        flag("resume", self.resume)
+        for name, low in COUNTS.items():
+            if name != "max_steps" or self.max_steps is not None:
+                object.__setattr__(self, name, whole(name, getattr(self, name), low))
+        for name in ("learning_rate", "lr_factor", "grad_clip"):
+            if name != "grad_clip" or self.grad_clip is not None:
+                object.__setattr__(self, name, number(name, getattr(self, name)))
+        if not 0 < self.learning_rate < math.inf:
+            raise ValueError(f"learning_rate must be above 0, got {self.learning_rate}")
+        if not 0 < self.lr_factor < 1:
+            raise ValueError(f"lr_factor must be between 0 and 1, got {self.lr_factor}")
+        if self.grad_clip is not None and not self.grad_clip > 0:
+            raise ValueError(f"grad_clip must be above 0, or None, got {self.grad_clip}")
+        augment = tuple(several("augment", self.augment))
+        for word in augment:
+            choice("augment", word, AUGMENTATIONS)
+        object.__setattr__(self, "augment", augment)
 
     def train_config(self, max_time: float | None, seed: int) -> TrainConfig:
         """The training loop's own settings.
@@ -139,18 +174,80 @@ class ModelSettings:
     founders: str | None = None
 
     def __post_init__(self) -> None:
-        """Check the choices that are words.
+        """Check the choices that don't depend on the data, and make their numbers plain ones.
 
         Raises:
-            ValueError: If a choice is not one of those allowed.
+            ValueError: If a choice can't be used.
         """
-        if self.sampling not in ("unknown", "I", "II"):
-            raise ValueError(f"sampling must be 'unknown', 'I' or 'II', got {self.sampling!r}")
-        if isinstance(self.min_sample_size, str) and self.min_sample_size != "exact":
-            raise ValueError(f"min_sample_size must be 'exact' or a number, "
-                             f"got {self.min_sample_size!r}")  # fmt: skip
-        if isinstance(self.max_sims, str) and self.max_sims != "auto":
-            raise ValueError(f"max_sims must be 'auto', a number or None, got {self.max_sims!r}")
+        choice("sampling", self.sampling, ("unknown", "I", "II"))
+        if self.founders is not None:
+            choice("founders", self.founders, ("independent", "coalescent"))
+        object.__setattr__(self, "linkage", check_linkage(self.linkage))
+        if self.founders == "coalescent" and self.linkage == "unlinked":
+            raise ValueError("founders can be 'coalescent' only for linked loci: set linkage too")
+        low, high = pair("prior", self.prior)
+        if not MIN_NE <= low < high <= MAX_NE:
+            raise ValueError(f"prior must be a smaller and a larger Ne, from {MIN_NE} to {MAX_NE}, "
+                             f"got {low:g} and {high:g}")  # fmt: skip
+        object.__setattr__(self, "prior", (low, high))
+        if self.missing_range is not None:
+            low, high = pair("missing_range", self.missing_range)
+            if not 0 <= low < high < 1:
+                raise ValueError("missing_range must be a lower and a higher rate, at least 0 and "
+                                 f"below 1, got {low:g} and {high:g}")  # fmt: skip
+            object.__setattr__(self, "missing_range", (low, high))
+        if self.min_sample_size != "exact":
+            if isinstance(self.min_sample_size, str):
+                raise ValueError("min_sample_size must be 'exact' or a number, "
+                                 f"got {self.min_sample_size!r}")  # fmt: skip
+            smallest = whole("min_sample_size", self.min_sample_size, 0)
+            object.__setattr__(self, "min_sample_size", smallest)
+        if self.max_sims is not None and self.max_sims != "auto":
+            if isinstance(self.max_sims, str):
+                raise ValueError("max_sims must be 'auto', a number or None, "
+                                 f"got {self.max_sims!r}")  # fmt: skip
+            object.__setattr__(self, "max_sims", whole("max_sims", self.max_sims, 1))
+
+
+@dataclass(frozen=True)
+class RunSettings:
+    """How models are trained and kept, whatever the data.
+
+    Attributes:
+        options: Training options.
+        max_time: Longest training time in seconds, or None for no limit.
+        cores: Processor cores to use.
+        seed: Seed of the simulations and the network.
+        cache: Whether a model already trained will do.
+        cache_dir: Folder for models and simulations, or None for the user's cache folder.
+    """
+
+    options: TrainingOptions | None = None
+    max_time: float | None = 3600
+    cores: int = 2
+    seed: int = 0
+    cache: bool = True
+    cache_dir: str | Path | None = None
+
+    def __post_init__(self) -> None:
+        """Check the settings, and make their numbers plain ones.
+
+        Raises:
+            ValueError: If a setting can't be used.
+        """
+        if self.options is None:
+            object.__setattr__(self, "options", TrainingOptions())
+        if not isinstance(self.options, TrainingOptions):
+            raise ValueError(f"training must be a TrainingOptions, got {self.options!r}")
+        if self.max_time is not None:
+            limit = number("max_time", self.max_time)
+            if not limit > 0:  # nor if it is not a number
+                raise ValueError(f"max_time must be above 0, or None for no limit, got {limit}")
+            object.__setattr__(self, "max_time", None if math.isinf(limit) else limit)
+        object.__setattr__(self, "cores", whole("cores", self.cores, 1))
+        object.__setattr__(self, "seed", check_seed(self.seed))
+        object.__setattr__(self, "cache", flag("cache", self.cache))
+        object.__setattr__(self, "cache_dir", cache_root(self.cache_dir))
 
 
 @dataclass(frozen=True)
@@ -194,35 +291,57 @@ class ModelPlan:
         return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
-    """The simulator's chromosome settings.
+def check_linkage(linkage: Linkage) -> Linkage:
+    """Check what is said about linkage, before any data are read.
 
     Args:
         linkage: "unlinked", a chromosome number, a (low, high) range, or a map file.
-        loci: The data's locus names, to look up in a map.
 
     Returns:
-        `SimulatorConfig` fields; empty for unlinked loci.
+        The same, with plain numbers and the file as a path.
 
     Raises:
         ValueError: If it is none of these, or a chromosome number is below 1.
     """
-    if linkage == "unlinked":
-        return {}
-    if isinstance(linkage, str | Path):
-        if not Path(linkage).is_file():
+    if isinstance(linkage, str | os.PathLike):
+        if linkage == "unlinked":
+            return linkage
+        file = as_path("linkage", linkage)
+        if not file.is_file():
             raise ValueError(f"linkage must be 'unlinked', a number, a range or a map file; "
                              f"there is no file {str(linkage)!r}")  # fmt: skip
+        return file
+    try:
+        ends = [whole("linkage", end, 1) for end in several("linkage", linkage)]
+    except ValueError:
+        ends = []
+    if len(ends) == 1:
+        return ends[0]
+    if len(ends) != 2 or ends[0] >= ends[1]:
+        raise ValueError("linkage must be 'unlinked', a number of chromosomes (at least 1), a "
+                         "range of two such numbers, the lower first, or a map file, got "
+                         f"{linkage!r}")  # fmt: skip
+    return ends[0], ends[1]
+
+
+def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
+    """The simulator's chromosome settings.
+
+    Args:
+        linkage: As for `check_linkage`.
+        loci: The data's locus names, to look up in a map.
+
+    Returns:
+        `SimulatorConfig` fields; empty for unlinked loci.
+    """
+    linkage = check_linkage(linkage)
+    if linkage == "unlinked":
+        return {}
+    if isinstance(linkage, Path):
         return {"chromosomes": count_chromosomes(linkage, loci)}
-    if isinstance(linkage, Integral):
-        if linkage < 1:
-            raise ValueError(f"the chromosome number must be at least 1, got {linkage}")
-        return {"chromosomes": int(linkage)}
-    ends = tuple(linkage) if isinstance(linkage, Sequence) else ()
-    if len(ends) != 2 or not all(isinstance(end, Integral) for end in ends):
-        raise ValueError(f"linkage must be 'unlinked', a whole number of chromosomes, a range of "
-                         f"two or a map file, got {linkage!r}")  # fmt: skip
-    return {"chromosome_range": (int(ends[0]), int(ends[1]))}
+    if isinstance(linkage, tuple):
+        return {"chromosome_range": linkage}
+    return {"chromosomes": linkage}
 
 
 def plan_model(
@@ -241,7 +360,8 @@ def plan_model(
     Raises:
         ValueError: If the settings don't suit the data.
     """
-    network = (options or TrainingOptions()).network
+    options = options or TrainingOptions()
+    network = options.network
     with about(dataset.label, dataset.population):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
         linked = linkage_fields(settings.linkage, dataset.data.loci)
@@ -254,9 +374,16 @@ def plan_model(
     design = described.design
     if linked and design.is_microsat:
         raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
+    if settings.missing_range:
+        low, high = settings.missing_range
+        if not low <= described.missing_rate <= high:
+            raise ValueError(
+                f"{dataset.label}: missing_range goes from {low:g} to {high:g}, which leaves out "
+                f"these data, with a rate of {described.missing_rate:g}"
+            )
     smallest = 0
     if settings.min_sample_size != "exact":
-        smallest = int(settings.min_sample_size)
+        smallest = settings.min_sample_size
         if not 2 <= smallest <= min(design.sample_sizes):
             raise ValueError(
                 f"min_sample_size must be at least 2 and at most the smallest sample "
@@ -270,17 +397,10 @@ def plan_model(
         net = preset(f"{network}-no-cross")
     # A model over a range of sample sizes needs each sample's size as an input.
     net = replace(net, sample_size_input=bool(smallest))
-    # Plain floats, so that 10 and 10.0 name the same model.
-    missing_range = settings.missing_range and tuple(float(rate) for rate in settings.missing_range)
-    low, high = settings.prior
-    if not low < high < math.inf:
-        raise ValueError(
-            f"prior must be a smaller and a larger Ne, both finite, got {low} and {high}"
-        )
     simulator = SimulatorConfig(
         maf=dataset.maf,
         missing_rate=0.0 if settings.missing_range else described.missing_rate,
-        missing_range=missing_range,
+        missing_range=settings.missing_range,
         founders=settings.founders or ("coalescent" if linked else "independent"),
         min_sample_size=smallest,
         # The plans differ only in how one sample bears on the next, so one alone is always "I".
@@ -289,16 +409,22 @@ def plan_model(
     )
     slow = bool(linked) or design.is_microsat
     automatic = settings.max_sims == "auto"
-    if options and options.augment and (settings.max_sims is None or (automatic and not slow)):
+    if options.augment and (settings.max_sims is None or (automatic and not slow)):
         raise ValueError("augment changes simulations that are used again, and for these data each "
                          "is used once: set max_sims to a number")  # fmt: skip
+    if "permute" in options.augment and linked:
+        raise ValueError("augment can't 'permute' linked loci, whose order matters")
+    cap = None if automatic else settings.max_sims
+    if cap is not None and cap < options.batch_size:
+        raise ValueError(f"max_sims must be at least {options.batch_size}, the datasets simulated "
+                         f"for each training step, got {cap}")  # fmt: skip
     return ModelPlan(
         design=design,
         network=net,
         simulator=simulator,
-        prior=LogUniformPrior(float(low), float(high)),
+        prior=LogUniformPrior(*settings.prior),
         pool=AUTO_POOL if automatic and slow else None,
-        simulation_cap=None if automatic or settings.max_sims is None else int(settings.max_sims),
+        simulation_cap=cap,
     )
 
 
@@ -314,13 +440,39 @@ def check_seed(seed: int) -> int:
     Raises:
         ValueError: If it is not a whole number from 0 to `MAX_SEED`, or is reserved.
     """
-    whole = isinstance(seed, Integral) or (isinstance(seed, float) and seed.is_integer())
-    if isinstance(seed, bool) or not whole or not 0 <= seed <= MAX_SEED:
-        raise ValueError(f"seed must be a whole number from 0 to {MAX_SEED}, got {seed!r}")
+    seed = whole("seed", seed, 0, MAX_SEED)
     if seed in (VALIDATION_SEED, CALIBRATION_SEED):
         # Training on the datasets that a model is scored on would hide that it is overfitted.
-        raise ValueError(f"seed {int(seed)} is kept for testing models: choose another")
-    return int(seed)
+        raise ValueError(f"seed {seed} is kept for testing models: choose another")
+    return seed
+
+
+def check_computer(options: TrainingOptions, cores: int) -> None:
+    """Check that this computer can train a model as asked, before it starts.
+
+    Args:
+        options: Training options.
+        cores: Processor cores to use.
+
+    Raises:
+        ValueError: If it does not have the device.
+        OSError: If the temporary folder's path is too long.
+    """
+    kind, _, index = options.device.partition(":")
+    present = {
+        "cpu": 1,
+        "cuda": torch.cuda.device_count(),
+        "mps": torch.backends.mps.is_available(),
+    }
+    if present[kind] <= int(index or 0):
+        raise ValueError(f"device is {options.device!r}, which this computer does not have, or "
+                         "which the installed PyTorch can't use")  # fmt: skip
+    folder = tempfile.gettempdir()
+    # With one core there are no other processes to share simulations with.
+    if cores > 1 and sys.platform == "darwin" and len(folder.encode()) > MAX_TEMPORARY_FOLDER:
+        raise OSError(f"the path of the temporary folder is too long for PyTorch: {folder}. Set "
+                      "the environment variable TMPDIR to a folder with a path of at most "
+                      f"{MAX_TEMPORARY_FOLDER} characters, or cores to 1")  # fmt: skip
 
 
 def cache_root(cache_dir: str | Path | None = None) -> Path:
@@ -331,8 +483,11 @@ def cache_root(cache_dir: str | Path | None = None) -> Path:
 
     Returns:
         The folder, which may not exist yet.
+
+    Raises:
+        ValueError: If it is not a folder's path.
     """
     if cache_dir is not None:
         # In full, as the folder of a model is returned and may be used from somewhere else.
-        return Path(cache_dir).expanduser().resolve()
+        return as_path("cache_dir", cache_dir).resolve()
     return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))

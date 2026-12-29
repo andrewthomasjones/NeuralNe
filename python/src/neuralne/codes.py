@@ -18,7 +18,7 @@ WARNING_CODES = {
     "missing_rate_outside_model": "more or fewer genotypes are missing than the model expects",
     "missing_rate_rounded": "so few genotypes are missing that the model ignores it",
     "no_change_statistic": "the data check has no statistic for change between samples",
-    "posterior_cut_at_prior": "a notable part of the posterior lay outside the prior's limits",
+    "posterior_cut_at_prior": "part of the posterior lay outside the prior's limits",
     "slow_simulation": "training had to wait for simulations",
     "training_cut_short": "training reached a limit while it was still improving",
     "training_resumed": "an interrupted training run was continued",
@@ -34,4 +34,5 @@ ERROR_CODES = {
     "out_of_memory": "there was not enough memory",
     "simulation_failed": "no data like these could be simulated",
     "version_mismatch": "the caller and this package use different message formats",
+    "worker_stopped": "a process that simulates data stopped, perhaps for lack of memory",
 }

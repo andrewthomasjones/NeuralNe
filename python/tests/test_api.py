@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -7,11 +8,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from scipy.stats import norm, truncnorm
 
 import neuralne
 from neuralne import api, provenance, results
 from neuralne.estimators import NPEEstimator
+from neuralne.events import WorkerStoppedError
 from neuralne.io import read_genepop, to_counts
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
 from neuralne.settings import check_seed
@@ -329,34 +332,141 @@ def test_the_prior_needs_two_limits_in_order(simulated, tmp_path, prior):
         neuralne.train_ne_model(simulated.path, prior=prior, cache_dir=tmp_path)
 
 
-@pytest.mark.parametrize("ne", [1, 1.4, -5, 0, float("inf"), float("nan")])
+@pytest.mark.parametrize("ne", [1, 1.4, -5, 0, 1e9, float("inf"), float("nan")])
 def test_population_sizes_that_cannot_be_simulated(ne):
-    with pytest.raises(ValueError, match="ne must be at least 2, and finite"):
+    with pytest.raises(ValueError, match="ne must be from 2 to 100000, got"):
         neuralne.simulate_pop(ne, 5, 10)
 
 
-def test_a_posterior_cut_at_the_prior_is_warned_about(simulated, estimated, tmp_path):
+def test_a_posterior_cut_at_the_prior_is_noted(simulated, estimated, tmp_path):
     folder = shutil.copytree(estimated[0].model.directory, tmp_path / "model")
     record = json.loads((folder / "meta.json").read_text())
-    for low, high, words in (
-        (10.0, 40.0, r"\(\d+% below 10 and \d+% above 40\)"),
-        (1500.0, 1e9, r"\(\d+% below 1500\)"),
-    ):
+    for low, high, cut, advice in (
+        (10.0, 40.0, r"\([\d.]+% below 10 and [\d.]+% above 40\)",
+         "consider running it again with a prior that starts below 10 and ends above 40$"),
+        (1500.0, 1e5, r"\([\d.]+% below 1500\)",
+         "consider running it again with a prior that starts below 1500$"),
+    ):  # fmt: skip
         prior = {"low": low, "high": high}
         (folder / "meta.json").write_text(json.dumps({**record, "prior": prior}))
-        with pytest.warns(neuralne.NeWarning, match=words) as seen:
+        with pytest.warns(neuralne.NeWarning, match=f"{cut}: {advice}") as seen:
             (estimate,) = neuralne.estimate_ne(simulated.path, model=folder)
         codes = [w.message.code for w in seen if isinstance(w.message, neuralne.NeWarning)]
         assert codes.count("posterior_cut_at_prior") == 1
         (interval,) = estimate.intervals
         assert low <= interval.lower < estimate.estimate < interval.upper <= high
+        below, above = estimate.outside_prior
+        assert (below, above) == outside_prior(estimate.posterior, (low, high))
+        assert f"{below:.1%} below" in str([w.message for w in seen])
+
+
+@pytest.mark.parametrize(
+    ("shares", "prior", "words"),
+    [
+        ((0.0011, 0), (2, 50), r"\(0.1% below 2\): 2 is the smallest Ne there can be$"),
+        ((0, 0.2), (2, 1e5), r"\(20.0% above 100000\): 100000 is the largest Ne that can be sim"),
+        ((0.1, 0.2), (2, 50), r"a prior that ends above 50; 2 is the smallest Ne there can be$"),
+    ],
+)
+def test_a_limit_that_cannot_be_moved_is_said_to_be_final(shares, prior, words):
+    with pytest.warns(neuralne.NeWarning, match=words) as seen:
+        api._warn_if_cut_at_prior(shares, prior)
+    assert ("running it again" in str(seen[0].message)) == ("ends above" in words)
 
 
 def test_a_posterior_within_the_prior_gives_no_warning(recwarn):
-    api._warn_if_cut_at_prior({"weights": [1.0], "means": [2.0], "sds": [0.1]}, (10, 2000))
-    # 2.3% beyond the limit, just under what is worth a warning
-    api._warn_if_cut_at_prior({"weights": [1.0], "means": [2.0], "sds": [0.1]}, (10, 10**2.2))
+    api._warn_if_cut_at_prior((0.0009, 0.0009), (10, 2000))
     assert not recwarn.list
+
+
+def test_repeated_levels_and_wrong_types_are_refused():
+    for ci, message in (((0.9, 0.9), "same level twice"), (None, "ci must be"), ("a", "ci must")):
+        with pytest.raises(ValueError, match=message):
+            neuralne.estimate_ne("unread.gen", ci=ci)
+    assert api._levels(np.float32(0.5)) == (0.5,)
+
+
+def test_settings_are_checked_though_a_model_is_given(simulated, estimated):
+    for bad in ({"sampling": "III"}, {"max_time": 0}, {"cores": 0}, {"prior": (5, 1)},
+                {"linkage": "lnked"}, {"linkage": True}):  # fmt: skip
+        with pytest.raises(ValueError, match=f"{next(iter(bad))} must be"):
+            neuralne.estimate_ne(simulated.path, model=estimated[0].model, **bad)
+    with pytest.raises(ValueError, match="model must be from train_ne_model"):
+        neuralne.estimate_ne(simulated.path, model=5)
+
+
+def test_the_computer_is_checked_before_training(simulated, tmp_path, monkeypatch):
+    monkeypatch.setattr("torch.cuda.device_count", lambda: 0)
+    options = neuralne.TrainingOptions(**{**QUICK, "device": "cuda"})
+    with pytest.raises(ValueError, match="device is 'cuda', which this computer does not have"):
+        neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
+
+
+def test_a_worker_that_stops_is_explained(simulated, tmp_path, monkeypatch):
+    def killed(*args, **kwargs):
+        raise RuntimeError("DataLoader worker (pid 5) is killed by signal: Killed.")
+
+    monkeypatch.setattr(api, "fit_design", killed)
+    with pytest.raises(WorkerStoppedError, match="a process that simulates data stopped"):
+        neuralne.train_ne_model(simulated.path, cache_dir=tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not use TMPDIR")
+def test_training_with_a_long_temporary_folder(tmp_path):
+    """It works, or is refused at once: it must not hang."""
+    path = neuralne.simulate_pop(60, 6, 10, path=tmp_path / "a.gen").path
+    long = tmp_path / ("x" * 100)
+    long.mkdir()
+    script = tmp_path / "script.py"
+    script.write_text(
+        "import neuralne\n"
+        'if __name__ == "__main__":\n'
+        f"    neuralne.train_ne_model({str(path)!r}, cache_dir={str(tmp_path)!r},\n"
+        f"        training=neuralne.TrainingOptions(**{QUICK}))\n"
+    )
+    done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "TMPDIR": str(long)})  # fmt: skip
+    if sys.platform == "darwin":
+        assert "Set the environment variable TMPDIR" in done.stderr
+    else:
+        assert done.returncode == 0, done.stderr
+
+
+def test_a_model_and_a_file_in_the_home_folder(simulated, estimated, tmp_path, monkeypatch):
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    shutil.copytree(estimated[0].model.directory, tmp_path / "model")
+    assert neuralne.NeModel.load("~/model").directory == tmp_path / "model"
+    assert simulated.write_genepop("~/b.gen") == tmp_path / "b.gen"
+    assert (tmp_path / "b.gen").is_file()
+
+
+def test_estimating_keeps_to_the_cores_and_leaves_pytorch_as_it_was(
+    simulated, estimated, monkeypatch
+):
+    before, used = torch.get_num_threads(), []
+    estimate = api._estimate
+    monkeypatch.setattr(api, "_estimate", lambda *given: (
+        used.append(torch.get_num_threads()), estimate(*given))[1])  # fmt: skip
+    for cores in (1, 3):
+        neuralne.estimate_ne(simulated.path, model=estimated[0].model, cores=cores)
+    assert used == [1, 3]
+    assert torch.get_num_threads() == before
+
+
+def test_a_script_without_a_guard_is_told_so(tmp_path):
+    """Regression: only an error of Python's own, about "bootstrapping", said why."""
+    path = neuralne.simulate_pop(60, 6, 10, path=tmp_path / "a.gen").path
+    script = tmp_path / "script.py"
+    script.write_text(
+        "import neuralne\n"
+        f"neuralne.estimate_ne({str(path)!r}, cache_dir={str(tmp_path)!r},\n"
+        f"    training=neuralne.TrainingOptions(**{QUICK}))\n"
+    )
+    done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 1
+    assert 'Put the calls in it under `if __name__ == "__main__":`' in done.stderr
+    assert "WorkerStoppedError: a process that simulates data stopped" in done.stderr
 
 
 def test_check_data_compares_with_matching_simulations(simulated):
@@ -496,6 +606,10 @@ def test_simulation_arguments():
         neuralne.simulate_pop(50, 10, 5, markers="auto")
     sized = neuralne.simulate_pop(50, np.int64(10), 5)
     assert sized.genotypes[0].shape == (10, 5, 2)
+    for bad in ({"sample_size": 1}, {"sample_size": 8.5}, {"n_loci": 20.5}, {"n_loci": 1},
+                {"missing_rate": 1}, {"sampling": "unknown"}, {"maf": 0.6}):  # fmt: skip
+        with pytest.raises(ValueError, match=f"^{next(iter(bad))} must be"):
+            neuralne.simulate_pop(**{"ne": 50, "sample_size": 8, "n_loci": 10, **bad})
     with pytest.raises(ValueError, match="no loci to look up in a map"):
         neuralne.simulate_pop(50, 10, 5, linkage="map.csv")
 

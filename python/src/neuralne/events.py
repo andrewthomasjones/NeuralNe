@@ -63,9 +63,12 @@ class Progress:
     Attributes:
         label: The file or population being worked on.
         population: The population's number in its file, from 1; None for samples over time.
-        stage: "simulating" (before training, for some data), "training" or "trained".
-        done: Batches simulated so far, or training steps.
-        total: Batches to simulate. None in training, which ends when it stops improving.
+        stage: "simulating" (before training), "training" or "trained".
+        done: Batches simulated so far, or training steps. Before training, the datasets that
+            test the model are simulated, in two sets, and for some data then those it learns from:
+            each set is counted from the start.
+        total: Batches to simulate, or None if that is not known yet. None in training, which ends
+            when it stops improving.
         elapsed: Seconds of training so far, or None.
         loss: The latest validation loss (lower is better), or None.
     """
@@ -77,6 +80,10 @@ class Progress:
     elapsed: float | None = None
     loss: float | None = None
     population: int | None = None
+
+
+class WorkerStoppedError(RuntimeError):
+    """A process that simulates data stopped before it was done."""
 
 
 Listener = Callable[[Progress], None]
@@ -165,9 +172,9 @@ IGNORED = {
 }
 
 _PROGRESS: dict[str, Callable[..., dict[str, Any]]] = {
-    "Simulating %d datasets": lambda *_: {"stage": "simulating", "done": 0},
-    "Simulated pool batches": lambda first, last, total: {
-        "stage": "simulating", "done": last + 1, "total": total},
+    "Fitting %s for design": lambda *_: {"stage": "simulating", "done": 0},
+    "Simulated batch %d of": lambda batch, total: {
+        "stage": "simulating", "done": batch, "total": total},
     "Training %s: %d simulator": lambda *_: {"stage": "training", "done": 0},
     "Step %d: val loss": lambda step, loss, elapsed: {
         "stage": "training", "done": step, "loss": loss, "elapsed": elapsed},
@@ -255,7 +262,7 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
         logger = logging.getLogger(name)
         watcher = _Watcher(logger.getEffectiveLevel(), progress, raised, logger.disabled)
         filters.append((logger, logger.level, watcher))
-    wanted = logging.INFO if progress else logging.WARNING
+    wanted = logging.DEBUG if progress else logging.WARNING
     for logger, _, watcher in filters:
         logger.addFilter(watcher)
         logger.setLevel(min(watcher.level, wanted))
