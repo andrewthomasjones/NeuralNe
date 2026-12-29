@@ -1,0 +1,228 @@
+"""Run one function for another program, such as the R package, that starts Python as a process.
+
+The caller writes a JSON request, `{"function": ..., "arguments": {...}}`, and reads a JSON result:
+`{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`. No result
+file means that Python could not start, was stopped, or could not write there. Meanwhile
+warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there
+is not ours. Tracebacks go to stderr.
+
+JSON has no NaN or infinity, so those are the strings "NaN", "Inf" and "-Inf". An argument that is
+None in Python is `null`.
+
+The exit status is 0, 1 after an error, 130 if interrupted, 3 if the caller went away
+(`--stop-with-parent`), or 2 if the command line itself was wrong.
+"""
+
+import json
+import math
+import multiprocessing
+import os
+import signal
+import sys
+import threading
+import traceback
+import warnings
+from collections.abc import Callable
+from dataclasses import asdict, fields, is_dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+import neuralne
+from neuralne.events import NeWarning, Progress
+from neuralne.simulate.wright_fisher import SimulationError
+
+PREFIX = "@neuralne "
+FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
+             "simulate_genepop", "train_ne_model")  # fmt: skip
+WITH_PROGRESS = ("estimate_ne", "train_ne_model")
+# The first that fits an error gives its code.
+ERRORS: tuple[tuple[type[BaseException], str], ...] = (
+    (KeyboardInterrupt, "interrupted"),
+    (FileNotFoundError, "file_not_found"),
+    (OSError, "file_error"),
+    (ValueError, "invalid_input"),
+    (SimulationError, "simulation_failed"),
+    (MemoryError, "out_of_memory"),
+)
+
+
+def run(request: Path, result: Path) -> int:
+    """Carry out a request.
+
+    Args:
+        request: JSON file to read.
+        result: JSON file to write.
+
+    Returns:
+        The exit status: 0, 130 if interrupted, or 1.
+    """
+    draft = result.with_name(f"{result.name}.partial")
+    try:
+        draft.touch()  # now, rather than find out after an hour of training
+        result.unlink(missing_ok=True)  # an old one would look like this run's if it is stopped
+    except OSError as error:
+        print(f"neuralne: can't write the result: {error}", file=sys.stderr)
+        return 1
+    status = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("always", NeWarning)
+        warnings.showwarning = _show_warning
+        try:
+            answer = {"ok": True, "value": plain(_call(json.loads(request.read_text("utf-8"))))}
+        except (Exception, KeyboardInterrupt) as error:
+            traceback.print_exc()
+            code = next((code for kind, code in ERRORS if isinstance(error, kind)), "internal")
+            detail = {"code": code, "type": type(error).__name__, "message": str(error)}
+            answer = {"ok": False, "error": detail}
+            status = 130 if code == "interrupted" else 1
+    draft.write_text(json.dumps(answer, allow_nan=False), encoding="utf-8")
+    draft.replace(result)  # so that a result that is there is a whole one
+    return status
+
+
+def _call(request: dict[str, Any]) -> Any:
+    """Call the function a request names.
+
+    Args:
+        request: The request.
+
+    Returns:
+        What the function returns.
+
+    Raises:
+        ValueError: If there is no such function, or it does not take those arguments.
+    """
+    if not isinstance(request, dict):
+        raise ValueError("a request is an object with a function and its arguments")
+    name, arguments = request.get("function"), request.get("arguments") or {}
+    if not isinstance(arguments, dict):
+        raise ValueError("a request's arguments are an object, each by its name")
+    arguments = dict(arguments)
+    if name not in FUNCTIONS:
+        raise ValueError(f"no function {name!r}: choose from {', '.join(FUNCTIONS)}")
+    try:
+        if training := arguments.pop("training", None):
+            arguments["training"] = neuralne.TrainingOptions(**training)
+        if name in WITH_PROGRESS:
+            arguments["progress"] = _show_progress
+        call: Callable[..., Any] = getattr(neuralne, name)
+        _check_arguments(call, arguments)
+    except TypeError as error:
+        raise ValueError(str(error)) from error
+    return call(**arguments)
+
+
+def _check_arguments(call: Callable[..., Any], arguments: dict[str, Any]) -> None:
+    """Check that a function takes these arguments, before any work starts.
+
+    Args:
+        call: The function.
+        arguments: Its arguments by name.
+
+    Raises:
+        TypeError: If one is unknown or missing.
+    """
+    import inspect
+
+    inspect.signature(call).bind(**arguments)
+
+
+def plain(value: Any) -> Any:
+    """A result as values that JSON can hold.
+
+    Args:
+        value: Anything a public function returns.
+
+    Returns:
+        Dictionaries, lists, strings, numbers, booleans and None. A data frame is a dictionary
+        of columns.
+    """
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else "Inf" if value > 0 else "-Inf"
+    if value is None or isinstance(value, str | bool | int | float):
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if is_dataclass(value):
+        return {field.name: plain(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, pd.DataFrame):
+        return {str(name): plain(list(value[name])) for name in value.columns}
+    if isinstance(value, dict):
+        return {str(key): plain(each) for key, each in value.items()}
+    if isinstance(value, np.ndarray):
+        return plain(value.tolist())
+    if isinstance(value, list | tuple):
+        return [plain(each) for each in value]
+    raise TypeError(f"a {type(value).__name__} can't be passed on as JSON")
+
+
+def stop_with_parent() -> None:
+    """End this process when the program that started it goes away.
+
+    The parent holds the other end of stdin, which closes when it ends however that happens. Not
+    on Windows: a thread waiting on stdin there stops Python's libraries from loading, and R's
+    processx already ends the process.
+    """
+    if sys.platform == "win32":
+        return
+
+    def wait() -> None:
+        """Read stdin to its end, then exit at once."""
+        while os.read(0, 1024):  # not sys.stdin, whose lock would be held at a normal exit
+            pass
+        # Workers don't notice for as long as they are busy, or waiting to hand over a batch.
+        for worker in multiprocessing.active_children():
+            worker.kill()
+        os._exit(3)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def interrupt_when_stopped() -> None:
+    """Treat being told to stop, or losing the terminal, as Ctrl-C.
+
+    By default either ends Python at once, and the workers it started carry on without it.
+    """
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)  # Windows has no SIGHUP
+        if number is not None and signal.getsignal(number) is signal.SIG_DFL:  # not under nohup
+            signal.signal(number, signal.default_int_handler)
+
+
+def _send(event: str, content: dict[str, Any]) -> None:
+    """Write one line for the caller.
+
+    Args:
+        event: "progress" or "warning".
+        content: Its details.
+    """
+    print(PREFIX + json.dumps({"event": event, **plain(content)}, allow_nan=False), flush=True)
+
+
+def _show_progress(progress: Progress) -> None:
+    """Send progress to the caller.
+
+    Args:
+        progress: The progress.
+    """
+    _send("progress", asdict(progress))
+
+
+def _show_warning(message: Warning | str, category: type[Warning], *rest: Any) -> None:
+    """Send this package's warnings to the caller, and others to stderr.
+
+    Args:
+        message: The warning.
+        category: Its class.
+        rest: Where it came from.
+    """
+    if isinstance(message, NeWarning):
+        text = {"code": message.code, "label": message.label, "message": message.message}
+        _send("warning", text)
+    else:
+        print(warnings.formatwarning(message, category, *rest[:2]), file=sys.stderr)

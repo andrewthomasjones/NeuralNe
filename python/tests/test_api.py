@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -170,6 +171,23 @@ def test_bad_interval_levels(ci):
         neuralne.estimate_ne("unread.gen", ci=ci)
 
 
+@pytest.mark.parametrize("max_time", [0, -5, float("nan")])
+def test_a_time_limit_must_be_positive(simulated, tmp_path, max_time):
+    with pytest.raises(ValueError, match="max_time must be above 0, or None"):
+        neuralne.train_ne_model(simulated.path, max_time=max_time, cache_dir=tmp_path)
+
+
+@pytest.mark.parametrize("max_time", [None, float("inf"), "Inf"])
+def test_training_without_a_time_limit(simulated, tmp_path, options, max_time):
+    """Regression: None was an error, and infinity was saved, which JSON does not have."""
+    unlimited = replace(options, max_steps=None, patience=1, lr_cuts=0, eval_every=1)
+    (model,) = neuralne.train_ne_model(simulated.path, max_time=max_time, training=unlimited,
+                                       cache_dir=tmp_path)  # fmt: skip
+    assert model.stop_reason == "plateau"
+    for record in tmp_path.rglob("*.json"):
+        assert "Infinity" not in record.read_text()
+
+
 def test_cores_must_be_positive(simulated, tmp_path):
     with pytest.raises(ValueError, match="cores"):
         neuralne.train_ne_model(simulated.path, cores=0, cache_dir=tmp_path)
@@ -252,7 +270,13 @@ def test_public_names():
 
 
 def test_nothing_copied_is_public():
-    own = {"neuralne.api", "neuralne.cache", "neuralne.results", "neuralne.settings"}
+    own = {
+        "neuralne.api",
+        "neuralne.cache",
+        "neuralne.events",
+        "neuralne.results",
+        "neuralne.settings",
+    }
     homes = {getattr(neuralne, name).__module__ for name in neuralne.__all__ if name[0] != "_"}
     assert homes == own
 

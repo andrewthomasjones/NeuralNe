@@ -1,6 +1,7 @@
 """The public functions: estimate Ne, train a model, check data against it, and simulate."""
 
 import logging
+import math
 from collections.abc import Sequence
 from numbers import Integral
 from pathlib import Path
@@ -21,6 +22,7 @@ from neuralne.datasets import (
 )
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
+from neuralne.events import Listener, about, listening, warn
 from neuralne.io import from_alleles, from_counts, write_genepop
 from neuralne.io.describe import describe
 from neuralne.results import (
@@ -51,6 +53,9 @@ logger = logging.getLogger(__name__)
 Files = str | Path | Sequence[str | Path]
 Model = NeModel | str | Path
 
+# Reasons to stop training that are limits the user set, not a finished model.
+CUT_SHORT = {"max_seconds": "max_time", "max_steps": "max_steps"}
+
 
 # FIXME_AI
 def estimate_ne(
@@ -74,6 +79,7 @@ def estimate_ne(
     cache: bool = True,
     cache_dir: str | Path | None = None,
     model: Model | Sequence[Model] | None = None,
+    progress: Listener | None = None,
 ) -> list[NeEstimate]:
     """Estimate contemporary effective population size (Ne) from genepop files.
 
@@ -118,6 +124,7 @@ def estimate_ne(
         model: Models from `train_ne_model`, or their folders, to use in place of training: one
             for everything, or one for each estimate. Settings that describe training are then
             ignored.
+        progress: A function to call with a `Progress` as simulation and training go on.
 
     Returns:
         One estimate over time if `generations` is given, else one for each population.
@@ -126,26 +133,22 @@ def estimate_ne(
         ValueError: If the data or a setting can't be used; the message says why.
     """
     levels = _levels(ci)
-    if model is not None:
-        unfiltered = read_datasets(files, generations)
+    with listening(progress):
+        if model is not None:
+            return _estimate_with(model, files, generations, missing_cutoff, levels)
+        datasets = load_datasets(files, generations, maf, missing_cutoff)
+        settings = ModelSettings(
+            sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+        )
+        options = training or TrainingOptions()
+        # Every plan is made before any training: a mistake in the last file shows up at once.
+        plans = [plan_model(dataset, settings, options) for dataset in datasets]
         out = []
-        for dataset, trained in zip(unfiltered, _given(model, len(unfiltered)), strict=True):
-            # The data must be filtered as the model's simulations were.
-            maf = trained.meta["simulator"]["maf"]
-            out.append(_estimate(filter_dataset(dataset, maf, missing_cutoff), trained, levels))
+        for dataset, plan in zip(datasets, plans, strict=True):
+            with about(dataset.label):
+                trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
+                out.append(_estimate(dataset, trained, levels))
         return out
-    datasets = load_datasets(files, generations, maf, missing_cutoff)
-    settings = ModelSettings(
-        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
-    )
-    options = training or TrainingOptions()
-    # Every plan is made before any training: a mistake in the last file shows up at once.
-    plans = [plan_model(dataset, settings, options) for dataset in datasets]
-    out = []
-    for dataset, plan in zip(datasets, plans, strict=True):
-        trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
-        out.append(_estimate(dataset, trained, levels))
-    return out
 
 
 # FIXME_AI
@@ -168,6 +171,7 @@ def train_ne_model(
     training: TrainingOptions | None = None,
     cache: bool = True,
     cache_dir: str | Path | None = None,
+    progress: Listener | None = None,
 ) -> list[NeModel]:
     """Train the model that `estimate_ne` would use, without estimating.
 
@@ -191,6 +195,7 @@ def train_ne_model(
         training: As for `estimate_ne`.
         cache: As for `estimate_ne`.
         cache_dir: As for `estimate_ne`.
+        progress: As for `estimate_ne`.
 
     Returns:
         One model if `generations` is given, else one for each population.
@@ -198,16 +203,18 @@ def train_ne_model(
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
     """
-    datasets = load_datasets(files, generations, maf, missing_cutoff)
-    settings = ModelSettings(
-        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
-    )
-    options = training or TrainingOptions()
-    plans = [plan_model(dataset, settings, options) for dataset in datasets]
-    return [
-        _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
-        for dataset, plan in zip(datasets, plans, strict=True)
-    ]
+    with listening(progress):
+        datasets = load_datasets(files, generations, maf, missing_cutoff)
+        settings = ModelSettings(
+            sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+        )
+        options = training or TrainingOptions()
+        plans = [plan_model(dataset, settings, options) for dataset in datasets]
+        out = []
+        for dataset, plan in zip(datasets, plans, strict=True):
+            with about(dataset.label):
+                out.append(_train(dataset, plan, options, max_time, cores, seed, cache, cache_dir))
+        return out
 
 
 # FIXME_AI
@@ -247,22 +254,24 @@ def check_data(
         seed: Seed of the simulations.
 
     Returns:
-        A row for each statistic of each dataset: its value, its percentile among the simulations,
-        their 1 % and 99 % quantiles, and whether it falls outside them.
+        A row for each statistic of each dataset: its value, the fraction of simulations below it
+        (`percentile`, from 0 to 1, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
+        (`q01` to `q99`), and whether it falls outside them.
 
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
     """
     settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
     tables = []
-    for dataset in load_datasets(files, generations, maf, missing_cutoff):
-        plan = plan_model(dataset, settings)
-        samples = _samples_seen(dataset)
-        table = prior_predictive_check(
-            samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
-        )
-        table.insert(0, "dataset", dataset.label)
-        tables.append(table)
+    with listening():
+        for dataset in load_datasets(files, generations, maf, missing_cutoff):
+            plan = plan_model(dataset, settings)
+            with about(dataset.label):
+                table = prior_predictive_check(
+                    _samples_seen(dataset), plan.design, plan.prior, plan.simulator, n=n, seed=seed
+                )
+            table.insert(0, "dataset", dataset.label)
+            tables.append(table)
     return pd.concat(tables, ignore_index=True)
 
 
@@ -291,7 +300,8 @@ def simulate_genepop(
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
         sampling: "I" if those sampled can still breed, "II" if not.
-        alleles: For microsatellites: alleles at every locus, or one number for each locus.
+        alleles: Any number, or one for each locus, simulates microsatellites in place of SNPs.
+            How many alleles a locus has is left to chance: the number itself is not used yet.
         missing_rate: Chance that a genotype is missing.
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
@@ -322,10 +332,42 @@ def simulate_genepop(
         sampling_plan=sampling,
         **linked,
     )
-    dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
+    with listening():
+        dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
     written = None if path is None else write_genepop(path, data)
     return SimulatedGenepop(data, dataset.ne, dataset.nominal_ne, written)
+
+
+def _estimate_with(
+    model: Model | Sequence[Model],
+    files: Files,
+    generations: Sequence[int] | None,
+    missing_cutoff: float,
+    levels: tuple[float, ...],
+) -> list[NeEstimate]:
+    """Estimate Ne with models already trained.
+
+    Args:
+        model: One model or folder, or one for each dataset.
+        files: Genepop files.
+        generations: When each sample was taken, or None.
+        missing_cutoff: Largest missing fraction kept.
+        levels: Interval levels.
+
+    Returns:
+        One estimate for each dataset.
+    """
+    datasets = read_datasets(files, generations)
+    out = []
+    for dataset, trained in zip(datasets, _given(model, len(datasets)), strict=True):
+        # The data must be filtered as the model's simulations were.
+        maf = trained.meta["simulator"]["maf"]
+        kept = filter_dataset(dataset, maf, missing_cutoff)
+        with about(dataset.label):
+            _warn_if_cut_short(trained)
+            out.append(_estimate(kept, trained, levels))
+    return out
 
 
 def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
@@ -411,17 +453,22 @@ def _train(
         The model.
 
     Raises:
-        ValueError: If `cores` is below 1.
+        ValueError: If `cores` is below 1, or `max_time` is not above 0.
     """
     if cores < 1:
         raise ValueError(f"cores must be at least 1, got {cores}")
+    if max_time is not None:
+        max_time = float(max_time)  # infinity is "Inf" in the JSON that R and Python exchange
+        if not max_time > 0:  # nor if it is not a number
+            raise ValueError(f"max_time must be above 0, or None for no limit, got {max_time}")
+        max_time = None if math.isinf(max_time) else max_time
     root = cache_root(cache_dir)
-    max_time = None if max_time is None else float(max_time)
     seed = int(seed)
     request = describe_request(plan, options, max_time, seed)
     remove_outdated(root)
     if cache and (found := find_model(root, request)):
         logger.info("%s: using the model already trained in %s", dataset.label, found.directory)
+        _warn_if_cut_short(found)
         return found
     home = root / "models" / plan.key(options, seed)
     logger.info("%s: training a model", dataset.label)
@@ -444,7 +491,20 @@ def _train(
         simulation_cap=plan.simulation_cap,
     )
     save_request(home, request)
-    return NeModel.load(fit.directory, reused=False)
+    trained = NeModel.load(fit.directory, reused=False)
+    _warn_if_cut_short(trained)
+    return trained
+
+
+def _warn_if_cut_short(model: NeModel) -> None:
+    """Warn if a limit stopped a model's training before it was finished.
+
+    Args:
+        model: The model.
+    """
+    if limit := CUT_SHORT.get(model.stop_reason):
+        warn("training_cut_short", f"training reached {limit} while it was still improving: the "
+             "estimate may be less precise than it could be, so allow more")  # fmt: skip
 
 
 def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
@@ -466,7 +526,12 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
     }
     tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
     ends = posterior_quantiles(posterior, tails)
-    about = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+    described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+    simulator = model.meta["simulator"]
+    if described.missing_rate and not simulator["missing_rate"] and not simulator["missing_range"]:
+        warn("missing_rate_outside_model", f"{described.missing_rate:.1%} of genotypes are "
+             "missing, but the model was trained on complete data: treat the estimate with "
+             "caution")  # fmt: skip
     return NeEstimate(
         label=dataset.label,
         estimate=result.estimate,
@@ -474,10 +539,10 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
             NeInterval(level, ends[2 * i], ends[2 * i + 1]) for i, level in enumerate(levels)
         ),
         posterior=posterior,
-        sample_sizes=about.design.sample_sizes,
-        n_loci=about.design.n_loci,
+        sample_sizes=described.design.sample_sizes,
+        n_loci=described.design.n_loci,
         gaps=dataset.gaps,
-        missing_rate=about.missing_rate,
+        missing_rate=described.missing_rate,
         dropped=dataset.dropped,
         model=model,
     )

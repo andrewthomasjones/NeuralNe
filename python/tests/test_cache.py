@@ -169,7 +169,8 @@ def test_an_entry_in_use_is_left_with_a_warning(tmp_path, monkeypatch, caplog):
         raise PermissionError("in use")
 
     monkeypatch.setattr("neuralne.cache.shutil.rmtree", in_use)
-    assert neuralne.clear_cache(tmp_path) == 0
+    with pytest.warns(neuralne.NeWarning, match="could not remove"):
+        assert neuralne.clear_cache(tmp_path) == 0
     assert "Could not remove" in caplog.text
     assert find_model(tmp_path, request()) is None
 
@@ -293,3 +294,11 @@ def test_a_request_survives_json():
     changed["seed"] = 1
     assert not covers(wanted, record(), changed)
     assert np.isclose(wanted["plan"]["simulator"]["missing_range"][1], 0.2)
+
+
+def test_a_damaged_model_is_left_out_of_the_list_with_a_warning(tmp_path):
+    directory = fake_model(tmp_path, "1" * 16, request())
+    (directory / "meta.json").write_text("{")
+    with pytest.warns(neuralne.NeWarning) as found:
+        assert neuralne.cached_models(tmp_path).empty
+    assert [w.message.code for w in found] == ["cache_damaged"]

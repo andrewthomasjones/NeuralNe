@@ -1,4 +1,4 @@
-"""GENEPOP files: read and write diploid genotypes (Rousset 2008 format).
+"""GENEPOP files: read and write diploid genotypes for the GENEPOP program (Rousset 2008).
 
 Layout: a title line; locus names, one per line or comma-separated on one line; then one block
 per population, each starting with a line "Pop" (any case), holding lines
@@ -71,6 +71,22 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
     return a, b
 
 
+def read_text(path: Path) -> str:
+    """The text of a file in UTF-8 or, failing that, Windows' Western European encoding.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its text, without a byte-order mark. Bytes that mean nothing in either are replaced.
+    """
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
 def read_genepop(path: str | Path) -> GenepopData:
     """Read a GENEPOP file.
 
@@ -85,7 +101,7 @@ def read_genepop(path: str | Path) -> GenepopData:
             a line is malformed.
     """
     path = Path(path)
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
     if not lines:
         raise ValueError(f"{path} is empty")
     title, loci, i = lines[0].strip(), [], 1
@@ -154,7 +170,7 @@ def write_genepop(path: str | Path, data: GenepopData) -> Path:
         for name, row in zip(names, alleles, strict=True):
             genotypes = " ".join(f"{a:0{digits}d}{b:0{digits}d}" for a, b in row)
             out.append(f"{name} , {genotypes}")
-    path.write_text("\n".join(out) + "\n")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
     logger.info("Wrote %s: %d loci, %d population(s)", path, len(data.loci), len(data.populations))
     return path
 

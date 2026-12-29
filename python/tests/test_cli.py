@@ -1,0 +1,301 @@
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import neuralne
+from neuralne import remote
+from neuralne.cli import main
+
+QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
+         "n_validation": 8, "n_calibration": 8}  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("cli")
+    neuralne.simulate_genepop(100, 10, 25, path=folder / "a.gen")
+    return folder
+
+
+def ask(folder, capsys, function, **arguments):
+    """Run a request, giving the exit status, the result and the lines sent meanwhile."""
+    request, result = folder / "request.json", folder / "result.json"
+    request.write_text(json.dumps({"function": function, "arguments": arguments}))
+    status = main(["run", str(request), str(result)])
+    lines = [line for line in capsys.readouterr().out.splitlines() if line]
+    assert all(line.startswith(remote.PREFIX) for line in lines)
+    sent = [json.loads(line.removeprefix(remote.PREFIX)) for line in lines]
+    return status, json.loads(result.read_text()), sent
+
+
+def test_an_estimate_by_request(folder, capsys):
+    status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
+                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK,
+                               cache_dir=str(folder / "cache"))  # fmt: skip
+    assert (status, answer["ok"]) == (0, True)
+    (estimate,) = answer["value"]
+    (direct,) = neuralne.estimate_ne(folder / "a.gen", model=estimate["model"]["directory"],
+                                     ci=(0.5, 0.9))  # fmt: skip
+    assert estimate["estimate"] == direct.estimate
+    assert estimate["intervals"][1] == {
+        "level": 0.9, "lower": direct.intervals[1].lower, "upper": direct.intervals[1].upper
+    }  # fmt: skip
+    assert estimate["model"]["meta"]["prior"] == {"low": 10.0, "high": 1000.0}
+    steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
+    assert steps == [0, 2, 4]
+    codes = {e["code"]: e for e in sent if e["event"] == "warning"}
+    assert codes["training_cut_short"]["label"] == "a.gen"
+
+
+@pytest.mark.parametrize(
+    ("function", "arguments", "code", "message"),
+    [
+        ("estimate_ne", {"files": "nowhere.gen"}, "file_not_found", "nowhere.gen"),
+        ("estimate_ne", {"files": "a.gen", "ci": 95}, "invalid_input", "ci must be between"),
+        ("estimate_ne", {"file": "a.gen"}, "invalid_input", "unexpected keyword argument|missing"),
+        ("train_ne_model", {"files": "a", "training": {"speed": 9}}, "invalid_input", "speed"),
+        ("eval", {}, "invalid_input", "no function 'eval'"),
+    ],
+)
+def test_errors_have_codes(folder, capsys, function, arguments, code, message):
+    status, answer, _ = ask(folder, capsys, function, **arguments)
+    assert (status, answer["ok"], answer["error"]["code"]) == (1, False, code)
+    assert any(part in answer["error"]["message"] for part in message.split("|"))
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "status"),
+    [
+        (KeyboardInterrupt(), "interrupted", 130),
+        (remote.SimulationError("x"), "simulation_failed", 1),
+        (MemoryError(), "out_of_memory", 1),
+        (RuntimeError("odd"), "internal", 1),
+    ],
+)
+def test_other_errors_have_codes(folder, capsys, monkeypatch, error, code, status):
+    def fails(**_):
+        raise error
+
+    monkeypatch.setattr(neuralne, "cache_size", fails, raising=False)
+    got, answer, _ = ask(folder, capsys, "cache_size")
+    assert (got, answer["error"]["code"]) == (status, code)
+
+
+def test_simulating_and_the_cache_by_request(folder, capsys):
+    _, answer, _ = ask(folder, capsys, "simulate_genepop", ne=60, sample_size=[5, 6], n_loci=7,
+                       generations=[0, 2])  # fmt: skip
+    populations = answer["value"]["data"]["populations"]
+    assert [np.shape(p) for p in populations] == [(5, 7, 2), (6, 7, 2)]
+    empty = str(folder / "empty")
+    assert ask(folder, capsys, "cached_models", cache_dir=empty)[1]["value"]["directory"] == []
+    assert ask(folder, capsys, "clear_cache", cache_dir=empty)[1]["value"] == 0
+
+
+def test_a_request_that_makes_no_sense(folder, capsys):
+    request, result = folder / "odd.json", folder / "odd-result.json"
+    not_named = '{"function": "cache_size", "arguments": 5}'
+    for text in ("[]", "{}", not_named, '{"function": null, "arguments": null}', "{"):
+        request.write_text(text)
+        assert main(["run", str(request), str(result)]) == 1
+        assert json.loads(result.read_text())["error"]["code"] == "invalid_input"
+    assert main(["run", str(request), str(folder / "nowhere" / "result.json")]) == 1
+    assert "can't write the result" in capsys.readouterr().err
+
+
+def test_a_result_is_only_ever_this_runs_own_and_whole(folder, monkeypatch):
+    request, result = folder / "own.json", folder / "own-result.json"
+    request.write_text(json.dumps({"function": "cache_size", "arguments": {}}))
+    result.write_text("an old result")
+
+    def cache_size():
+        assert not result.exists()  # the old one is gone before the work starts
+        return {}
+
+    def replace(draft, target):
+        assert json.loads(draft.read_text()) == {"ok": True, "value": {}}
+        assert not target.exists()  # so what appears there is complete
+        return renames(draft, target)
+
+    renames = Path.replace
+    monkeypatch.setattr(neuralne, "cache_size", cache_size, raising=False)
+    monkeypatch.setattr(Path, "replace", replace)
+    assert main(["run", str(request), str(result)]) == 0
+    assert json.loads(result.read_text())["ok"]
+
+
+def test_other_packages_warnings_stay_out_of_the_callers_lines(folder, capsys, monkeypatch):
+    def cache_size():
+        warnings.warn("from elsewhere", UserWarning, stacklevel=1)
+
+    monkeypatch.setattr(neuralne, "cache_size", cache_size, raising=False)
+    request = folder / "other.json"
+    request.write_text(json.dumps({"function": "cache_size"}))
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        assert main(["run", str(request), str(folder / "other-result.json")]) == 0
+    shown = capsys.readouterr()
+    assert "from elsewhere" in shown.err
+    assert shown.out == ""
+
+
+def test_a_name_the_systems_encoding_lacks_is_printed(folder):
+    """Regression: on Windows, output to a file failed on it, and the result was lost."""
+    path = folder / "Łosoś.gen"
+    command = [sys.executable, "-m", "neuralne", "simulate", path, "--ne", "50",
+               "--sample-size", "5", "--n-loci", "6"]  # fmt: skip
+    done = subprocess.run(command, capture_output=True, check=True,
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252"})  # fmt: skip
+    assert "Łosoś.gen" in done.stdout.decode("utf-8")
+
+
+def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):
+    given = {}
+    monkeypatch.setattr(neuralne, "train_ne_model", lambda **o: given.update(o) or [],
+                        raising=False)  # fmt: skip
+    assert main(["train", "a.gen", "--max-sims", "none", "--max-time", "none", "--no-cache",
+                 "--founders", "coalescent"]) == 0  # fmt: skip
+    del given["progress"], given["training"]
+    assert given == {"files": [Path("a.gen")], "max_sims": None, "max_time": None,
+                     "cache": False, "founders": "coalescent"}  # fmt: skip
+    given.clear()
+    assert main(["train", "a.gen", "--max-sims", "500"]) == 0
+    assert set(given) == {"files", "max_sims", "progress", "training"}
+    assert given["max_sims"] == 500
+
+
+def test_plain_values():
+    table = pd.DataFrame({"x": [1.0, np.nan], "y": ["a", "b"]})
+    assert remote.plain(table) == {"x": [1.0, "NaN"], "y": ["a", "b"]}
+    assert remote.plain((np.float64("inf"), -np.inf, np.int64(3), np.bool_(True), None)) == [
+        "Inf", "-Inf", 3, True, None]  # fmt: skip
+    with pytest.raises(TypeError, match="a set can't be passed on"):
+        remote.plain({1})
+
+
+def test_estimate_on_the_command_line(folder, capsys):
+    shared = ["--max-steps", "3", "--network", "small", "--cache-dir", str(folder / "cli-cache"),
+              "--prior", "10", "900", "--linkage", "unlinked"]  # fmt: skip
+    assert main(["train", str(folder / "a.gen"), *shared]) == 0
+    directory = capsys.readouterr().out.strip()
+    assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
+    shown = capsys.readouterr()
+    header, row = (line.split("\t") for line in shown.out.splitlines())
+    assert header == ["data", "ne", "lower_50", "upper_50", "lower_95", "upper_95", "model"]
+    (direct,) = neuralne.estimate_ne(folder / "a.gen", model=directory)
+    assert (row[0], row[1], row[-1]) == ("a.gen", f"{direct.estimate:.1f}", directory)
+    assert float(row[4]) < float(row[2]) < float(row[1]) < float(row[3]) < float(row[5])
+    assert main(["cache", "--cache-dir", str(folder / "cli-cache")]) == 0
+    assert directory in capsys.readouterr().out
+    assert main(["cache", "--clear", "--cache-dir", str(folder / "cli-cache")]) == 0
+    assert "freed" in capsys.readouterr().out
+    assert neuralne.cached_models(folder / "cli-cache").empty
+
+
+def test_simulate_and_check_on_the_command_line(folder, capsys):
+    path = str(folder / "sim.gen")
+    assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
+                 "--linkage", "2-4"]) == 0  # fmt: skip
+    assert "\tNe " in capsys.readouterr().out
+    assert main(["check", path, "-n", "20"]) == 0
+    assert capsys.readouterr().out.startswith("dataset\tstatistic\t")
+
+
+def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatch):
+    def fails(**_):
+        warnings.warn(neuralne.NeWarning("a_code", "look out", "a.gen"), stacklevel=1)
+        raise remote.SimulationError("no luck")
+
+    monkeypatch.setattr(neuralne, "simulate_genepop", fails, raising=False)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    assert main(["simulate", "x", "--ne", "5", "--sample-size", "3", "--n-loci", "2"]) == 1
+    clear = "\r\033[K"
+    assert capsys.readouterr().err == (
+        f"{clear}neuralne: warning: a.gen: look out\n{clear}neuralne: no luck\n"
+    )
+
+
+def test_command_line_errors_are_one_line(folder, capsys):
+    assert main(["estimate", str(folder / "a.gen"), "--ci", "95"]) == 1
+    assert capsys.readouterr().err.startswith("neuralne: ci must be between 0 and 1")
+    with pytest.raises(SystemExit):
+        main(["estimate"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
+@pytest.mark.parametrize(
+    "linkage, line", [("unlinked", '"stage": "training"'), (3, '"total": 1250')]
+)
+@pytest.mark.parametrize(("way", "status"), [("caller gone", 3), ("terminated", 130)])
+def test_stopping_leaves_no_process_behind(folder, linkage, line, way, status):
+    request, result = folder / "long.json", folder / "long-result.json"
+    training = {**QUICK, "max_steps": None, "patience": 10**9}
+    arguments = {"files": str(folder / "a.gen"), "training": training, "linkage": linkage,
+                 "cache_dir": str(folder / f"long-{linkage}-{status}")}  # fmt: skip
+    request.write_text(json.dumps({"function": "train_ne_model", "arguments": arguments}))
+    command = [sys.executable, "-m", "neuralne", "run", request, result, "--stop-with-parent"]
+    # In a session of its own, whose number then finds the workers too.
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True,
+                          start_new_session=True) as process:  # fmt: skip
+        try:
+            while line not in process.stdout.readline():
+                assert process.poll() is None
+            process.stdin.close() if way == "caller gone" else process.terminate()
+            assert process.wait(timeout=30) == status
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+    if way == "terminated":
+        assert json.loads(result.read_text())["error"]["code"] == "interrupted"
+    else:
+        assert not result.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
+def test_workers_end_with_the_caller(tmp_path):
+    """A worker that never looks up from its work, as one does in a long simulation."""
+    script = tmp_path / "busy.py"
+    script.write_text(
+        "import multiprocessing, time\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    multiprocessing.Process(target=time.sleep, args=(60,)).start()\n"
+        "    print('started', flush=True)\n"
+        "    time.sleep(60)\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:  # fmt: skip
+        try:
+            assert process.stdout.readline() == "started\n"
+            process.stdin.close()
+            assert process.wait(timeout=30) == 3
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def _all_gone(group: int, seconds: float) -> bool:
+    """Whether every process of a group ends within some seconds."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:  # macOS, for one that has ended but is not yet cleared away
+            pass
+        time.sleep(0.1)
+    return False

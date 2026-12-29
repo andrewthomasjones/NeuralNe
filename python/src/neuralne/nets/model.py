@@ -1,5 +1,13 @@
 """Posterior network for log10 Ne, assembled from a `NetConfig`.
 
+One of the main inspirations for this code and its architecture is Min et al. (2026), neural
+posterior estimation for population genetics. As there, a network that learns features from
+genotypes feeds a conditional density estimator, and the two are trained together on simulations
+from the prior. Here the features come from branches built on linkage disequilibrium, drift and
+kinship, and the density is a mixture of normals (a mixture density network, Bishop 1994) where
+theirs is a normalizing flow; and what is estimated is the realized Ne of the simulated pedigree,
+not the number drawn from the prior.
+
 One-sample designs use the per-sample branches below. Temporal designs (k samples, fixed gaps)
 apply the same per-sample branches to every sample with shared weights, concatenate their
 outputs in sample order, and add branches that compare consecutive samples:
@@ -17,16 +25,18 @@ Branches:
   learned functions of it); for every pair of loci within fixed blocks of loci, the channels
   are multiplied and averaged over individuals (a learned generalisation of r), then encoded
   per pair and pooled.
-- locus: per-locus allele frequency, heterozygosity and Fis, encoded and pooled (DeepSets).
-- kinship: leading eigenvalues of the individuals' genomic relationship matrix; relatedness from
-  a small population shows up as eigenvalues above the unrelated (Marchenko-Pastur) bulk.
-- scalars: classic drift summaries (excess r^2 over its 1/S expectation, heterozygosity, Fis,
-  variance of individual homozygosity).
+- locus: per-locus allele frequency, heterozygosity and Fis, encoded and pooled (DeepSets,
+  Zaheer et al. 2017, with the mean and maximum in place of their sum).
+- kinship: leading eigenvalues of the individuals' genomic relationship matrix (VanRaden 2008,
+  method 2); relatedness from a small population shows up as eigenvalues above those that sampling
+  noise alone gives (as population structure does: Patterson et al. 2006).
+- scalars: the summary statistics of ONeSAMP 3.0 (Hong et al. 2024, eq. 1 to 5), slightly changed:
+  r^2 (its excess over 1/S), heterozygosity, Fis, mean and variance of individual homozygosity.
 With `map_input` (a known linkage map) the LD pairs also get their
 same-chromosome indicator and recombination fraction, and the scalars split excess r^2 into
 same- and different-chromosome pairs.
-Their outputs are concatenated, normalised and passed through an MLP trunk to a Gaussian-mixture
-posterior on log10 Ne.
+Their outputs are concatenated, normalised (layer normalisation, Ba et al. 2016) and passed through
+an MLP trunk to a Gaussian-mixture posterior on log10 Ne.
 """
 
 import itertools
@@ -45,7 +55,7 @@ PRIOR_CENTRE = 2.0  # log10 Ne at the middle of the default 10-2000 prior; initi
 
 
 def mlp(sizes: list[int], final_activation: bool = True) -> nn.Sequential:
-    """Fully connected network with SiLU activations.
+    """Fully connected network with SiLU activations (Hendrycks & Gimpel 2016).
 
     Args:
         sizes: Layer widths, input first.
@@ -177,8 +187,9 @@ class Standardised:
             pairs: The block layout.
 
         Returns:
-            (B, P) 1.0 for pairs on one chromosome, and (B, P) Haldane recombination fraction:
-            0.5 between chromosomes or where a position is unknown.
+            (B, P) 1.0 for pairs on one chromosome, and (B, P) recombination fraction
+            by Haldane's (1919, eq. 3) map function, 0.5 between chromosomes or where a position is
+            unknown.
 
         Raises:
             ValueError: If the map has not been set.
@@ -344,10 +355,20 @@ class KinshipBranch(nn.Module):
 
 
 class ScalarBranch(nn.Module):
-    """Classic one-sample drift summaries (no learned parameters; passed to the trunk as is).
+    """The summary statistics of ONeSAMP 3.0 (Hong et al. 2024), passed to the trunk as they are.
+
+    They are fixed, not learned: mean expected heterozygosity (eq. 1), Fis (eq. 2), the mean and
+    variance over individuals of multilocus homozygosity (eq. 3 and 4), and r^2 between loci
+    (eq. 5). Unlike theirs, r^2 is over a sample of the locus pairs and given as the log of its
+    excess over 1/S; Fis is one minus the ratio of the mean heterozygosities, not the mean of
+    each locus's ratio; homozygosity is a share of the loci typed, not a count, and its variance is
+    divided by S, not S - 1. Mean observed heterozygosity is added. r is standardised by the
+    Hardy-Weinberg variance 2p(1 - p), without eq. 5's departure terms, so that r^2 is about 1/S
+    without drift. For microsatellites the same formulas run over allele-indicator columns, not
+    loci, so they are per-allele analogues, and some r^2 pairs are two alleles of one locus.
 
     With `map_input`, excess r^2 is also given separately for pairs on different chromosomes
-    (free of physical linkage, the LDNe signal) and on the same chromosome.
+    (free of physical linkage, the signal of the LD method) and on the same chromosome.
     """
 
     def __init__(self, config: NetConfig, n_loci: int) -> None:
@@ -374,7 +395,7 @@ class ScalarBranch(nn.Module):
         s = x.n_individuals
         n_both = x.shared_counts(self.pairs)
         r2 = (self.pairs(x.z.unsqueeze(-1))[..., 0] / n_both).pow(2)  # (B, P)
-        # E[r^2] is about 1/S without drift LD (Hill 1981); the excess carries the Ne signal.
+        # Without drift LD, E[r^2] is about 1/S; the excess has the Ne signal (Hill 1981, eq. 1-3).
         excess = r2 - 1 / n_both
         excess_r2 = torch.log(excess.mean(1).clamp(min=1e-5))
         n_loci = x.observed.shape[-1]
@@ -424,7 +445,8 @@ class DriftBranch(nn.Module):
         x, y = a.freq, b.freq  # (B, L)
         z = (x + y) / 2
         het = (z * (1 - z)).clamp(min=1e-4)
-        # Per-locus standardised change; without drift it is about 1/(2 S) from sampling alone.
+        # Per-locus standardised change; without drift it is about `sampling`, below (Nei & Tajima
+        # 1981, eq. 14; Waples 1989).
         f_locus = (x - y).pow(2) / het
         n_a, n_b = a.n_obs, b.n_obs  # (B, L) called individuals
         sampling = 1 / (2 * n_a) + 1 / (2 * n_b)
@@ -440,9 +462,11 @@ class DriftBranch(nn.Module):
             -1,
         )
         h = self.net(per_locus)
-        # An Fs'-like drift statistic modelled on Jorde & Ryman (2007), not their exact Fs':
-        # the denominator is z(1-z), not z - xy, and there is no 1 - 1/(2 S_t) term. It is only
-        # a feature the network learns from; changing it would invalidate trained models.
+        # An Fs'-like drift statistic after Jorde & Ryman (2007): their Plan II form (eq. 13)
+        # with Fs from eq. 9, but without the 1 - 1/(2 S_t) factor, whatever the sampling plan
+        # (under Plan I its mean is about (gap - 2) / (2 N)), and with one allele per microsatellite
+        # locus left out. It is only a feature the network learns from; changing it would invalidate
+        # trained models.
         fs = (x - y).pow(2).sum(1) / (z * (1 - z)).sum(1).clamp(min=1e-6)
         n_harm = 2 / (1 / a.n_individuals + 1 / b.n_individuals)
         fs_prime = (fs * (1 - 1 / (4 * n_harm)) - 1 / n_harm) / (1 + fs / 4)
@@ -487,7 +511,8 @@ class CrossBranch(nn.Module):
         cross = torch.bmm(za, zb.transpose(1, 2)) / shared  # (B, Sa, Sb)
         # As for the kinship eigenvalues: no gradient flows here and float64 is more stable.
         svals = torch.linalg.svdvals(cross.double())[:, : self.n_svals].float()
-        # Unrelated samples give singular values ~ sqrt(Sa Sb / L) of noise; scale by that.
+        # Unrelated samples give only noise, whose squared singular values add up to about
+        # Sa Sb / L; scale by the root of that.
         n_loci = a.observed.shape[-1]
         noise = torch.sqrt(a.n_individuals * b.n_individuals / n_loci).unsqueeze(-1)
         log_l = torch.full_like(noise, math.log(n_loci) - math.log(300))
@@ -647,7 +672,11 @@ class NeNetwork(nn.Module):
         return Mixture.from_raw(self.head(self.trunk(self.norm(features))), self.config.components)
 
     def loss(self, batch: Batch) -> torch.Tensor:
-        """Mean negative log posterior density of the true log10 Ne (the NPE loss).
+        """Mean negative log posterior density of the true log10 Ne.
+
+        This is the loss of neural posterior estimation. With many simulations from the prior and a
+        flexible enough network, its minimum is the posterior (Papamakarios & Murray 2016,
+        proposition 1).
 
         Args:
             batch: Batch with `genotypes`, `present` and `target`.

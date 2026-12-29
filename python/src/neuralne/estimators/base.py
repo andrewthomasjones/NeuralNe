@@ -134,7 +134,8 @@ def derive_intervals(
 ) -> dict[float, Interval]:
     """Intervals at other levels derived from a native 95% interval.
 
-    The stated assumption: 1/Ne is normal on each side of 1/estimate (a split normal), with each
+    The stated assumption: 1/Ne is normal on each side of 1/estimate (a split normal; estimates of
+    1/Ne are roughly normal where those of Ne are not, Waples 2026), with each
     side's standard deviation fitted to the native 95% bound. This keeps the 95% interval
     exactly. An upper bound whose 1/Ne falls to zero or below becomes infinite, as in LD methods.
 

@@ -8,12 +8,20 @@ trained at the data's own rate).
 
 import logging
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 
 import numpy as np
 
 from neuralne.design import SamplingDesign
-from neuralne.io.genepop import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
+from neuralne.io.genepop import (
+    GenepopData,
+    is_microsat,
+    read_genepop,
+    read_text,
+    to_alleles,
+    to_counts,
+)
 from neuralne.simulate.filters import passing_loci
 from neuralne.simulate.microsat import allele_profile, polymorphic_loci
 
@@ -111,7 +119,7 @@ def count_chromosomes(map_file: str | Path, loci: list[str]) -> int:
     import pandas as pd
 
     # sep=None sniffs comma or tab; dtype=str keeps names such as "01" as written.
-    table = pd.read_csv(map_file, sep=None, engine="python", dtype=str)
+    table = pd.read_csv(StringIO(read_text(Path(map_file))), sep=None, engine="python", dtype=str)
     if not {"locus", "chromosome"} <= set(table.columns):
         raise ValueError(f"{map_file} needs a header with columns 'locus' and 'chromosome'")
     chromosome_of = dict(zip(table["locus"], table["chromosome"], strict=True))
@@ -305,7 +313,7 @@ def _map_table(map_file: str | Path):
     import pandas as pd
 
     # As in count_chromosomes: comma or tab, names kept as written.
-    table = pd.read_csv(map_file, sep=None, engine="python", dtype=str)
+    table = pd.read_csv(StringIO(read_text(Path(map_file))), sep=None, engine="python", dtype=str)
     if not {"locus", "chromosome"} <= set(table.columns):
         raise ValueError(f"{map_file} needs a header with columns 'locus' and 'chromosome'")
     if table["locus"].duplicated().any():
