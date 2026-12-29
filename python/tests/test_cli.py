@@ -168,9 +168,9 @@ def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):
     assert given == {"files": [Path("a.gen")], "max_sims": None, "max_time": None,
                      "cache": False, "founders": "coalescent"}  # fmt: skip
     given.clear()
-    assert main(["train", "a.gen", "--max-sims", "500"]) == 0
-    assert set(given) == {"files", "max_sims", "progress", "training"}
-    assert given["max_sims"] == 500
+    assert main(["train", "a.gen", "--max-sims", "500", "--markers", "snps"]) == 0
+    assert set(given) == {"files", "markers", "max_sims", "progress", "training"}
+    assert (given["max_sims"], given["markers"]) == (500, "snps")
 
 
 def test_plain_values():

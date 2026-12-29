@@ -108,7 +108,7 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
     "Every locus has at most two alleles": ("maybe_microsatellites", lambda largest: (
         f"read as SNPs, as no locus has more than two alleles, but allele codes up to {largest} "
-        "look like microsatellites")),
+        "look like microsatellites: set markers to say which they are")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped(
         "with no variation, or with a rarer allele below the frequency filter")),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),

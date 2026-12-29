@@ -246,6 +246,40 @@ def test_simulated_microsatellites():
         neuralne.simulate_genepop(50, 10, 6, alleles=5, linkage=3)
 
 
+def test_simulated_files_say_what_the_loci_are(tmp_path):
+    path = tmp_path / "m.gen"
+    neuralne.simulate_genepop(50, 10, 6, alleles=2, path=path)
+    assert path.read_text().startswith("Simulated by neuralne [microsatellites]\n")
+    neuralne.simulate_genepop(50, 10, 6, path=path)
+    assert path.read_text().startswith("Simulated by neuralne [SNPs]\n")
+
+
+def test_markers_reach_every_function(tmp_path, options, monkeypatch):
+    path = neuralne.simulate_genepop(80, 8, 5, path=tmp_path / "a.gen").path
+    asked = {"markers": "microsatellites"}
+    with pytest.warns(neuralne.NeWarning, match="no locus has more than two alleles"):
+        neuralne.check_data(path, n=10, **asked)
+    monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
+    (model,) = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, **asked)
+    assert model.meta["design"]["alleles"] == [2] * 5
+    (estimate,) = neuralne.estimate_ne(path, model=model, **asked)
+    assert estimate.n_loci == 5
+    (same,) = neuralne.estimate_ne(path, training=options, cache_dir=tmp_path, **asked)
+    assert (same.model.reused, same.estimate) == (True, estimate.estimate)
+
+
+def test_a_model_of_the_other_marker_type_is_refused(tmp_path, options, monkeypatch):
+    path = neuralne.simulate_genepop(80, 8, 5, path=tmp_path / "a.gen").path
+    monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
+    keep = {"training": options, "cache_dir": tmp_path}
+    (snps,) = neuralne.train_ne_model(path, **keep)
+    (microsats,) = neuralne.train_ne_model(path, markers="microsatellites", **keep)
+    with pytest.raises(ValueError, match=r"a.gen: .* to be SNPs, .* are microsatellites, set mark"):
+        neuralne.estimate_ne(path, model=microsats)
+    with pytest.raises(ValueError, match=r"to be microsatellites, .* are SNPs, set markers"):
+        neuralne.estimate_ne(path, model=snps, markers="microsatellites")
+
+
 def test_simulated_linked_loci():
     data = neuralne.simulate_genepop(30, 8, 10, linkage=2, sampling="II").data
     assert data.populations[0].shape == (8, 10, 2)
