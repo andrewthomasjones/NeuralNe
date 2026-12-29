@@ -133,6 +133,8 @@ def test_ram_none_when_sysconf_unavailable(monkeypatch):
 
     monkeypatch.setattr(timing.os, "sysconf", broken, raising=False)  # Windows has no sysconf
     assert timing._total_ram_gb() is None
+    monkeypatch.delattr(timing.os, "sysconf")  # as on Windows
+    assert timing._total_ram_gb() is None
 
 
 def test_cpu_model_on_linux_reads_proc_cpuinfo(monkeypatch, tmp_path):
