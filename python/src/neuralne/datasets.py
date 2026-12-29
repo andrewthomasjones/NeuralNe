@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from neuralne.events import about
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
 from neuralne.simulate.filters import passing_loci
@@ -87,7 +88,10 @@ def read_datasets(
     if not paths:
         raise ValueError("no genepop files given")
     # The marker type is settled here, from whole files: one population may show few alleles.
-    read = [(path, _marked(read_genepop(path))) for path in paths]
+    read = []
+    for path in paths:
+        with about(path.name):
+            read.append((path, _marked(read_genepop(path))))
     if generations is not None:
         # Told from all the samples together: each file alone may show only two alleles.
         data = _marked(_same_loci(read))
@@ -214,7 +218,8 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
             f"frequency of {maf} or more"
         )
     try:
-        kept, dropped = drop_near_empty(data, maf, missing_cutoff)
+        with about(dataset.label):
+            kept, dropped = drop_near_empty(data, maf, missing_cutoff)
     except ValueError as error:
         raise ValueError(f"{dataset.label}: {error}") from error
     names = tuple(

@@ -12,6 +12,7 @@ import platformdirs
 
 from neuralne.datasets import Dataset
 from neuralne.design import SamplingDesign
+from neuralne.events import about
 from neuralne.io.describe import count_chromosomes, describe
 from neuralne.nets import NetConfig, preset
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -232,9 +233,10 @@ def plan_model(
         ValueError: If the settings don't suit the data.
     """
     network = (options or TrainingOptions()).network
-    about = describe(dataset.data, dataset.gaps, maf=dataset.maf)
-    design = about.design
-    linked = linkage_fields(settings.linkage, dataset.data.loci)
+    with about(dataset.label):
+        described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+        linked = linkage_fields(settings.linkage, dataset.data.loci)
+    design = described.design
     if linked and design.is_microsat:
         raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
     smallest = 0
@@ -257,7 +259,7 @@ def plan_model(
     low, high = settings.prior
     simulator = SimulatorConfig(
         maf=dataset.maf,
-        missing_rate=0.0 if settings.missing_range else about.missing_rate,
+        missing_rate=0.0 if settings.missing_range else described.missing_rate,
         missing_range=missing_range,
         founders=settings.founders or ("coalescent" if linked else "independent"),
         min_sample_size=smallest,

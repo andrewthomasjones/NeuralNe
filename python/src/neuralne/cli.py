@@ -1,0 +1,271 @@
+"""The `neuralne` command: estimate, train, check, simulate and look after the cache."""
+
+import argparse
+import sys
+import warnings
+from collections.abc import Sequence
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+import neuralne
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line.
+
+    Args:
+        argv: The arguments, by default those the program was started with.
+
+    Returns:
+        The exit status.
+    """
+    options = vars(_parser().parse_args(argv))
+    command = options.pop("command")
+    if command == "run":
+        from neuralne import remote
+
+        if options["stop_with_parent"]:
+            remote.stop_with_parent()
+        return remote.run(options["request"], options["result"])
+    options = {name: value for name, value in options.items() if value is not None}
+    with warnings.catch_warnings():
+        warnings.simplefilter("always", neuralne.NeWarning)
+        warnings.showwarning = _show_warning
+        try:
+            COMMANDS[command](options)
+        except (ValueError, OSError) as error:
+            print(f"neuralne: {error}", file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("neuralne: stopped", file=sys.stderr)
+            return 130
+    return 0
+
+
+def _estimate(options: dict[str, Any]) -> None:
+    """Print estimates.
+
+    Args:
+        options: Arguments of `estimate_ne`.
+    """
+    estimates = neuralne.estimate_ne(**_with_training(options), progress=_show_progress)
+    print("\t".join(["data", "ne", *(f"{end}_{100 * i.level:g}" for i in estimates[0].intervals
+                                     for end in ("lower", "upper")), "model"]))  # fmt: skip
+    for each in estimates:
+        ends = [f"{end:.1f}" for i in each.intervals for end in (i.lower, i.upper)]
+        print("\t".join([each.label, f"{each.estimate:.1f}", *ends, str(each.model.directory)]))
+
+
+def _train(options: dict[str, Any]) -> None:
+    """Print the folders of trained models.
+
+    Args:
+        options: Arguments of `train_ne_model`.
+    """
+    for model in neuralne.train_ne_model(**_with_training(options), progress=_show_progress):
+        print(model.directory)
+
+
+def _check(options: dict[str, Any]) -> None:
+    """Print the comparison of data and simulations.
+
+    Args:
+        options: Arguments of `check_data`.
+    """
+    print(neuralne.check_data(**options).to_csv(sep="\t", index=False, float_format="%.4g"), end="")
+
+
+def _simulate(options: dict[str, Any]) -> None:
+    """Write a simulated file and print its Ne.
+
+    Args:
+        options: Arguments of `simulate_genepop`.
+    """
+    sizes = options.pop("sample_size")
+    options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
+    simulated = neuralne.simulate_genepop(**options)
+    print(f"{simulated.path}\tNe {simulated.ne:.1f}")
+
+
+def _cache(options: dict[str, Any]) -> None:
+    """Show or clear the cache.
+
+    Args:
+        options: `cache_dir`, and `clear`.
+    """
+    folder = options.get("cache_dir")
+    if options["clear"]:
+        print(f"freed {neuralne.clear_cache(folder) / 1e6:.1f} MB")
+        return
+    print(neuralne.cached_models(folder).to_csv(sep="\t", index=False), end="")
+    for kind, size in neuralne.cache_size(folder).items():
+        print(f"{kind}: {size / 1e6:.1f} MB", file=sys.stderr)
+
+
+COMMANDS = {
+    "estimate": _estimate,
+    "train": _train,
+    "check": _check,
+    "simulate": _simulate,
+    "cache": _cache,
+}
+
+
+def _with_training(options: dict[str, Any]) -> dict[str, Any]:
+    """Gather the options that belong to `TrainingOptions`.
+
+    Args:
+        options: All the options given.
+
+    Returns:
+        The options, with those in one `training`.
+    """
+    names = [name for name in ("network", "max_steps") if name in options]
+    training = neuralne.TrainingOptions(**{name: options.pop(name) for name in names})
+    return {**options, "training": training}
+
+
+def _show_progress(progress: neuralne.Progress) -> None:
+    """Keep one line on the terminal up to date; print nothing if stderr goes elsewhere.
+
+    Args:
+        progress: The progress.
+    """
+    if not sys.stderr.isatty():
+        return
+    line = f"{progress.label}: {progress.stage}, {progress.done}"
+    line += f" of {progress.total} batches" if progress.total else ""
+    if progress.elapsed is not None:
+        line += f" steps, {progress.elapsed:.0f} s, loss {progress.loss:.3f}"
+    end = "\n" if progress.stage == "trained" else ""
+    print(f"\r\033[K{line}", end=end, file=sys.stderr, flush=True)
+
+
+def _show_warning(message: Warning | str, *_: Any) -> None:
+    """Print a warning without Python's file and line.
+
+    Args:
+        message: The warning.
+    """
+    print(f"neuralne: warning: {message}", file=sys.stderr)
+
+
+def _number_or_word(text: str) -> int | str:
+    """A whole number if the text is one, else the text.
+
+    Args:
+        text: An argument.
+
+    Returns:
+        The value.
+    """
+    return int(text) if text.isdecimal() else text
+
+
+def _linkage(text: str) -> Any:
+    """The value of --linkage.
+
+    Args:
+        text: "unlinked", a number, a range such as 8-30, or a file.
+
+    Returns:
+        The value `estimate_ne` takes.
+    """
+    low, dash, high = text.partition("-")
+    if dash and low.isdecimal() and high.isdecimal():
+        return int(low), int(high)
+    return _number_or_word(text)
+
+
+def _limit(text: str) -> float | None:
+    """The value of --max-time.
+
+    Args:
+        text: Seconds, or "none".
+
+    Returns:
+        Seconds; infinity for no limit.
+    """
+    return float("inf") if text == "none" else float(text)
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Describe the command line.
+
+    Returns:
+        The parser.
+    """
+    parser = argparse.ArgumentParser(
+        prog="neuralne", description="Estimate contemporary effective population size (Ne) from "
+        "genepop files. AI-written draft, awaiting review.")  # fmt: skip
+    parser.add_argument("--version", action="version", version=version("neuralne"))
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    data = argparse.ArgumentParser(add_help=False)
+    data.add_argument("files", nargs="+", type=Path, help="genepop files")
+    data.add_argument("--generations", nargs="+", type=int, metavar="G",
+                      help="when each sample was taken, in whole generations")  # fmt: skip
+    data.add_argument("--sampling", choices=("unknown", "I", "II"),
+                      help="how samples over time were taken")  # fmt: skip
+    data.add_argument("--missing-cutoff", type=float, metavar="F",
+                      help="leave out individuals missing more than this fraction")  # fmt: skip
+    data.add_argument("--missing-range", nargs=2, type=float, metavar=("LOW", "HIGH"),
+                      help="rates of missing genotypes to train over")  # fmt: skip
+    data.add_argument("--linkage", type=_linkage,
+                      help="unlinked, chromosomes (20 or 8-30) or a map file")  # fmt: skip
+    data.add_argument("--prior", nargs=2, type=float, metavar=("LOW", "HIGH"),
+                      help="smallest and largest Ne considered")  # fmt: skip
+    data.add_argument("--maf", type=float, help="leave out loci with a rarer allele below this")
+    data.add_argument("--seed", type=int, help="seed of the simulations")
+
+    train = argparse.ArgumentParser(add_help=False)
+    train.add_argument("--min-sample-size", type=_number_or_word, metavar="N",
+                       help="smallest sample size to cover as well, or exact")  # fmt: skip
+    train.add_argument("--max-sims", type=_number_or_word, metavar="N",
+                       help="most datasets to simulate, or auto")  # fmt: skip
+    train.add_argument("--max-time", type=_limit, metavar="SECONDS",
+                       help="longest training time, or none")  # fmt: skip
+    train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
+    train.add_argument("--network", choices=("small", "default", "large"), help="network size")
+    train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
+    train.add_argument("--no-cache", dest="cache", action="store_false", default=None,
+                       help="train even if a model that suits the data is saved")  # fmt: skip
+    train.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where models are kept")
+
+    estimate = commands.add_parser("estimate", parents=[data, train], help="estimate Ne")
+    estimate.add_argument("--ci", nargs="+", type=float, metavar="LEVEL",
+                          help="levels of the credible intervals, such as 0.95")  # fmt: skip
+    estimate.add_argument("--model", nargs="+", type=Path, metavar="FOLDER",
+                          help="trained models to use")  # fmt: skip
+    commands.add_parser("train", parents=[data, train], help="train a model and keep it")
+    check = commands.add_parser("check", parents=[data], help="compare data with simulations")
+    check.add_argument("-n", type=int, help="datasets to simulate")
+
+    simulate = commands.add_parser("simulate", help="simulate a genepop file")
+    simulate.add_argument("path", type=Path, help="file to write")
+    simulate.add_argument("--ne", type=float, required=True, help="population size")
+    simulate.add_argument("--sample-size", nargs="+", type=int, required=True, metavar="N",
+                          help="individuals, one number for each sample over time")  # fmt: skip
+    simulate.add_argument("--n-loci", type=int, required=True, metavar="N", help="loci")
+    simulate.add_argument("--generations", nargs="+", type=int, metavar="G",
+                          help="when each sample is taken")  # fmt: skip
+    simulate.add_argument("--sampling", choices=("I", "II"), help="sampling plan")
+    simulate.add_argument("--alleles", type=int, metavar="N",
+                          help="alleles at each locus, for microsatellites")  # fmt: skip
+    simulate.add_argument("--missing-rate", type=float, metavar="F",
+                          help="chance that a genotype is missing")  # fmt: skip
+    simulate.add_argument("--linkage", type=_linkage, help="chromosome number or range")
+    simulate.add_argument("--maf", type=float, help="lowest frequency of the rarer allele")
+    simulate.add_argument("--seed", type=int, help="seed of the simulation")
+
+    cache = commands.add_parser("cache", help="list or clear what is kept")
+    cache.add_argument("--clear", action="store_true", help="delete it all")
+    cache.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where it is kept")
+
+    run = commands.add_parser("run", help="for other programs: carry out a JSON request")
+    run.add_argument("request", type=Path)
+    run.add_argument("result", type=Path)
+    run.add_argument("--stop-with-parent", action="store_true",
+                     help="end when stdin closes (it must be a pipe)")  # fmt: skip
+    return parser

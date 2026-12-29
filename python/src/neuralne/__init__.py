@@ -29,6 +29,8 @@ _HOMES = {
     "NeEstimate": "results",
     "NeInterval": "results",
     "NeModel": "results",
+    "NeWarning": "events",
+    "Progress": "events",
     "SimulatedGenepop": "results",
 }
 
