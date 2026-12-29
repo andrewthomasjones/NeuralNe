@@ -89,7 +89,8 @@ def read_datasets(
     # The marker type is settled here, from whole files: one population may show few alleles.
     read = [(path, _marked(read_genepop(path))) for path in paths]
     if generations is not None:
-        data = _same_loci(read)
+        # Told from all the samples together: each file alone may show only two alleles.
+        data = _marked(_same_loci(read))
         gaps = generation_gaps(generations, len(data.populations))
         return [Dataset(", ".join(path.name for path in paths), data, gaps, 0.0)]
     out = []
@@ -185,8 +186,7 @@ def _same_loci(read: list[tuple[Path, GenepopData]]) -> GenepopData:
             order = [column[locus] for locus in first.loci]
         populations += [block[:, order] for block in data.populations]
         names += data.names
-    microsat = any(data.microsat for _, data in read)
-    return GenepopData(first.title, first.loci, populations, names, microsat)
+    return GenepopData(first.title, first.loci, populations, names)
 
 
 def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -> Dataset:

@@ -108,6 +108,20 @@ def test_a_population_with_few_alleles_is_still_microsatellites(tmp_path):
     assert plan_model(datasets[1], ModelSettings()).design.alleles == (2,) * 6
 
 
+def test_alleles_are_counted_over_all_the_files_of_one_population(tmp_path):
+    """Regression: two alleles in each file, but four together, are microsatellites."""
+    rng = np.random.default_rng(7)
+    paths = [
+        write_genepop(
+            tmp_path / f"{low}.gen", from_alleles([rng.choice([low, low + 2], (8, 5, 2))])
+        )
+        for low in (100, 104)
+    ]
+    (dataset,) = load_datasets(paths, [0, 2])
+    assert [s.shape for s in dataset.samples] == [(8, 5, 2)] * 2
+    assert plan_model(dataset, ModelSettings()).design.alleles == (4,) * 5
+
+
 def test_dropping_individuals_does_not_change_the_marker(tmp_path):
     codes = np.random.default_rng(6).integers(100, 102, (10, 6, 2))
     codes[0] = 105  # the only one with a third allele, and it misses most loci
