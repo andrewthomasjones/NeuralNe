@@ -34,6 +34,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import asdict, fields, is_dataclass
 from functools import partial
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
@@ -222,16 +223,31 @@ def stop_with_parent() -> None:
     """
     if sys.platform == "win32":
         return
+    starting = threading.Lock()
+    start = BaseProcess.start
+
+    def start_alone(process: BaseProcess) -> None:
+        """Start a worker, unless this process is ending.
+
+        Args:
+            process: The worker.
+        """
+        with starting:
+            start(process)
 
     def wait() -> None:
         """Read stdin to its end, then exit at once."""
         while os.read(0, 1024):  # not sys.stdin, whose lock would be held at a normal exit
             pass
+        # A worker is listed only once its start is complete, so let that finish and allow no more:
+        # one that was missed would carry on alone. The limit is in case the start itself is stuck.
+        starting.acquire(timeout=10)
         # Workers don't notice for as long as they are busy, or waiting to hand over a batch.
         for worker in multiprocessing.active_children():
             worker.kill()
         os._exit(3)
 
+    BaseProcess.start = start_alone
     threading.Thread(target=wait, daemon=True).start()
 
 

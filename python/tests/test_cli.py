@@ -370,6 +370,38 @@ def test_workers_end_with_the_caller(tmp_path):
                 os.killpg(process.pid, signal.SIGKILL)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
+def test_a_worker_that_is_just_starting_ends_with_the_caller(tmp_path):
+    """Regression: only workers whose start was complete were stopped."""
+    script = tmp_path / "starting.py"
+    script.write_text(
+        "import multiprocessing, time\n"
+        "from multiprocessing.popen_spawn_posix import Popen\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "launch = Popen._launch\n"
+        "def slowly(self, process):\n"
+        "    launch(self, process)\n"
+        "    print('starting', flush=True)\n"
+        "    time.sleep(2)\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    Popen._launch = slowly\n"
+        "    spawn = multiprocessing.get_context('spawn')\n"
+        "    spawn.Process(target=time.sleep, args=(60,)).start()\n"
+        "    time.sleep(60)\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:  # fmt: skip
+        try:
+            assert process.stdout.readline() == "starting\n"
+            process.stdin.close()
+            assert process.wait(timeout=30) == 3
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
 def _all_gone(group: int, seconds: float) -> bool:
     """Whether every process of a group ends within some seconds."""
     deadline = time.monotonic() + seconds
