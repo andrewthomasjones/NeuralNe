@@ -23,14 +23,16 @@ def test_each_population_is_its_own_dataset_without_generations(tmp_path):
     datasets = load_datasets([one, two])
     assert [d.label for d in datasets] == ["a.gen, population 1", "a.gen, population 2", "b.gen"]
     assert [d.samples[0].shape for d in datasets] == [(5, 6), (7, 6), (4, 6)]
-    assert all(d.gaps == () for d in datasets)
+    assert all(d.gaps == d.generations == () for d in datasets)
+    assert [d.files for d in datasets] == [(one,), (one,), (two,)]
 
 
 def test_generations_join_every_population_in_order(tmp_path):
     one = write(tmp_path / "a.gen", [counts(5, 6, 1), counts(7, 6, 2)])
     two = write(tmp_path / "b.gen", [counts(4, 6, 3)])
     (dataset,) = load_datasets([one, two], generations=[3, 5, 12])
-    assert dataset.gaps == (2, 7)
+    assert (dataset.generations, dataset.gaps) == ((3, 5, 12), (2, 7))
+    assert dataset.files == (one, two)
     assert [len(s) for s in dataset.samples] == [5, 7, 4]
 
 

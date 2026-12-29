@@ -15,6 +15,7 @@ import pytest
 import neuralne
 from neuralne import remote
 from neuralne.cli import main
+from neuralne.codes import MESSAGE_FORMAT
 
 QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
          "n_validation": 8, "n_calibration": 8}  # fmt: skip
@@ -27,10 +28,16 @@ def folder(tmp_path_factory):
     return folder
 
 
+def asked(function, **arguments):
+    """A request as the R package writes one."""
+    return {"format": MESSAGE_FORMAT, "caller": "NeuralNe 0.0.1", "function": function,
+            "arguments": arguments}  # fmt: skip
+
+
 def ask(folder, capsys, function, **arguments):
     """Run a request, giving the exit status, the result and the lines sent meanwhile."""
     request, result = folder / "request.json", folder / "result.json"
-    request.write_text(json.dumps({"function": function, "arguments": arguments}))
+    request.write_text(json.dumps(asked(function, **arguments)))
     status = main(["run", str(request), str(result)])
     lines = [line for line in capsys.readouterr().out.splitlines() if line]
     assert all(line.startswith(remote.PREFIX) for line in lines)
@@ -50,11 +57,73 @@ def test_an_estimate_by_request(folder, capsys):
     assert estimate["intervals"][1] == {
         "level": 0.9, "lower": direct.intervals[1].lower, "upper": direct.intervals[1].upper
     }  # fmt: skip
-    assert estimate["model"]["meta"]["prior"] == {"low": 10.0, "high": 1000.0}
+    model = estimate["model"]
+    assert set(model) == {"directory", "reused", "settings", "calibration", "history",
+                          "stop_reason"}  # fmt: skip
+    assert model["settings"]["prior"] == [10.0, 1000.0]
+    assert estimate["files"] == [str(folder / "a.gen")]
     steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
     assert steps == [0, 2, 4]
     codes = {e["code"]: e for e in sent if e["event"] == "warning"}
     assert codes["training_cut_short"]["label"] == "a.gen"
+    told = [{k: v for k, v in e.items() if k != "event"} for e in sent if e["event"] == "warning"]
+    assert answer["warnings"] == told
+    assert (answer["format"], answer["version"]) == (1, neuralne.__version__)
+
+
+@pytest.mark.parametrize(
+    ("number", "older", "fix"),
+    [
+        (0, "NeuralNe 0.0.1 (message format 0) is older than the Python", "update the R package"),
+        (2, "neuralne {} (message format 1) is older than NeuralNe 0.0.1 (message format 2)",
+         "run install_neuralne() in R"),
+    ],
+)  # fmt: skip
+def test_another_message_format_stops_before_any_work(folder, monkeypatch, number, older, fix):
+    monkeypatch.setattr(neuralne, "cache_size", None, raising=False)  # calling it would fail
+    request, result = folder / "other-format.json", folder / "other-format-result.json"
+    # Refused for its format though the function is unknown too: another format may have new ones.
+    for function in ("cache_size", "new_in_that_format"):
+        request.write_text(json.dumps({**asked(function), "format": number}))
+        assert main(["run", str(request), str(result)]) == 1
+        answer = json.loads(result.read_text())
+        assert (answer["error"]["code"], answer["format"]) == ("version_mismatch", 1)
+        assert older.format(neuralne.__version__) in answer["error"]["message"]
+        assert fix in answer["error"]["message"]
+
+
+@pytest.mark.parametrize("number", [None, "1", [1], True, 1.5])
+def test_a_request_must_say_its_format(folder, number):
+    request, result = folder / "no-format.json", folder / "no-format-result.json"
+    request.write_text(json.dumps({**asked("cache_size"), "format": number}))
+    assert main(["run", str(request), str(result)]) == 1
+    error = json.loads(result.read_text())["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"].endswith(f"number of its message format, got {number!r}")
+
+
+def test_a_whole_number_may_have_a_decimal_point(folder, monkeypatch):
+    """As some JSON writers give it."""
+    monkeypatch.setattr(neuralne, "cache_size", lambda: {}, raising=False)
+    request, result = folder / "float.json", folder / "float-result.json"
+    request.write_text(json.dumps({**asked("cache_size"), "format": 1.0}))
+    assert main(["run", str(request), str(result)]) == 0
+
+
+def test_an_unknown_argument_names_both_versions(folder, capsys):
+    """An older or newer package with the same format may be the reason."""
+    message = ask(folder, capsys, "cache_size", speed=9)[1]["error"]["message"]
+    assert f"'speed' (from NeuralNe 0.0.1 to neuralne {neuralne.__version__})" in message
+
+
+def test_the_version_comes_with_the_message_format(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out == f"{neuralne.__version__} (message format 1)\n"
+
+
+def test_every_error_code_is_published():
+    assert {code for _, code in remote.ERRORS} | {"internal"} == set(neuralne.ERROR_CODES)
 
 
 @pytest.mark.parametrize(
@@ -103,8 +172,9 @@ def test_simulating_and_the_cache_by_request(folder, capsys):
 
 def test_a_request_that_makes_no_sense(folder, capsys):
     request, result = folder / "odd.json", folder / "odd-result.json"
-    not_named = '{"function": "cache_size", "arguments": 5}'
-    for text in ("[]", "{}", not_named, '{"function": null, "arguments": null}', "{"):
+    not_named = json.dumps({**asked("cache_size"), "arguments": 5})
+    nothing = json.dumps({**asked(None), "arguments": None})
+    for text in ("[]", "{}", not_named, nothing, "{"):
         request.write_text(text)
         assert main(["run", str(request), str(result)]) == 1
         assert json.loads(result.read_text())["error"]["code"] == "invalid_input"
@@ -114,7 +184,7 @@ def test_a_request_that_makes_no_sense(folder, capsys):
 
 def test_a_result_is_only_ever_this_runs_own_and_whole(folder, monkeypatch):
     request, result = folder / "own.json", folder / "own-result.json"
-    request.write_text(json.dumps({"function": "cache_size", "arguments": {}}))
+    request.write_text(json.dumps(asked("cache_size")))
     result.write_text("an old result")
 
     def cache_size():
@@ -122,7 +192,8 @@ def test_a_result_is_only_ever_this_runs_own_and_whole(folder, monkeypatch):
         return {}
 
     def replace(draft, target):
-        assert json.loads(draft.read_text()) == {"ok": True, "value": {}}
+        written = json.loads(draft.read_text())
+        assert (written["ok"], written["value"], written["warnings"]) == (True, {}, [])
         assert not target.exists()  # so what appears there is complete
         return renames(draft, target)
 
@@ -139,7 +210,7 @@ def test_other_packages_warnings_stay_out_of_the_callers_lines(folder, capsys, m
 
     monkeypatch.setattr(neuralne, "cache_size", cache_size, raising=False)
     request = folder / "other.json"
-    request.write_text(json.dumps({"function": "cache_size"}))
+    request.write_text(json.dumps(asked("cache_size")))
     with warnings.catch_warnings():
         warnings.simplefilter("always")
         assert main(["run", str(request), str(folder / "other-result.json")]) == 0
@@ -205,7 +276,14 @@ def test_simulate_and_check_on_the_command_line(folder, capsys):
     path = str(folder / "sim.gen")
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
                  "--linkage", "2-4"]) == 0  # fmt: skip
-    assert "\tNe " in capsys.readouterr().out
+    header, row = (line.split("\t") for line in capsys.readouterr().out.splitlines())
+    assert (header, row[:2]) == (["data", "ne", "realized_ne"], [path, "50"])
+    assert 20 < float(row[2]) < 120
+    assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
+                 "--markers", "microsatellites"]) == 0  # fmt: skip
+    assert "[microsatellites]" in Path(path).read_text()
+    assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12"]) == 0
+    capsys.readouterr()
     assert main(["check", path, "-n", "20"]) == 0
     assert capsys.readouterr().out.startswith("dataset\tstatistic\t")
 
@@ -241,7 +319,7 @@ def test_stopping_leaves_no_process_behind(folder, linkage, line, way, status):
     training = {**QUICK, "max_steps": None, "patience": 10**9}
     arguments = {"files": str(folder / "a.gen"), "training": training, "linkage": linkage,
                  "cache_dir": str(folder / f"long-{linkage}-{status}")}  # fmt: skip
-    request.write_text(json.dumps({"function": "train_ne_model", "arguments": arguments}))
+    request.write_text(json.dumps(asked("train_ne_model", **arguments)))
     command = [sys.executable, "-m", "neuralne", "run", request, result, "--stop-with-parent"]
     # In a session of its own, whose number then finds the workers too.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

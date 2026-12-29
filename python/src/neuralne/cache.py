@@ -173,18 +173,16 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
 
     Returns:
         A row for each model, oldest first: its folder, when it was trained, what it was trained
-        for, why training stopped, and its size in bytes.
+        for (generations count from the first sample), why training stopped, and its size in bytes.
     """
-    columns = ["directory", "created", "sample_sizes", "n_loci", "generation_gaps", "prior",
+    columns = ["directory", "created", "sample_sizes", "n_loci", "generations", "prior",
                "stop_reason", "bytes"]  # fmt: skip
     rows = []
     with listening():
         models = list(_models(cache_root(cache_dir)))
     for home, model in models:
-        design = model.meta["design"]
-        rows.append((str(model.directory), model.meta["created"], tuple(design["sample_sizes"]),
-                     design["n_loci"], tuple(design["gaps"]), model.prior,
-                     model.stop_reason, _size(home)))  # fmt: skip
+        asked = [model.settings[name] for name in columns[1:6]]
+        rows.append((str(model.directory), *asked, model.stop_reason, _size(home)))
     table = pd.DataFrame(rows, columns=columns)
     return table.sort_values(["created", "directory"], ignore_index=True)
 

@@ -40,6 +40,17 @@ def test_every_logged_warning_is_handled_or_ignored():
     assert unused == []
 
 
+def test_every_warning_code_is_published():
+    direct = {
+        ast.literal_eval(node.args[0])
+        for path in SOURCE.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "warn"
+        and isinstance(node.args[0], ast.Constant)
+    }  # fmt: skip
+    assert direct | {code for code, _ in events.WARNINGS.values()} == set(neuralne.WARNING_CODES)
+
+
 def test_every_explanation_takes_the_values_logged():
     numbers = (3, 7, 60.0, "x", "y", 6)
     for module, text, n_values in warning_formats():
@@ -259,3 +270,23 @@ def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     path = tmp_path / "odd.gen"
     path.write_bytes(b"caf\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
     assert read_genepop(path).title == "café \ufffd"
+
+
+@pytest.mark.parametrize(("largest", "n_loci"), [(2, 1), (4, 10), (101, 4)])
+def test_snps_with_loci_of_three_alleles_are_warned_about(tmp_path, largest, n_loci):
+    """Regression: one such locus made the whole file microsatellites, and nothing said so."""
+    codes = np.random.default_rng(3).integers(largest - 1, largest + 1, (20, 10, 2))
+    codes[0, :n_loci, 0] = largest - 2 or 3
+    path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
+    (dataset,), found = caught(load_datasets, path)
+    (warning,) = [w for w in found if w.code == "maybe_snps"]
+    assert warning.label == "s.gen"
+    assert f"{n_loci} of 10 loci have more than two alleles" in warning.message
+    assert dataset.data.loci[0] in warning.message
+    assert not caught(load_datasets, path, markers="microsatellites")[1]
+
+
+def test_ordinary_microsatellites_are_not_taken_for_snps(tmp_path):
+    codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
+    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
+    assert "maybe_snps" not in [w.code for w in caught(load_datasets, path)[1]]

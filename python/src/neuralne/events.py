@@ -30,8 +30,8 @@ class NeWarning(Warning):
     Most come from the package's log messages, so `logging.disable()` silences them.
 
     Attributes:
-        code: What kind of warning it is, such as "loci_dropped". Codes stay the same when the
-            wording changes.
+        code: What kind of warning it is, such as "loci_dropped": `WARNING_CODES` lists them.
+            Codes stay the same when the wording changes.
         label: The file or population it is about, or "".
         message: The explanation.
     """
@@ -148,7 +148,7 @@ IGNORED = {
     "%d chromosomes is outside": "for networks the public functions don't train",
     "Sample %d: %d individual(s) miss over": "for a missing-data model that is not offered",
     "%s = %.4g is outside the simulations": "check_data returns this as a table",
-    "Training stream uses VALIDATION_SEED": "the public functions refuse that seed",
+    "Training stream uses VALIDATION_SEED": "check_seed refuses that seed",
     "Replay after a resume": "a detail of resuming",
     "Cannot deregister DataLoader workers": "a detail of stopping",
     "Skipping dataset %d of seed %d": "logged in another process; training goes on without it",

@@ -2,6 +2,7 @@
 
 import logging
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from numbers import Integral
@@ -19,12 +20,14 @@ from neuralne.datasets import (
     Dataset,
     Markers,
     filter_dataset,
-    generation_gaps,
+    gaps_between,
     load_datasets,
     read_datasets,
+    sampling_times,
 )
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
+from neuralne.estimators.npe import sizes_in_range
 from neuralne.events import Listener, about, listening, warn
 from neuralne.io import from_alleles, from_counts, is_microsat, write_genepop
 from neuralne.io.describe import describe
@@ -33,6 +36,7 @@ from neuralne.results import (
     NeInterval,
     NeModel,
     SimulatedGenepop,
+    outside_prior,
     posterior_quantiles,
 )
 from neuralne.settings import (
@@ -42,6 +46,7 @@ from neuralne.settings import (
     Sampling,
     TrainingOptions,
     cache_root,
+    check_seed,
     linkage_fields,
     plan_model,
 )
@@ -58,6 +63,10 @@ Model = NeModel | str | Path
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = {"max_seconds": "max_time", "max_steps": "max_steps"}
+
+# More of a posterior than this beyond one of the prior's limits is worth a warning: it is where
+# the end of the usual 95 % interval would have been outside too.
+NOTABLE_TAIL = 0.025
 
 
 # FIXME_AI
@@ -114,7 +123,10 @@ def estimate_ne(
             model is trained at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
             file with columns `locus` and `chromosome`.
-        prior: Smallest and largest Ne considered.
+        prior: Smallest and largest population size to simulate. The posterior of Ne is cut off
+            there, with a warning if a notable part of it lay outside. The Ne of a simulated
+            population varies a little around its size, so set the limits well beyond the values
+            you think likely.
         maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
             and no filter for microsatellites.
         min_sample_size: Smallest sample size the model should also cover, or "exact" to train
@@ -126,7 +138,7 @@ def estimate_ne(
             linked loci are simulated before training starts, which takes extra time: lower
             `max_sims` to shorten it.
         cores: Processor cores to use.
-        seed: Seed of the simulations and the network.
+        seed: Seed of the simulations and the network, a whole number from 0 to 2147483647.
         training: Other training options.
         cache: Use a model already trained with these settings, if one suits the data. A model
             trained with `min_sample_size` also suits smaller samples, down to that size, in
@@ -144,6 +156,7 @@ def estimate_ne(
         ValueError: If the data or a setting can't be used; the message says why.
     """
     levels = _levels(ci)
+    seed = check_seed(seed)
     with listening(progress):
         if model is not None:
             return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
@@ -216,6 +229,7 @@ def train_ne_model(
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
     """
+    seed = check_seed(seed)
     with listening(progress):
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
         settings = ModelSettings(
@@ -266,16 +280,27 @@ def check_data(
         maf: As for `estimate_ne`.
         founders: As for `estimate_ne`.
         n: Datasets to simulate.
-        seed: Seed of the simulations.
+        seed: Seed of the simulations, a whole number from 0 to 2147483647.
 
     Returns:
         A row for each statistic of each dataset: its value, the fraction of simulations below it
-        (`percentile`, from 0 to 1, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
-        (`q01` to `q99`), and whether it falls outside them.
+        (`fraction_below`, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
+        (`q01` to `q99`), and whether it falls outside them. The number of the sample, or of the
+        two compared, follows a statistic's name, as in `he[1]` and `fb[1-2]`:
+
+        - `he`, `ho`: expected and observed heterozygosity; `fis`: 1 - ho / he
+        - `missing`: share of genotypes missing
+        - `maf`: mean frequency of the rarer allele (SNPs)
+        - `r2`: linkage disequilibrium between loci (SNPs)
+        - `het_only`: share of loci whose rarer allele is oddly never homozygous (SNPs)
+        - `alleles`: alleles per locus (microsatellites)
+        - `fb`: change in allele frequencies between samples (SNPs)
+        - `kin`: closest relationship to the earlier sample, on average (SNPs)
 
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
     """
+    seed = check_seed(seed)
     settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
     tables = []
     with listening():
@@ -287,7 +312,8 @@ def check_data(
                 )
             table.insert(0, "dataset", dataset.label)
             tables.append(table)
-    return pd.concat(tables, ignore_index=True)
+    # Renamed as a percentile is out of 100.
+    return pd.concat(tables, ignore_index=True).rename(columns={"percentile": "fraction_below"})
 
 
 # FIXME_AI
@@ -298,7 +324,7 @@ def simulate_genepop(
     *,
     generations: Sequence[int] | None = None,
     sampling: Literal["I", "II"] = "I",
-    alleles: int | Sequence[int] | None = None,
+    markers: Literal["snps", "microsatellites"] = "snps",
     missing_rate: float = 0.0,
     linkage: Linkage = "unlinked",
     maf: float | None = None,
@@ -310,17 +336,19 @@ def simulate_genepop(
     **AI-written draft, awaiting review.**
 
     Args:
-        ne: Population size to simulate. The realized Ne varies a little around it.
+        ne: Population size to simulate, at least 2. Half are female and half male, so it is
+            rounded to the nearest even number, and an odd number up. The realized Ne varies a
+            little around it.
         sample_size: Individuals sampled, or one number for each sample over time.
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
         sampling: "I" if those sampled can be among the next generation's parents, "II" if not.
-        alleles: Any number, or one for each locus, simulates microsatellites in place of SNPs.
-            How many alleles a locus has is left to chance: the number itself is not used yet.
+        markers: What to simulate: "snps", or "microsatellites", whose number of alleles is left
+            to chance.
         missing_rate: Chance that a genotype is missing.
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
-        seed: Seed of the simulation.
+        seed: Seed of the simulation, a whole number from 0 to 2147483647.
         path: Genepop file to write.
 
     Returns:
@@ -329,12 +357,18 @@ def simulate_genepop(
     Raises:
         ValueError: If a setting can't be used; the message says why.
     """
+    seed = check_seed(seed)
+    if markers not in TAGS:
+        raise ValueError(f"markers must be 'snps' or 'microsatellites', got {markers!r}")
+    if not 2 <= ne < math.inf:
+        raise ValueError(f"ne must be at least 2, and finite, got {ne}")
     sizes = (sample_size,) if isinstance(sample_size, Integral) else tuple(sample_size)
     if generations is None and len(sizes) > 1:
         raise ValueError("several sample sizes are samples over time: give their generations")
-    gaps = () if generations is None else generation_gaps(generations, len(sizes))
-    counts = (alleles,) * n_loci if isinstance(alleles, Integral) else tuple(alleles or ())
-    design = SamplingDesign(sizes, n_loci, gaps, counts)
+    times = () if generations is None else sampling_times(generations, len(sizes))
+    # The numbers of alleles only say that these are microsatellites: the simulator draws its own.
+    alleles = (2,) * n_loci if markers == "microsatellites" else ()
+    design = SamplingDesign(sizes, n_loci, gaps_between(times), alleles)
     if linkage != "unlinked" and isinstance(linkage, str | Path):
         raise ValueError("a simulation has no loci to look up in a map: give linkage as a number")
     linked = linkage_fields(linkage, [])
@@ -348,13 +382,15 @@ def simulate_genepop(
         **linked,
     )
     with listening():
-        dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
+        # The simulator itself would round an odd size to a multiple of four.
+        size = 2 * math.floor(ne / 2 + 0.5)
+        dataset = simulate_dataset(design, size, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
     # The tag tells whoever reads the file, since the alleles alone may not.
-    tag = TAGS["microsatellites" if design.is_microsat else "snps"]
-    data = replace(data, title=f"Simulated by neuralne {tag}", microsat=design.is_microsat)
+    title = f"Simulated by neuralne {TAGS[markers]}"
+    data = replace(data, title=title, microsat=design.is_microsat)
     written = None if path is None else write_genepop(path, data)
-    return SimulatedGenepop(data, dataset.ne, dataset.nominal_ne, written)
+    return SimulatedGenepop(data, ne, dataset.ne, written)
 
 
 def _estimate_with(
@@ -379,15 +415,18 @@ def _estimate_with(
         One estimate for each dataset.
     """
     datasets = read_datasets(files, generations, markers)
-    out = []
+    ready = []
     for dataset, trained in zip(datasets, _given(model, len(datasets)), strict=True):
         _same_markers(dataset, trained)
         # The data must be filtered as the model's simulations were.
-        maf = trained.meta["simulator"]["maf"]
-        kept = filter_dataset(dataset, maf, missing_cutoff)
+        kept = filter_dataset(dataset, trained.meta["simulator"]["maf"], missing_cutoff)
+        _same_design(kept, trained)
+        ready.append((kept, trained))
+    out = []
+    for dataset, trained in ready:
         with about(dataset.label):
             _warn_if_cut_short(trained)
-            out.append(_estimate(kept, trained, levels))
+            out.append(_estimate(dataset, trained, levels))
     return out
 
 
@@ -409,6 +448,53 @@ def _same_markers(dataset: Dataset, model: NeModel) -> None:
             f"on {kinds[trained]}: use another model or, if the loci are {kinds[trained]}, set "
             "markers"
         )
+
+
+def _same_design(dataset: Dataset, model: NeModel) -> None:
+    """Refuse a model trained for other sample sizes, loci or sampling times.
+
+    Args:
+        dataset: The data, filtered as the model's simulations were.
+        model: The model given for them.
+
+    Raises:
+        ValueError: If the model does not take these data.
+    """
+    trained = model.meta["design"]
+    with about(dataset.label):
+        data = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
+        low = model.meta["simulator"]["min_sample_size"]
+        wrong = []
+        if not sizes_in_range(data.sample_sizes, trained["sample_sizes"], low):
+            smallest = f", or down to {low}" if low else ""
+            wrong.append(f"samples of {_listed(trained['sample_sizes'])} individuals{smallest}, "
+                         f"not {_listed(data.sample_sizes)}")  # fmt: skip
+        if data.n_loci != trained["n_loci"]:
+            wrong.append(f"{trained['n_loci']} variable loci, not {data.n_loci}")
+        if len(data.gaps) == len(trained["gaps"]) and list(data.gaps) != list(trained["gaps"]):
+            wrong.append(f"samples {_listed(trained['gaps'])} generations apart, "
+                         f"not {_listed(data.gaps)}")  # fmt: skip
+        if wrong:
+            raise ValueError(f"{dataset.label}: the model was trained for {'; '.join(wrong)}: "
+                             "train a model for these data")  # fmt: skip
+        pairs = zip(data.alleles, trained["alleles"], strict=True)
+        if fewer := sum(k < expected for k, expected in pairs):
+            warn("fewer_alleles", f"{fewer} of {data.n_loci} loci have fewer alleles than the "
+                 "model was trained for: if it was trained for other loci, train a model for "
+                 "these data")  # fmt: skip
+
+
+def _listed(numbers: Sequence[int]) -> str:
+    """Numbers as they are written in a sentence.
+
+    Args:
+        numbers: One or more.
+
+    Returns:
+        Such as "20" or "20, 25 and 30".
+    """
+    *first, last = map(str, numbers)
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
@@ -504,7 +590,6 @@ def _train(
             raise ValueError(f"max_time must be above 0, or None for no limit, got {max_time}")
         max_time = None if math.isinf(max_time) else max_time
     root = cache_root(cache_dir)
-    seed = int(seed)
     request = describe_request(plan, options, max_time, seed)
     remove_outdated(root)
     if cache and (found := find_model(root, request)):
@@ -548,6 +633,21 @@ def _warn_if_cut_short(model: NeModel) -> None:
              "estimate may be less precise than it could be, so allow more")  # fmt: skip
 
 
+def _warn_if_cut_at_prior(posterior: dict[str, list[float]], prior: tuple[float, float]) -> None:
+    """Warn if cutting the posterior off at the prior's limits changes it notably.
+
+    Args:
+        posterior: The posterior of log10 Ne before it is cut off.
+        prior: Smallest and largest Ne.
+    """
+    sides = zip(outside_prior(posterior, prior), ("below", "above"), prior, strict=True)
+    cut = [f"{share:.0%} {way} {limit:g}" for share, way, limit in sides if share > NOTABLE_TAIL]
+    if cut:
+        warn("posterior_cut_at_prior", f"cut off the part of the posterior outside the prior's "
+             f"limits ({' and '.join(cut)}): Ne may lie there too, so consider a wider "
+             "prior")  # fmt: skip
+
+
 def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
     """Estimate Ne for one dataset with a trained model.
 
@@ -565,25 +665,31 @@ def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> Ne
         "means": result.raw["means_log10"],
         "sds": result.raw["sds_log10"],
     }
+    _warn_if_cut_at_prior(posterior, model.prior)
     tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
-    ends = posterior_quantiles(posterior, tails)
+    median, *ends = posterior_quantiles(posterior, [0.5, *tails], model.prior)
     described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
     simulator = model.meta["simulator"]
     if described.missing_rate and not simulator["missing_rate"] and not simulator["missing_range"]:
         warn("missing_rate_outside_model", f"{described.missing_rate:.1%} of genotypes are "
              "missing, but the model was trained on complete data: treat the estimate with "
              "caution")  # fmt: skip
+    # Counted, not looked up, as a file can repeat a locus name.
+    dropped_loci = Counter(dataset.data.loci) - Counter(described.loci)
     return NeEstimate(
         label=dataset.label,
-        estimate=result.estimate,
+        files=dataset.files,
+        estimate=median,
         intervals=tuple(
             NeInterval(level, ends[2 * i], ends[2 * i + 1]) for i, level in enumerate(levels)
         ),
         posterior=posterior,
         sample_sizes=described.design.sample_sizes,
         n_loci=described.design.n_loci,
-        gaps=dataset.gaps,
+        generations=dataset.generations,
         missing_rate=described.missing_rate,
+        missing_cutoff=dataset.missing_cutoff,
         dropped=dataset.dropped,
+        dropped_loci=tuple(dropped_loci.elements()),
         model=model,
     )

@@ -26,7 +26,7 @@ def snps():
 def temporal():
     rng = np.random.default_rng(2)
     samples = [rng.integers(0, 3, (n, 30)).astype(np.int8) for n in (20, 15)]
-    return Dataset("two", from_counts(samples), (4,), 0.05)
+    return Dataset("two", from_counts(samples), (0, 4), 0.05)
 
 
 @pytest.fixture

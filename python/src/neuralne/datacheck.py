@@ -18,7 +18,7 @@ Statistics, per sample k (suffix `[k]`, 1-based):
   HET_ONLY_EXPECTED of them (n q²): rare alleles called heterozygous in individuals without
   them raise it, at a smaller share of affected loci than FIS, averaged over all loci, picks up;
 - microsatellites only: `alleles`, mean alleles per locus;
-- temporal SNP designs: `fc[k-(k+1)]`, mean standardised allele-frequency change
+- temporal SNP designs: `fb[k-(k+1)]`, mean standardised allele-frequency change
   (p_k - p_{k+1})² / (p̄ (1 - p̄)) between consecutive samples (Nei & Tajima 1981, eq. 13:
   their F_b, not their Fc);
   `kin[k-(k+1)]`, cross-sample kinship: each later individual's largest genomic relationship
@@ -208,10 +208,10 @@ def dataset_statistics(samples: list[np.ndarray]) -> dict[str, float]:
             p2, _ = _snp_frequencies(samples[k + 1])
             mean = (p1 + p2) / 2
             with np.errstate(invalid="ignore", divide="ignore"):
-                fc = (p1 - p2) ** 2 / (mean * (1 - mean))
-            fc = fc[np.isfinite(fc)]
+                fb = (p1 - p2) ** 2 / (mean * (1 - mean))
+            fb = fb[np.isfinite(fb)]
             # No usable locus gives NaN, which the check then flags as outside.
-            stats[f"fc[{k + 1}-{k + 2}]"] = float(fc.mean()) if fc.size else np.nan
+            stats[f"fb[{k + 1}-{k + 2}]"] = float(fb.mean()) if fb.size else np.nan
             stats[f"kin[{k + 1}-{k + 2}]"] = cross_kinship(samples[k], samples[k + 1])
     return stats
 

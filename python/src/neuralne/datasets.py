@@ -34,16 +34,25 @@ class Dataset:
     Attributes:
         label: What the estimate is of, for messages and results.
         data: One population block per sample, in time order.
-        gaps: Generations between consecutive samples (empty for one sample).
+        generations: When each sample was taken (empty for one sample).
         maf: Minor-allele frequency filter the model trains with and the data are held to.
         dropped: Per sample, the names of individuals left out for missing genotypes.
+        missing_cutoff: The missing fraction above which they were.
+        files: The files the data came from.
     """
 
     label: str
     data: GenepopData
-    gaps: tuple[int, ...]
+    generations: tuple[int, ...]
     maf: float
     dropped: tuple[tuple[str, ...], ...] = ()
+    missing_cutoff: float = 1.0
+    files: tuple[Path, ...] = ()
+
+    @property
+    def gaps(self) -> tuple[int, ...]:
+        """Generations between consecutive samples (empty for one sample)."""
+        return gaps_between(self.generations)
 
     @property
     def samples(self) -> list[np.ndarray]:
@@ -110,8 +119,8 @@ def read_datasets(
         with about(label):
             # Settled from all the samples together: each file alone may show only two alleles.
             data = _marked(_same_loci(read), label, [data.title for _, data in read], markers)
-        gaps = generation_gaps(generations, len(data.populations))
-        return [Dataset(label, data, gaps, 0.0)]
+        times = sampling_times(generations, len(data.populations))
+        return [Dataset(label, data, times, 0.0, files=tuple(paths))]
     out = []
     for path, whole in read:
         with about(path.name):
@@ -121,7 +130,7 @@ def read_datasets(
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
             label = f"{path.name}, population {k + 1}" if many else path.name
             one = replace(data, populations=[block], names=[names])
-            out.append(Dataset(label, one, (), 0.0))
+            out.append(Dataset(label, one, (), 0.0, files=(path,)))
     return out
 
 
@@ -141,14 +150,19 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
         ValueError: If they are said to be SNPs, but a locus has more than two alleles.
     """
     microsat = _stated(label, titles, markers)
-    if microsat is None:
-        return replace(data, microsat=is_microsat(data))
     pooled = np.concatenate(data.populations)
     many = [
         locus
         for j, locus in enumerate(data.loci)
         if len(np.setdiff1d(pooled[:, j], [0])) > 2  # 0 is a missing allele
     ]
+    if microsat is None:
+        # SNP files have allele codes of 1 to 4.
+        if many and (2 * len(many) < len(data.loci) or pooled.max() <= 4):
+            warn("maybe_snps", f"read as microsatellites, as {len(many)} of {len(data.loci)} loci "
+                 f"have more than two alleles, such as {many[0]!r}, but the data look like SNPs: "
+                 "if they are, remove those loci from the file; if not, set markers")  # fmt: skip
+        return replace(data, microsat=is_microsat(data))
     if microsat and not many:
         warn("all_biallelic", "treated as microsatellites as asked, but no locus has more than two "
              "alleles: check that they are not SNPs")  # fmt: skip
@@ -209,15 +223,15 @@ def _maf(data: GenepopData, maf: float | None) -> float:
     return 0.0 if is_microsat(data) else DEFAULT_SNP_MAF
 
 
-def generation_gaps(generations: Sequence[int], n_samples: int) -> tuple[int, ...]:
-    """Generations between consecutive samples.
+def sampling_times(generations: Sequence[int], n_samples: int) -> tuple[int, ...]:
+    """The generations samples were taken in, checked.
 
     Args:
         generations: When each sample was taken.
         n_samples: Samples in the data.
 
     Returns:
-        One gap fewer than there are samples.
+        The same, as plain whole numbers.
 
     Raises:
         ValueError: If the generations are not whole, increasing, one per sample and at least two.
@@ -230,10 +244,22 @@ def generation_gaps(generations: Sequence[int], n_samples: int) -> tuple[int, ..
         raise ValueError("generations is for samples taken at different times: give at least two")
     if any(int(g) != g for g in generations):
         raise ValueError(f"generations must be whole numbers, got {list(generations)}")
-    gaps = tuple(int(b) - int(a) for a, b in pairwise(generations))
-    if min(gaps) < 1:
+    times = tuple(int(g) for g in generations)
+    if min(gaps_between(times)) < 1:
         raise ValueError(f"generations must increase from sample to sample, got {generations}")
-    return gaps
+    return times
+
+
+def gaps_between(generations: Sequence[int]) -> tuple[int, ...]:
+    """Generations between consecutive samples.
+
+    Args:
+        generations: When each sample was taken.
+
+    Returns:
+        One fewer than there are samples; empty for none or one.
+    """
+    return tuple(later - earlier for earlier, later in pairwise(generations))
 
 
 def _same_loci(read: list[tuple[Path, GenepopData]]) -> GenepopData:
@@ -309,4 +335,4 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
                 people = "individual" if len(out) == 1 else "individuals"
                 warn("individuals_dropped", f"left out {len(out)} {people}{sample}, missing over "
                      f"{missing_cutoff:.0%} of their loci: {', '.join(out)}")  # fmt: skip
-    return replace(dataset, data=kept, maf=maf, dropped=names)
+    return replace(dataset, data=kept, maf=maf, dropped=names, missing_cutoff=missing_cutoff)
