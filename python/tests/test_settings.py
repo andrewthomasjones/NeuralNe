@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
 from neuralne.datasets import Dataset
 from neuralne.io import from_alleles, from_counts
@@ -211,7 +212,8 @@ def test_training_options_are_checked(snps):
     for name, bad in (("n_calibration", 0), ("n_validation", 0), ("max_steps", 0), ("patience", 0),
                       ("eval_every", 1.5), ("batch_size", 0), ("lr_cuts", -1), ("lr_factor", 1),
                       ("learning_rate", 0), ("learning_rate", "fast"), ("grad_clip", 0),
-                      ("device", "gpu"), ("resume", "no")):  # fmt: skip
+                      ("device", "gpu"), ("device", torch.device("cuda:0")),
+                      ("resume", "no")):  # fmt: skip
         with pytest.raises(ValueError, match=f"^{name} must be"):
             TrainingOptions(**{name: bad})
     with pytest.raises(ValueError, match="can't 'permute' linked loci"):
