@@ -362,7 +362,10 @@ class ScalarBranch(nn.Module):
     (eq. 5). Unlike theirs, r^2 is over a sample of the locus pairs and given as the log of its
     excess over 1/S; Fis is one minus the ratio of the mean heterozygosities, not the mean of
     each locus's ratio; homozygosity is a share of the loci typed, not a count, and its variance is
-    divided by S, not S - 1. Mean observed heterozygosity is added.
+    divided by S, not S - 1. Mean observed heterozygosity is added. r is standardised by the
+    Hardy-Weinberg variance 2p(1 - p), without eq. 5's departure terms, so that r^2 is about 1/S
+    without drift. For microsatellites the same formulas run over allele-indicator columns, not
+    loci, so they are per-allele analogues, and some r^2 pairs are two alleles of one locus.
 
     With `map_input`, excess r^2 is also given separately for pairs on different chromosomes
     (free of physical linkage, the signal of the LD method) and on the same chromosome.
@@ -442,7 +445,8 @@ class DriftBranch(nn.Module):
         x, y = a.freq, b.freq  # (B, L)
         z = (x + y) / 2
         het = (z * (1 - z)).clamp(min=1e-4)
-        # Per-locus standardised change; without drift it is about `sampling`, below (Waples 1989).
+        # Per-locus standardised change; without drift it is about `sampling`, below (Nei & Tajima
+        # 1981, eq. 14; Waples 1989).
         f_locus = (x - y).pow(2) / het
         n_a, n_b = a.n_obs, b.n_obs  # (B, L) called individuals
         sampling = 1 / (2 * n_a) + 1 / (2 * n_b)

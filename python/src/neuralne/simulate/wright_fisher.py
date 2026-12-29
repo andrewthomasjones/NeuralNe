@@ -870,6 +870,8 @@ def neutral_frequencies(
 ) -> np.ndarray:
     """Allele frequencies from the standard neutral site-frequency spectrum (Fu 1995, eq. 1).
 
+    Fu credits this expectation to Ewens (1979).
+
     Args:
         n_copies: Gene copies in the founder population (2N).
         n_loci: Number of loci.
