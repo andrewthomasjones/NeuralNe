@@ -118,15 +118,16 @@ test_that("both packages use the same message format", {
   expect_identical(sub("^[^=]*= *([0-9]+).*$", "\\1", line), as.character(message_format))
 })
 
-test_that("Python does not see R's library folders or thread limits, but does see the user's folders", {
-  ours <- file.path(R.home(), "lib")
-  kept <- python_environment(c(
-    PATH = "/bin", R_JAVA_LD_LIBRARY_PATH = "/java", LD_LIBRARY_PATH = paste0(ours, ":/mine:/java"),
-    DYLD_FALLBACK_LIBRARY_PATH = ours, OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", MY_OMP_X = "kept"
-  ))
-  expect_identical(kept, c(
-    PATH = "/bin", R_JAVA_LD_LIBRARY_PATH = "/java", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept"
-  ))
+test_that("Python does not see R's thread limits or library folders, but a user's own sees theirs", {
+  inherited <- c(
+    PATH = "/bin", LD_LIBRARY_PATH = paste0(file.path(R.home(), "lib"), ":/mine"),
+    DYLD_FALLBACK_LIBRARY_PATH = file.path(R.home(), "lib"), OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1",
+    MY_OMP_X = "kept"
+  )
+  expect_identical(python_environment(TRUE, inherited), c(PATH = "/bin", MY_OMP_X = "kept"))
+  expect_identical(
+    python_environment(FALSE, inherited), c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept")
+  )
 })
 
 test_that("the real Python package answers", {

@@ -61,31 +61,31 @@ python_command <- function(python) {
   return(c(python, "-I", "-X", "utf8", "-u", "-m", "neuralne"))
 }
 
-# The environment variables for Python. R adds its own folders to where libraries are looked for, and
-# a session may limit threads, for R's sake: Python must see neither.
-python_environment <- function(inherited = Sys.getenv()) {
+# The environment variables for Python. R adds folders to where libraries are looked for, and a
+# session may limit threads, for R's sake: neither is meant for Python. Our own Python needs no such
+# folders at all, but one of the user's may, as on a cluster, so that only loses those inside R.
+python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
   kept <- stats::setNames(as.character(inherited), names(inherited))
-  java <- strsplit(kept["R_JAVA_LD_LIBRARY_PATH"], ":", fixed = TRUE)[[1L]]
   for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
     folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
-    folders <- folders[nzchar(folders) & !startsWith(folders, R.home()) & !folders %in% java]
-    kept[name] <- paste(folders, collapse = ":") # the user's own, which a cluster's Python may need
+    folders <- folders[!ours & nzchar(folders) & !startsWith(folders, R.home())]
+    kept[name] <- paste(folders, collapse = ":")
   }
-  emptied <- endsWith(names(kept), "LIBRARY_PATH") & !nzchar(kept)
-  unwanted <- emptied | grepl("^(OMP|MKL|KMP|OPENBLAS)_", names(kept))
-  return(kept[!unwanted])
+  emptied <- names(kept) %in% c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH") & !nzchar(kept)
+  return(kept[!emptied & !grepl("^(OMP|MKL|KMP|OPENBLAS)_", names(kept))])
 }
 
 start_python <- function(python, files) {
   folder <- current_install()
-  if (!is.null(folder) && identical(python, python_in(folder))) {
+  ours <- !is.null(folder) && identical(python, python_in(folder))
+  if (ours) {
     mark_used(folder)
   }
   command <- python_command(python)
   return(processx::process$new(
     command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
     stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,
-    env = python_environment()
+    env = python_environment(ours)
   ))
 }
 

@@ -49,7 +49,8 @@ old one, so if it fails the old one still works.
 
 The folder is under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}. To use another one, set
 \code{options(NeuralNe.python_home = "folder")} before installing and in every
-session, for example in \code{.Rprofile}. To remove it, delete the folder.
+session, for example in \code{.Rprofile}. Choose a new or empty folder. To remove
+what was installed, delete the folder.
 
 The installer, 'uv', is found or downloaded by the reticulate package, which
 keeps it in a cache of its own.

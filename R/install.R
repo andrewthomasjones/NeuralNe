@@ -25,7 +25,8 @@ in_use_days <- 1L
 #' @section Where it goes:
 #' The folder is under [tools::R_user_dir()]. To use another one, set
 #' `options(NeuralNe.python_home = "folder")` before installing and in every
-#' session, for example in `.Rprofile`. To remove it, delete the folder.
+#' session, for example in `.Rprofile`. Choose a new or empty folder. To remove
+#' what was installed, delete the folder.
 #'
 #' The installer, 'uv', is found or downloaded by the reticulate package, which
 #' keeps it in a cache of its own.
@@ -165,7 +166,9 @@ ask_to_install <- function(gpu) {
 }
 
 # Install into a new folder, test it, then switch to it. Returns its Python.
-install <- function(wanted, gpu = FALSE, verbose = TRUE, call = rlang::caller_env()) {
+install <- function(
+  wanted, gpu = FALSE, verbose = getOption("NeuralNe.verbose", TRUE), call = rlang::caller_env()
+) {
   check_system(call = call)
   home <- python_home()
   folder <- file.path(home, basename(tempfile("ne-")))
@@ -175,7 +178,7 @@ install <- function(wanted, gpu = FALSE, verbose = TRUE, call = rlang::caller_en
   home <- normalizePath(home, winslash = "/")
   folder <- normalizePath(folder, winslash = "/")
   done <- FALSE
-  on.exit(if (!done) unlink(folder, recursive = TRUE), add = TRUE)
+  on.exit(if (!done) remove_install(folder), add = TRUE)
   check_space(home, install_size(gpu)[["disk"]], call)
   mark_used(folder)
 
@@ -310,6 +313,19 @@ remove_old_installs <- function(home) {
   folders <- folders[file.exists(file.path(folders, "used"))]
   used <- file.mtime(file.path(folders, "used"))
   old <- difftime(Sys.time(), used, units = "days") > in_use_days
-  unlink(folders[old & basename(folders) != basename(current_install(home))], recursive = TRUE)
+  for (folder in folders[old & basename(folders) != basename(current_install(home))]) {
+    remove_install(folder)
+  }
+  return(invisible(NULL))
+}
+
+# The mark goes last: Windows can't delete a program that is running, and without its mark what is
+# left would never be removed.
+remove_install <- function(folder) {
+  contents <- function() setdiff(list.files(folder, all.files = TRUE, no.. = TRUE), "used")
+  unlink(file.path(folder, contents()), recursive = TRUE)
+  if (length(contents()) == 0L) {
+    unlink(folder, recursive = TRUE)
+  }
   return(invisible(NULL))
 }

@@ -165,13 +165,29 @@ test_that("old installs are removed, unless current or used in the last day", {
   fake_install(home, "ne-1", days_old = 3.0)
   fake_install(home, "ne-2", days_old = 0.5)
   fake_install(home, "ne-3", current = TRUE, days_old = 3.0)
-  mine <- c("i386", "ne-2024", "new")
+  # Each has our kind of name or our mark, but not both.
+  mine <- c("i386", "ne-2024", "backup")
   for (name in mine) {
     dir.create(file.path(home, name))
     Sys.setFileTime(file.path(home, name), Sys.time() - 3.0 * 86400.0)
   }
+  file.create(file.path(home, "backup", "used"))
+  Sys.setFileTime(file.path(home, "backup", "used"), Sys.time() - 3.0 * 86400.0)
   remove_old_installs(home)
   expect_setequal(list.files(home), c("current.txt", "ne-2", "ne-3", mine))
+})
+
+test_that("an install that can't be removed whole keeps its mark, to be tried again", {
+  skip_on_os("windows")
+  skip_if(Sys.info()[["effective_user"]] == "root", "root can delete anything")
+  folder <- fake_install(local_home(), "ne-1")
+  locked <- dirname(python_in(folder))
+  Sys.chmod(locked, "500")
+  remove_install(folder)
+  expect_true(file.exists(file.path(folder, "used")))
+  Sys.chmod(locked, "700")
+  remove_install(folder)
+  expect_false(dir.exists(folder))
 })
 
 test_that("a new install must run, and use this package's message format", {
