@@ -116,7 +116,7 @@ def test_realized_ne_stays_n_after_enlarged_sampled_generation():
 
     Regression: the transition leaving the enlarged generation was scored with S parents (about
     113 for N = 20, S = 100), biasing temporal targets up. Every transition and the temporal
-    target must stay about N + 0.5 (two sexes, separate-sex Crow & Denniston).
+    target must stay about N + 0.5 (two sexes: Waples 2006, eq. 11).
     """
     rng = np.random.default_rng(7)
     design = SamplingDesign.temporal((100, 100), 50, (3,))

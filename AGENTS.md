@@ -219,7 +219,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    Git-ignored state (secrets, untracked data, `literature/` PDFs, caches, results stores) lives in
    the main checkout only; worktrees read it from there and never copy secrets. A new worktree first
    runs §8's setup command (`renv::restore()`, `uv sync`); if that fails, stop rather than install
-   anything outside the project. Remove a worktree once its branch is merged (`tidy.sh` reports leftovers).
+   anything outside the project. A worktree is removed once its branch is merged (item 11).
 3. **One TODO job per branch**, from an up-to-date `main`, named by the kind of work:
    `feature/<name>` for new behaviour, `fix/<name>` for a bug, `chore/<name>` for upkeep that
    changes no behaviour and
@@ -248,12 +248,24 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    non-trivial changes too. **A PR never weakens its own checks** without Andrew's OK: lowering
    the coverage floor; deleting, skipping or loosening tests; relaxing lint, CI or hook rules; or
    editing the agent specs and settings that enforce them. Its summary says so, and it waits for the OK whatever item 9 says.
+   **Private changes are reviewed too**: the private repository has no PRs, so each review also covers
+   its hooks, agent specs, settings and sync tool since the last one (its tag `reviewed`, moved once the
+   findings are dealt with; they are reported to Andrew, not in the public PR).
+   **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
+   "Citations for review" with, for each, the full reference, where and for what it is cited, and
+   whether the paper itself was read (§7). It lists every citation in each passage the PR touches, not
+   only those reworded, and any source the passage relies on without citing it; one not read is
+   listed as such. Work without a PR lists them in the message to Andrew.
+   **A PR that adds or changes a citation also gets a `maths-reviewer` run**, asked specifically whether the code matches
+   each cited publication mathematically. Its findings are dealt with and posted like the
+   `pr-reviewer`'s.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
 9. **Merge with `gh pr merge --merge`** (merge commits only, D-02), as a command of its own. Every PR waits for Andrew's OK before it is merged.
 10. **At most three open PRs.** At the cap, finish and merge before opening another.
 11. **After a merge**: post a queue update (the `queue-update` skill), check whether the merged branch got
-    further commits after the merge (if so they need their own PR), and stop your own background
-    tasks and subagents whose work is done: `tidy.sh` can't see them.
+    further commits after the merge (if so they need their own PR), stop your own background
+    tasks and subagents whose work is done (`tidy.sh` can't see them), and deal with any finished
+    worktree that `tidy.sh` reports: it removes the others itself.
 12. **Parallel work**: independent tasks touching disjoint files may run as parallel subagents in
     separate worktrees.
 13. **Open issues**: `tidy.sh` lists those no `TODO.md` job names, at each session start and after
@@ -298,13 +310,14 @@ session runs the agents.
 | `full-review` | Fable | when `tidy.sh` says one is due, or on demand | whole-repo review: code, documents' consistency, progress, CI cost |
 | `plan-auditor` | Fable | when a plan phase is finished | checks every plan item and decision is implemented, documented and working |
 | `chores` | Sonnet | when `tidy.sh` or `check-docs.sh` flags something, or on demand | report-only: exact doc and bibliography edits for the next PR; leftovers |
-| `maths-reviewer` | Fable (most capable) | on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
+| `maths-reviewer` | Fable (most capable) | every PR that adds or changes a citation (§4.7); on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
 | `after-action-report` | Fable | when the project (or a major phase) is complete | learnings to feed back into the project template |
 
 A review's findings become TODO jobs (with estimates) and plan/decision edits in a normal PR.
 They go at the front of the Queue (after any jobs they need), except those ranked low, which go
 where they can first start.
-Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) is over ~5 h.
+Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) is over ~5 h,
+except those §4.7 requires on a PR.
 
 ## 7. Literature
 
@@ -312,6 +325,9 @@ Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) 
   bibliography). `literature/references.bib` lists every file there in a `file` field, with full
   reference details and a `note` on the version held. Check it before searching for a paper.
 - Every new file in `literature/` gets an entry in the same PR (`dev/hooks/check-docs.sh` checks).
+- **A paper is read before it is cited**, and checked against what it is cited for; its details, its
+  abstract or another paper's summary are not enough. It is saved in `literature/`, and its
+  entry's `note` says when it was read and what it was found to say. If a paper can't be got, ask Andrew, who will supply it.
 
 ## 8. Commands
 

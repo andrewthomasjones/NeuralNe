@@ -198,7 +198,7 @@ class LDResult:
     pair_r2: np.ndarray
 
     def parametric(self, level: float) -> tuple[float, float]:
-        """Parametric interval: chi-square on r^2 with one degree of freedom per pair.
+        """Parametric interval: chi-square on r^2, one d.f. for each pair (Waples 2006, eq. 12).
 
         Args:
             level: Central coverage, e.g. 0.95.

@@ -17,8 +17,8 @@ class NetConfig:
         branches: Summary branches to use, a non-empty subset of `BRANCHES`:
             "ld" (learned LD over sampled locus pairs), "locus" (DeepSets over loci),
             "kinship" (eigen-spectrum of the genomic relationship matrix), "scalars"
-            (classic drift summaries). For temporal designs each is applied to every sample
-            with shared weights.
+            (the summary statistics of ONeSAMP 3.0, Hong et al. 2024). For temporal designs each
+            is applied to every sample with shared weights.
         temporal: Branches comparing consecutive samples, a subset of `TEMPORAL_BRANCHES`
             (ignored for one-sample designs): "drift" (per-locus allele-frequency change and
             an Fs'-like statistic modelled on Jorde & Ryman 2007), "cross" (singular values of

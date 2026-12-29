@@ -107,7 +107,10 @@ jobs:
 
   report:
     needs: [checks, R-CMD-check, python]
-    if: failure()
+    # Whatever kept a job from succeeding. failure() misses jobs that GitHub cancels, and conditions
+    # on what cancelled them were skipped when one never got a runner (run 52463875669, cause not
+    # known). So a run that a person cancels is reported too.
+    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

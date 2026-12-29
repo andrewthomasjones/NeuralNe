@@ -26,7 +26,7 @@ from neuralne.timing import TimingRecord, environment_info
 logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 2  # bump when the file layout changes (2: two-sex simulator, padded transitions)
-# Truth of age-structured batches: realized Ne by Hill's (1972, eq. 15) formula, over the
+# Truth of age-structured batches: realized Ne with overlapping generations, over the
 # cohorts that are the parents of the sampled individuals. Batches marked otherwise (or not at
 # all) are refused
 # on load.
