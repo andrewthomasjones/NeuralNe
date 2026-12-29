@@ -246,7 +246,7 @@ def test_transmit_is_a_fair_coin_per_locus():
     assert child.mean() == pytest.approx(0.5, abs=0.005)
 
 
-# ---- realized Ne (Jones, Ovenden & Wang 2016 principle) ------------------------------------
+# ---- realized Ne (Waples & Faulkner 2009) --------------------------------------------------
 
 
 def test_realized_ne_known_values():

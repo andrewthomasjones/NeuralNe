@@ -47,8 +47,8 @@ Model (Hong et al. 2024, G3 14:jkae153, after Tallmon et al. 2004)
   gamete pool, so no sampled individual is a parent of a later one. The truth is the same
   (realized Ne of the breeders; the extra offspring are left out of the offspring counts).
 
-Targets are realized, not nominal, Ne (Jones, Ovenden & Wang 2016, Heredity 117:217, after
-Waples & Faulkner 2009): realized Ne varies around N between generations, so each transition's
+Targets are realized, not nominal, Ne (Waples & Faulkner 2009, Mol Ecol 18:1834): realized Ne
+varies around N between generations, so each transition's
 demographic Ne is computed from the pedigree as Ne = (k N - 2) / (k - 1 + Vk / k) + 0.5 (Waples
 2006, eq. 11). The original is Crow & Denniston's (1988) inbreeding effective number for separate
 sexes (eq. 2), without the 0.5, which Waples adds because the ideal population allows selfing. Here
