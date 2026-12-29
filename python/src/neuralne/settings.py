@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-import platformdirs
 import torch
 
+from neuralne.cache import cache_root
 from neuralne.checks import as_path, choice, flag, number, pair, several, whole
 from neuralne.datasets import Dataset
 from neuralne.design import SamplingDesign
@@ -473,21 +473,3 @@ def check_computer(options: TrainingOptions, cores: int) -> None:
         raise OSError(f"the path of the temporary folder is too long for PyTorch: {folder}. Set "
                       "the environment variable TMPDIR to a folder with a path of at most "
                       f"{MAX_TEMPORARY_FOLDER} characters, or cores to 1")  # fmt: skip
-
-
-def cache_root(cache_dir: str | Path | None = None) -> Path:
-    """Where models, simulations and checkpoints are kept.
-
-    Args:
-        cache_dir: The folder to use ("~" is the home folder), or None for the user's cache folder.
-
-    Returns:
-        The folder, which may not exist yet.
-
-    Raises:
-        ValueError: If it is not a folder's path.
-    """
-    if cache_dir is not None:
-        # In full, as the folder of a model is returned and may be used from somewhere else.
-        return as_path("cache_dir", cache_dir).resolve()
-    return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))

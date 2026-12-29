@@ -5,10 +5,10 @@ The three data sources never overlap: training streams from `seed`, model select
 which played no part in training or choosing the weights.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
-import pickle
 import shutil
 import time
 from collections.abc import Sequence
@@ -20,7 +20,7 @@ import torch
 from neuralne.benchmark import score
 from neuralne.design import SamplingDesign
 from neuralne.estimators.npe import posterior_table
-from neuralne.io.files import save_torch
+from neuralne.io.files import DamagedFileError, read_torch, save_torch
 from neuralne.nets import NeNetwork, NetConfig
 from neuralne.provenance import git_commit
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -492,11 +492,13 @@ def simulated_pool(
             path = old_path
     if path.exists():
         try:
-            batches = torch.load(path)
-        except (RuntimeError, EOFError, OSError, pickle.UnpicklingError) as error:
+            batches = read_torch(path)
+        except (DamagedFileError, OSError) as error:
             logger.warning("Cached batches %s are unreadable (%s); simulating again", path, error)
         else:
             logger.info("Read %d cached batches from %s", len(batches), path)
+            with contextlib.suppress(OSError):  # a folder that can only be read
+                path.touch()  # simulations are kept by when they were last used
             return batches
     logger.info("Simulating %d datasets (seed %d) to cache", n_batches * batch_size, seed)
     # Simulated in chunks, each saved as it completes, so an interrupted pool resumes at its
@@ -512,8 +514,8 @@ def simulated_pool(
         if int(part.stem) != len(batches):
             break
         try:
-            batches += torch.load(part)
-        except (RuntimeError, EOFError, OSError, pickle.UnpicklingError) as error:
+            batches += read_torch(part)
+        except (DamagedFileError, OSError) as error:
             logger.warning("Pool part %s is unreadable (%s); simulating again", part, error)
             break
         logger.info("Read pool batches %d-%d from %s", int(part.stem), len(batches) - 1, part)

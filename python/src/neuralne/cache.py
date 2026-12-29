@@ -1,37 +1,34 @@
-"""The cache: find a trained model that suits the data, list what is kept, and tidy it up.
+"""The cache of trained models: where it is, what is kept, and tidying it up.
 
-Layout under the cache folder: `models/<key>/` (a model, with the settings it was asked for in
-`request.json`), `simulations/` and `checkpoints/`. The folder can be one the user chose, holding
-other files too, so only what matches these names is ever counted or removed.
+Layout under the cache folder: `v<COMPATIBILITY>/`, and in it `models/<key>/` (a model, with the
+settings it was asked for in `request.json`), `simulations/` and `checkpoints/`. The folder can be
+one the user chose, holding other files too, so only what matches these names is ever counted or
+removed. This module does not load PyTorch, so that listing and clearing are quick.
 """
 
 import contextlib
-import json
 import logging
 import os
 import re
 import shutil
 import time
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
 import pandas as pd
+import platformdirs
 
-from neuralne import __version__
-from neuralne.estimators.npe import sizes_in_range
+from neuralne import COMPATIBILITY
+from neuralne.checks import as_path
 from neuralne.events import listening
 from neuralne.results import NeModel
-from neuralne.settings import BUDGETS, ModelPlan, TrainingOptions, cache_root
-from neuralne.simulate import SimulatorConfig
-from neuralne.train.registry import REGISTRY_FORMAT
 
 logger = logging.getLogger(__name__)
 
 KINDS = ("models", "simulations", "checkpoints")
 REQUEST = "request.json"  # written last, so a folder that has one holds a finished model
-MAX_AGE_DAYS = 30  # for what is not reused, or only saves time if a run is repeated
+MAX_AGE_DAYS = 30  # for what this version can't use, or what only saves time if a run is repeated
+_VERSION = re.compile(r"v\d+")
 _NAMES = {
     "models": re.compile(r"[0-9a-f]{16}"),
     # `.partial` files are what an interrupted save leaves behind.
@@ -40,114 +37,61 @@ _NAMES = {
 }
 
 
-def describe_request(
-    plan: ModelPlan, options: TrainingOptions, max_time: float | None, seed: int
-) -> dict[str, Any]:
-    """The settings a model is asked for, as they are read back from the cache.
+def cache_root(cache_dir: str | Path | None = None) -> Path:
+    """Where models, simulations and checkpoints are kept.
 
     Args:
-        plan: The model.
-        options: Training options.
-        max_time: Longest training time in seconds, or None.
-        seed: The run's seed.
+        cache_dir: The folder to use ("~" is the home folder), or None for the user's cache folder.
 
     Returns:
-        Plain values, as JSON holds them.
+        The folder, which may not exist yet.
+
+    Raises:
+        ValueError: If it is not a folder's path.
     """
-    request = {
-        "plan": asdict(plan),
-        "training": asdict(options),
-        "max_time": max_time,
-        "seed": seed,
-    }
-    return json.loads(json.dumps(request))
+    if cache_dir is not None:
+        # In full, as the folder of a model is returned and may be used from somewhere else.
+        return as_path("cache_dir", cache_dir).resolve()
+    return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))
 
 
-def save_request(home: Path, request: dict[str, Any]) -> None:
-    """Record what a finished model was asked for, which makes it available for reuse.
-
-    A failure is only logged: the model itself is saved, and can be used by this call.
-
-    Args:
-        home: The model's folder in the cache.
-        request: From `describe_request`.
-    """
-    draft = home / f"{REQUEST}.{os.getpid()}"
-    try:
-        draft.write_text(json.dumps(request, indent=2), encoding="utf-8")
-        draft.replace(home / REQUEST)
-    except OSError as error:  # on Windows, another process may be reading the old record
-        logger.warning("Could not record the model in %s for reuse: %s", home, error)
-        draft.unlink(missing_ok=True)
-
-
-def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
-    """The trained model that suits a request best, if one does.
+def current_cache(root: Path) -> Path:
+    """The part of the cache that this version of the package uses.
 
     Args:
         root: The cache folder.
-        request: From `describe_request`.
 
     Returns:
-        The model whose sample sizes, then missing rate, are closest; None if none will do.
+        The folder, which may not exist yet.
     """
-    wanted = request["plan"]
-    suitable = []
-    for home, model in _models(root):
-        try:
-            kept = json.loads((home / REQUEST).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            logger.warning("Ignoring the cached model in %s: %s", home, error)
+    return root / f"v{COMPATIBILITY}"
+
+
+def finished_models(root: Path) -> Iterator[tuple[Path, NeModel]]:
+    """The finished models that this version of the package can use.
+
+    Args:
+        root: The cache folder.
+
+    Yields:
+        Each model's folder in the cache, and the model.
+    """
+    for home in _entries(current_cache(root), "models"):
+        if not (home / REQUEST).is_file():
             continue
-        if not is_outdated(model) and covers(kept, model.meta, request):
-            plan = kept["plan"]
-            extra = sum(plan["design"]["sample_sizes"]) - sum(wanted["design"]["sample_sizes"])
-            rate = plan["simulator"]["missing_rate"] - wanted["simulator"]["missing_rate"]
-            suitable.append(((extra, abs(rate), str(home)), model))
-    return min(suitable, key=lambda found: found[0])[1] if suitable else None
-
-
-def covers(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a trained model does for a request.
-
-    All that shapes the model must be the same, except where a model is known to work over a
-    range: sample sizes (if it was trained over a range of them) and the rate of missing genotypes.
-
-    Args:
-        kept: What the trained model was asked for.
-        meta: The trained model's own record.
-        wanted: What is asked for now.
-
-    Returns:
-        True if the model can be used.
-    """
-    return (
-        _fixed(kept) == _fixed(wanted)
-        and _covers_sizes(kept["plan"], wanted["plan"])
-        and _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"])
-        and _trained_enough(meta, wanted)
-    )
-
-
-def is_outdated(model: NeModel) -> bool:
-    """Whether a model was made by another version of the package.
-
-    Args:
-        model: The model.
-
-    Returns:
-        True if it should not be used again.
-    """
-    return (model.meta.get("registry_format"), model.meta.get("neuralne_version")) != (
-        REGISTRY_FORMAT,
-        __version__,
-    )
+        for record in home.glob("*/*/meta.json"):
+            if not (record.parent / "model.pt").is_file():
+                continue
+            try:
+                yield home, NeModel.load(record.parent)
+            except (OSError, ValueError) as error:  # removed or cut short by another process
+                logger.warning("Ignoring the cached model in %s: %s", home, error)
 
 
 def remove_outdated(root: Path) -> int:
-    """Delete old simulations and checkpoints, and old models from other versions of the package.
+    """Delete what was not used lately: simulations and checkpoints, and all of other versions.
 
-    A recent model from another version is kept: two installations may share the cache.
+    Recent entries of another version are kept: two installations may share the cache.
 
     Args:
         root: The cache folder.
@@ -156,9 +100,11 @@ def remove_outdated(root: Path) -> int:
         Bytes freed.
     """
     oldest = time.time() - MAX_AGE_DAYS * 86400
-    old = [home for home, model in _models(root) if is_outdated(model) and _modified(home) < oldest]
-    for kind in ("simulations", "checkpoints"):
-        old += [entry for entry in _entries(root, kind) if _modified(entry) < oldest]
+    old = []
+    for folder in _versions(root):
+        ours = folder == current_cache(root)
+        for kind in KINDS[1:] if ours else KINDS:
+            old += [entry for entry in _entries(folder, kind) if _modified(entry) < oldest]
     return _remove(old)
 
 
@@ -167,6 +113,9 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
     """List the trained models that are kept for reuse.
 
     **AI-written draft, awaiting review.**
+
+    Models from versions of the package whose simulations or networks differ are left out, as they
+    are not used again. Whether a model's weights are intact is only checked when it is used.
 
     Args:
         cache_dir: Folder for models and simulations. By default the user's cache folder.
@@ -179,7 +128,7 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
              "sampling", "linkage", "prior", "missing_rate", "missing_range", "seed"]  # fmt: skip
     rows = []
     with listening():
-        models = list(_models(cache_root(cache_dir)))
+        models = list(finished_models(cache_root(cache_dir)))
     for home, model in models:
         settings = [model.settings[name] for name in asked]
         rows.append((str(model.directory), *settings, model.stop_reason, _size(home)))
@@ -200,10 +149,14 @@ def cache_size(cache_dir: str | Path | None = None) -> dict[str, int]:
         cache_dir: Folder for models and simulations. By default the user's cache folder.
 
     Returns:
-        Bytes used by "models", "simulations" and "checkpoints" (of unfinished training).
+        Bytes used by "models", "simulations" and "checkpoints" (of unfinished training), those of
+        other versions of the package included.
     """
-    root = cache_root(cache_dir)
-    return {kind: sum(_size(entry) for entry in _entries(root, kind)) for kind in KINDS}
+    folders = _versions(cache_root(cache_dir))
+    return {
+        kind: sum(_size(entry) for folder in folders for entry in _entries(folder, kind))
+        for kind in KINDS
+    }
 
 
 # FIXME_AI
@@ -229,124 +182,38 @@ def clear_cache(cache_dir: str | Path | None = None, what: Sequence[str] = KINDS
         raise ValueError(f"what must be among {', '.join(KINDS)}, got {', '.join(sorted(unknown))}")
     root = cache_root(cache_dir)
     with listening():
-        return _remove([entry for kind in kinds for entry in _entries(root, kind)])
+        entries = [_entries(folder, kind) for folder in _versions(root) for kind in kinds]
+        return _remove([entry for each in entries for entry in each])
 
 
-def _fixed(request: dict[str, Any]) -> dict[str, Any]:
-    """The part of a request that a model must match exactly.
-
-    Args:
-        request: From `describe_request`.
-
-    Returns:
-        The request without budgets, sample sizes and missing rates.
-    """
-    plan = request["plan"]
-    varying = {"missing_rate", "missing_range", "min_sample_size"}
-    return {
-        "plan": {
-            **plan,
-            "design": {k: v for k, v in plan["design"].items() if k != "sample_sizes"},
-            "simulator": {k: v for k, v in plan["simulator"].items() if k not in varying},
-        },
-        "training": {k: v for k, v in request["training"].items() if k not in BUDGETS},
-        "seed": request["seed"],
-    }
-
-
-def _covers_sizes(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a model takes these sample sizes, over at least the range asked for.
-
-    Args:
-        kept: The trained model's plan.
-        wanted: The plan asked for.
-
-    Returns:
-        True if it does. A request for exact sizes is met only by a model for those sizes.
-    """
-    low, asked = kept["simulator"]["min_sample_size"], wanted["simulator"]["min_sample_size"]
-    if bool(low) != bool(asked) or low > asked:
-        return False
-    return sizes_in_range(wanted["design"]["sample_sizes"], kept["design"]["sample_sizes"], low)
-
-
-def _covers_missing(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a model was trained for this rate, or range of rates, of missing genotypes.
-
-    Args:
-        kept: The trained model's simulator settings.
-        wanted: The simulator settings asked for.
-
-    Returns:
-        True if it was.
-    """
-    have, ask = kept["missing_range"], wanted["missing_range"]
-    if ask:
-        return bool(have) and have[0] <= ask[0] and ask[1] <= have[1]
-    if have:
-        return False
-    if not kept["missing_rate"] or not wanted["missing_rate"]:
-        return kept["missing_rate"] == wanted["missing_rate"]
-    trained = SimulatorConfig(missing_rate=kept["missing_rate"])
-    return trained.covers_missing_rate(wanted["missing_rate"])
-
-
-def _trained_enough(meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a model's training finished, or had at least the budget now allowed.
-
-    The budget is read from the model's own record, not from `request.json`, which can be older
-    than the model if training it again was interrupted.
-
-    Args:
-        meta: The trained model's own record.
-        wanted: What is asked for now.
-
-    Returns:
-        False if the budget that stopped it has since been raised.
-    """
-    allowed = {"max_seconds": wanted["max_time"], "max_steps": wanted["training"]["max_steps"]}
-    stopped_by = meta["result"]["stop_reason"]
-    if stopped_by not in allowed:
-        return True
-    budget = allowed[stopped_by]
-    return budget is not None and budget <= meta["training"][stopped_by]
-
-
-def _models(root: Path) -> Iterator[tuple[Path, NeModel]]:
-    """The finished models in the cache.
+def _versions(root: Path) -> list[Path]:
+    """The parts of the cache, each used by versions of the package that are compatible.
 
     Args:
         root: The cache folder.
 
-    Yields:
-        Each model's folder in the cache, and the model.
+    Returns:
+        Their folders.
     """
-    for home in _entries(root, "models"):
-        if not (home / REQUEST).is_file():
-            continue
-        for record in home.glob("*/*/meta.json"):
-            if not (record.parent / "model.pt").is_file():
-                continue
-            try:
-                yield home, NeModel.load(record.parent)
-            except (OSError, ValueError) as error:  # removed or cut short by another process
-                logger.warning("Ignoring the cached model in %s: %s", home, error)
+    if not root.is_dir():
+        return []
+    return sorted(entry for entry in root.iterdir() if _VERSION.fullmatch(entry.name))
 
 
-def _entries(root: Path, kind: str) -> list[Path]:
+def _entries(folder: Path, kind: str) -> list[Path]:
     """The files and folders of one kind that this package made.
 
     Args:
-        root: The cache folder.
+        folder: A part of the cache, from `_versions` or `current_cache`.
         kind: "models", "simulations" or "checkpoints".
 
     Returns:
         Their paths. A folder in `models` must hold a model, even one never recorded for reuse.
     """
-    folder = root / kind
-    if not folder.is_dir():
+    kept = folder / kind
+    if not kept.is_dir():
         return []
-    found = [entry for entry in folder.iterdir() if _NAMES[kind].fullmatch(entry.name)]
+    found = [entry for entry in kept.iterdir() if _NAMES[kind].fullmatch(entry.name)]
     if kind == "models":
         found = [entry for entry in found if any(entry.glob("S*_L*/*/model.pt"))]
     return sorted(found)
