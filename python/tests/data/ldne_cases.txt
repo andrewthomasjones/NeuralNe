@@ -1,0 +1,127 @@
+Output from NeEstimator v2.1
+Input File #1: "data.gen"
+
+Number of Loci = 80
+
+LD mating model: Random
+
+Population     1 [s1_1]  (Number of Individuals = 30)
+****************
+--------------------------------------------------------------------------
+Lowest Allele Frequency Used     0.050       0.020       0.010         0+
+--------------------------------------------------------------------------
+
+LINKAGE DISEQUILIBRIUM METHOD
+
+Harmonic Mean Sample Size =       30.0        30.0        30.0        30.0
+Independent Comparisons =       1953        2628        3160        3160
+OverAll r^2 =                 0.045217    0.043795    0.042456    0.042456
+Expected r^2 Sample =         0.036878    0.036878    0.036878    0.036878
+Estimated Ne^ =                   35.2        42.8        53.5        53.5
+
+95% CIs for Ne^
+* Parametric                      25.4        31.0        38.0        38.0
+                                  52.9        64.6        84.8        84.8
+
+* JackKnife on Samples            20.8        24.3        30.0        30.0
+                                  78.1       110.7       152.9       152.9
+
+**************************************************************************
+
+Population     2 [s2_1]  (Number of Individuals = 50)
+****************
+--------------------------------------------------------------------------
+Lowest Allele Frequency Used     0.050       0.020       0.010         0+
+--------------------------------------------------------------------------
+
+LINKAGE DISEQUILIBRIUM METHOD
+
+Harmonic Mean Sample Size =       50.0        50.0        50.0        50.0
+Independent Comparisons =       2278        2926        3160        3160
+OverAll r^2 =                 0.026162    0.025881    0.025403    0.025403
+Expected r^2 Sample =         0.021276    0.021276    0.021276    0.021276
+Estimated Ne^ =                   66.1        70.3        78.6        78.6
+
+95% CIs for Ne^
+* Parametric                      49.3        53.5        59.3        59.3
+                                  95.0        98.0       112.1       112.1
+
+* JackKnife on Samples            43.0        49.5        53.4        53.4
+                                 120.9       111.6       134.3       134.3
+
+**************************************************************************
+
+Population     3 [s3_1]  (Number of Individuals = 25)
+****************
+--------------------------------------------------------------------------
+Lowest Allele Frequency Used     0.050       0.020       0.010         0+
+--------------------------------------------------------------------------
+
+LINKAGE DISEQUILIBRIUM METHOD
+
+Harmonic Mean Sample Size =       25.0        25.0        25.0        25.0
+Independent Comparisons =       1891        3160        3160        3160
+OverAll r^2 =                 0.052213    0.050576    0.050576    0.050576
+Expected r^2 Sample =         0.045184    0.045184    0.045184    0.045184
+Estimated Ne^ =                   42.1        55.4        55.4        55.4
+
+95% CIs for Ne^
+* Parametric                      27.5        36.8        36.8        36.8
+                                  78.2       101.4       101.4       101.4
+
+* JackKnife on Samples            22.4        31.7        31.7        31.7
+                                 141.6       153.9       153.9       153.9
+
+**************************************************************************
+
+Population     4 [s4_1]  (Number of Individuals = 50)
+****************
+--------------------------------------------------------------------------
+Lowest Allele Frequency Used     0.050       0.020       0.010         0+
+--------------------------------------------------------------------------
+
+LINKAGE DISEQUILIBRIUM METHOD
+
+Harmonic Mean Sample Size =       50.0        50.0        50.0        50.0
+Independent Comparisons =       1770        2485        3160        3160
+OverAll r^2 =                 0.020517    0.021034    0.021770    0.021770
+Expected r^2 Sample =         0.021276    0.021276    0.021276    0.021276
+Estimated Ne^ =               Infinite    Infinite       673.1       673.1
+
+95% CIs for Ne^
+* Parametric                     500.9       338.6       205.2       205.2
+                              Infinite    Infinite    Infinite    Infinite
+
+* JackKnife on Samples           254.3       248.6       137.0       137.0
+                              Infinite    Infinite    Infinite    Infinite
+
+**************************************************************************
+Non-polymorphic loci:     8
+Total non-polymorphic = 1
+
+
+Population     5 [s5_1]  (Number of Individuals = 40)
+****************
+--------------------------------------------------------------------------
+Lowest Allele Frequency Used     0.050       0.020       0.010         0+
+--------------------------------------------------------------------------
+
+LINKAGE DISEQUILIBRIUM METHOD
+
+Harmonic Mean Sample Size =       35.8        35.6        35.7        35.7
+Independent Comparisons =       1644        2574        3054        3054
+OverAll r^2 =                 0.032921    0.034232    0.033649    0.033649
+Expected r^2 Sample =         0.030219    0.030468    0.030385    0.030385
+Estimated Ne^ =                  121.3        86.4       100.0       100.0
+
+95% CIs for Ne^
+* Parametric                      63.6        56.2        64.3        64.3
+                                 590.7       167.2       201.3       201.3
+
+* JackKnife on Samples            60.1        50.1        56.6        56.6
+                                 981.8       232.5       304.4       304.4
+
+**************************************************************************
+
+-------------------------------------
+
