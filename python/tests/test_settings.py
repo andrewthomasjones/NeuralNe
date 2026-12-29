@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -163,6 +164,9 @@ def test_whole_and_decimal_numbers_name_the_same_model(snps):
     assert whole.key(TrainingOptions(), 0) == plan_model(snps, decimal).key(TrainingOptions(), 0)
 
 
-def test_cache_root(tmp_path):
-    assert cache_root(tmp_path) == tmp_path
+def test_cache_root(tmp_path, monkeypatch):
+    assert cache_root(tmp_path) == tmp_path.resolve()
+    assert cache_root("~/models") == Path.home().resolve() / "models"
+    monkeypatch.chdir(tmp_path)
+    assert cache_root("models") == tmp_path.resolve() / "models"
     assert cache_root().name in ("neuralne", "Cache")  # Windows adds a Cache folder

@@ -1,6 +1,7 @@
 """The public functions: estimate Ne, train a model, check data against it, and simulate."""
 
 import logging
+import math
 from collections.abc import Sequence
 from numbers import Integral
 from pathlib import Path
@@ -253,8 +254,9 @@ def check_data(
         seed: Seed of the simulations.
 
     Returns:
-        A row for each statistic of each dataset: its value, its percentile among the simulations,
-        their 1 % and 99 % quantiles, and whether it falls outside them.
+        A row for each statistic of each dataset: its value, the fraction of simulations below it
+        (`percentile`, from 0 to 1), their 1, 5, 50, 95 and 99 % quantiles
+        (`q01` to `q99`), and whether it falls outside them.
 
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
@@ -298,7 +300,8 @@ def simulate_genepop(
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
         sampling: "I" if those sampled can still breed, "II" if not.
-        alleles: For microsatellites: alleles at every locus, or one number for each locus.
+        alleles: Any number, or one for each locus, simulates microsatellites in place of SNPs.
+            How many alleles a locus has is left to chance: the number itself is not used yet.
         missing_rate: Chance that a genotype is missing.
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
@@ -450,12 +453,15 @@ def _train(
         The model.
 
     Raises:
-        ValueError: If `cores` is below 1.
+        ValueError: If `cores` is below 1, or `max_time` is not above 0.
     """
     if cores < 1:
         raise ValueError(f"cores must be at least 1, got {cores}")
+    if max_time is not None:
+        if not max_time > 0:  # nor if it is not a number
+            raise ValueError(f"max_time must be above 0, or None for no limit, got {max_time}")
+        max_time = None if math.isinf(max_time) else float(max_time)
     root = cache_root(cache_dir)
-    max_time = None if max_time is None else float(max_time)
     seed = int(seed)
     request = describe_request(plan, options, max_time, seed)
     remove_outdated(root)

@@ -1,5 +1,7 @@
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -163,7 +165,7 @@ def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):
     assert main(["train", "a.gen", "--max-sims", "none", "--max-time", "none", "--no-cache",
                  "--founders", "coalescent"]) == 0  # fmt: skip
     del given["progress"], given["training"]
-    assert given == {"files": [Path("a.gen")], "max_sims": None, "max_time": float("inf"),
+    assert given == {"files": [Path("a.gen")], "max_sims": None, "max_time": None,
                      "cache": False, "founders": "coalescent"}  # fmt: skip
     given.clear()
     assert main(["train", "a.gen", "--max-sims", "500"]) == 0
@@ -230,19 +232,45 @@ def test_command_line_errors_are_one_line(folder, capsys):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="processx ends the process on Windows")
-def test_training_stops_when_the_caller_goes_away(folder):
+@pytest.mark.parametrize(
+    "linkage, line", [("unlinked", '"stage": "training"'), (3, '"total": 1250')]
+)
+@pytest.mark.parametrize(("way", "status"), [("caller gone", 3), ("terminated", 130)])
+def test_stopping_leaves_no_process_behind(folder, linkage, line, way, status):
     request, result = folder / "long.json", folder / "long-result.json"
     training = {**QUICK, "max_steps": None, "patience": 10**9}
-    arguments = {"files": str(folder / "a.gen"), "training": training,
-                 "cache_dir": str(folder / "long-cache")}  # fmt: skip
+    arguments = {"files": str(folder / "a.gen"), "training": training, "linkage": linkage,
+                 "cache_dir": str(folder / f"long-{linkage}-{status}")}  # fmt: skip
     request.write_text(json.dumps({"function": "train_ne_model", "arguments": arguments}))
     command = [sys.executable, "-m", "neuralne", "run", request, result, "--stop-with-parent"]
+    # In a session of its own, whose number then finds the workers too.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True) as process:  # fmt: skip
-        while '"stage": "training"' not in process.stdout.readline():
-            assert process.poll() is None
-        start = time.monotonic()
-        process.stdin.close()
-        assert process.wait(timeout=30) == 3
-    assert time.monotonic() - start < 30
-    assert not result.exists()
+                          stderr=subprocess.DEVNULL, text=True,
+                          start_new_session=True) as process:  # fmt: skip
+        try:
+            while line not in process.stdout.readline():
+                assert process.poll() is None
+            process.stdin.close() if way == "caller gone" else process.terminate()
+            assert process.wait(timeout=30) == status
+            assert _all_gone(process.pid, seconds=10)
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+    if way == "terminated":
+        assert json.loads(result.read_text())["error"]["code"] == "interrupted"
+    else:
+        assert not result.exists()
+
+
+def _all_gone(group: int, seconds: float) -> bool:
+    """Whether every process of a group ends within some seconds."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:  # macOS, for one that has ended but is not yet cleared away
+            pass
+        time.sleep(0.1)
+    return False

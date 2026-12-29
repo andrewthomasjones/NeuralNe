@@ -25,9 +25,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     options = vars(_parser().parse_args(argv))
     command = options.pop("command")
-    if command == "run":
-        from neuralne import remote
+    from neuralne import remote
 
+    if argv is None:  # the program itself, not another one calling this function
+        remote.interrupt_when_stopped()
+    if command == "run":
         if options["stop_with_parent"]:
             remote.stop_with_parent()
         return remote.run(options["request"], options["result"])
@@ -215,9 +217,9 @@ def _limit(text: str) -> float | None:
         text: Seconds, or "none".
 
     Returns:
-        Seconds; infinity for no limit.
+        Seconds; None for no limit.
     """
-    return float("inf") if text == "none" else float(text)
+    return None if text == "none" else float(text)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -288,7 +290,7 @@ def _parser() -> argparse.ArgumentParser:
                           help="when each sample is taken")  # fmt: skip
     simulate.add_argument("--sampling", choices=("I", "II"), help="sampling plan")
     simulate.add_argument("--alleles", type=int, metavar="N",
-                          help="alleles at each locus, for microsatellites")  # fmt: skip
+                          help="any number simulates microsatellites, not SNPs")  # fmt: skip
     simulate.add_argument("--missing-rate", type=float, metavar="F",
                           help="chance that a genotype is missing")  # fmt: skip
     simulate.add_argument("--linkage", type=_linkage, help="chromosome number or range")

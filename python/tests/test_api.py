@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -168,6 +169,23 @@ def test_samples_over_time_give_one_estimate(tmp_path, options):
 def test_bad_interval_levels(ci):
     with pytest.raises(ValueError, match="ci must be between 0 and 1"):
         neuralne.estimate_ne("unread.gen", ci=ci)
+
+
+@pytest.mark.parametrize("max_time", [0, -5, float("nan")])
+def test_a_time_limit_must_be_positive(simulated, tmp_path, max_time):
+    with pytest.raises(ValueError, match="max_time must be above 0, or None"):
+        neuralne.train_ne_model(simulated.path, max_time=max_time, cache_dir=tmp_path)
+
+
+@pytest.mark.parametrize("max_time", [None, float("inf")])
+def test_training_without_a_time_limit(simulated, tmp_path, options, max_time):
+    """Regression: None was an error, and infinity was saved, which JSON does not have."""
+    unlimited = replace(options, max_steps=None, patience=1, lr_cuts=0, eval_every=1)
+    (model,) = neuralne.train_ne_model(simulated.path, max_time=max_time, training=unlimited,
+                                       cache_dir=tmp_path)  # fmt: skip
+    assert model.stop_reason == "plateau"
+    for record in tmp_path.rglob("*.json"):
+        assert "Infinity" not in record.read_text()
 
 
 def test_cores_must_be_positive(simulated, tmp_path):

@@ -27,6 +27,8 @@ class NeWarning(Warning):
 
     **AI-written draft, awaiting review.**
 
+    Most come from the package's log messages, so `logging.disable()` silences them.
+
     Attributes:
         code: What kind of warning it is, such as "loci_dropped". Codes stay the same when the
             wording changes.
