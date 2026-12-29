@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Check that AI-written documentation says so (AGENTS.md section 3).
+
+A function documented by an AI carries a FIXME_AI comment directly above its roxygen block (R) or
+its definition (Python), and its description says "AI-written draft, awaiting review." for users
+to see. A person removes both after checking the text; this fails when only one is there.
+
+Usage: .github/scripts/check-ai-flags.py [ROOT]
+Prints how many descriptions still await review, and exits 1 on a mismatch.
+"""
+
+import ast
+import re
+import sys
+from pathlib import Path
+
+TEXT = "AI-written draft, awaiting review."
+TAG = re.compile(r"^\s*#\s?FIXME_AI\s*$")
+
+
+def r_blocks(lines):
+    """Yield (line number, tagged, says so) for each roxygen block, and for each stray tag."""
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("#'"):
+            start = i
+            while i < len(lines) and lines[i].startswith("#'"):
+                i += 1
+            tagged = start > 0 and bool(TAG.match(lines[start - 1]))
+            yield start + 1, tagged, TEXT in " ".join(x[2:].strip() for x in lines[start:i])
+        else:
+            if TAG.match(lines[i]) and not (i + 1 < len(lines) and lines[i + 1].startswith("#'")):
+                yield i + 1, True, False
+            i += 1
+
+
+def python_blocks(lines):
+    """Yield (line number, tagged, says so) for each definition, and for each stray tag."""
+    used = set()
+    for node in ast.walk(ast.parse("\n".join(lines))):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+            tagged = first > 1 and bool(TAG.match(lines[first - 2]))
+            if tagged:
+                used.add(first - 1)
+            doc = " ".join((ast.get_docstring(node) or "").split())
+            yield first, tagged, TEXT in doc
+    for number, line in enumerate(lines, 1):
+        if TAG.match(line) and number not in used:
+            yield number, True, False
+
+
+def main(root):
+    """Check every R and Python source file under root; return the exit status."""
+    waiting, problems = 0, 0
+    files = [(p, r_blocks) for p in sorted(root.glob("R/*.R"))]
+    files += [(p, python_blocks) for p in sorted(root.glob("python/src/**/*.py"))]
+    for path, blocks in files:
+        for number, tagged, says_so in blocks(path.read_text(encoding="utf-8").splitlines()):
+            waiting += tagged and says_so
+            if tagged != says_so:
+                missing = f'the description lacks "{TEXT}"' if tagged else "there is no FIXME_AI tag"
+                print(f"check-ai-flags: {path.relative_to(root)}:{number}: {missing}")
+                problems += 1
+    print(f"check-ai-flags: {waiting} AI-written description(s) awaiting review")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()))

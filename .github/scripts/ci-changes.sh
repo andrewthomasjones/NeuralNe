@@ -17,6 +17,8 @@
 # into BASE in the seconds around that start can be missed; the weekly run is the net). On any
 # doubt (a force push, a failed or missing run, no answer) the code steps run. `code` and `todo` always describe the whole diff
 # from BASE: the queue gate reads them.
+# Also r=true|false and python=true|false: which half's steps run, when `tests` is true. Files
+# under python/ are the Python package; CI itself counts as both; all other code is the R package.
 set -euo pipefail
 base="${1:-}"
 head="${2:-HEAD}"
@@ -73,6 +75,15 @@ else
   todo=unknown
 fi
 tests="$code"
+r=true
+python=true
+if [[ "$code" == true && "$todo" != unknown ]]; then
+  changed="$(grep -E "$CODE_RE" <<<"$files" || grep -Ev "$DOCS_RE" <<<"$files")"
+  if ! grep -Eq "$CODE_RE" <<<"$changed"; then
+    grep -Evq '^python/' <<<"$changed" || r=false
+    grep -Eq '^python/' <<<"$changed" || python=false
+  fi
+fi
 last="${CI_LAST_PUSH:-}"
 if [[ "$code" == true && "$todo" != unknown && "$last" =~ ^[0-9a-f]{40}$ && ! "$last" =~ ^0+$ && -n "${CI_PR_HEAD:-}" ]] &&
   since="$(git diff --no-renames --name-only "$last" "$CI_PR_HEAD" 2>/dev/null)" &&
@@ -89,6 +100,10 @@ if [[ "$code" == true && "$todo" != unknown && "$last" =~ ^[0-9a-f]{40}$ && ! "$
 fi
 echo "code=$code"
 echo "todo=$todo"
+[[ "$tests" == true ]] || { r=false; python=false; }
 echo "tests=$tests"
-[[ -n "${GITHUB_OUTPUT:-}" ]] && printf 'code=%s\ntodo=%s\ntests=%s\n' "$code" "$todo" "$tests" >>"$GITHUB_OUTPUT"
+echo "r=$r"
+echo "python=$python"
+[[ -n "${GITHUB_OUTPUT:-}" ]] &&
+  printf 'code=%s\ntodo=%s\ntests=%s\nr=%s\npython=%s\n' "$code" "$todo" "$tests" "$r" "$python" >>"$GITHUB_OUTPUT"
 exit 0

@@ -5,7 +5,7 @@ description = "Neural posterior estimation of contemporary effective population 
 readme = "README.md"
 authors = [{ name = "Andrew Jones", email = "andrewthomasjones@gmail.com" }]
 requires-python = ">=3.11"
-license = "MIT"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 keywords = ["effective population size", "population genetics", "simulation-based inference"]
 classifiers = [

@@ -10,4 +10,4 @@ posterior estimation. It is an R package that wraps a Python package, `neuralne`
 
 ## License
 
-MIT
+GPL (>= 3); see [LICENSE.md](LICENSE.md).

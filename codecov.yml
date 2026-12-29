@@ -1,0 +1,15 @@
+# Codecov reports; it never blocks a PR (the coverage floors in .github/ do that).
+coverage:
+  status:
+    project: { default: { informational: true } }
+    patch: { default: { informational: true } }
+comment: false
+flags:
+  r:
+    paths: ["R/"]
+    carryforward: true  # a PR that changes one half keeps the other's last figure
+  python:
+    paths: ["python/src/"]
+    carryforward: true
+fixes:
+  - "src/neuralne/::python/src/neuralne/"  # coverage.py reports paths relative to python/

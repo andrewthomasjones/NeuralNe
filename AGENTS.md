@@ -170,7 +170,10 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
   possible, without the submission items: `cran-comments.md`, `NEWS.md`, win-builder, R-hub.
 - usethis/devtools workflows; testthat 3rd edition; roxygen2 with markdown.
 - **`#FIXME_AI`**: any roxygen block (`#'`) written by an AI gets a plain `#FIXME_AI` line directly
-  above it. A human removes the tag after checking the text. All tags must be gone before CRAN
+  above it, and its description starts with "**AI-written draft, awaiting review.**" so that users
+  see it too (Python: `# FIXME_AI` above the definition, the same sentence in the docstring). A
+  human removes both after checking the text; `.github/scripts/check-ai-flags.py` fails when only
+  one is there. All tags must be gone before CRAN
   submission. `.lintr` exempts this tag; plain `TODO`/`FIXME` comments are still flagged.
 - **`cli` for all user-facing messages**: a `verbose` argument backed by
   `getOption("NeuralNe.verbose")`, `cli_progress_step`/`cli_progress_bar`, `cli_alert_*`, and
@@ -259,8 +262,8 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 The repo is public, so Actions minutes are free, but runs are still kept short and few: they
 are what a contributor waits for, and the habits carry to private projects. Workflows:
 
-- PRs run **one job on Linux** (macOS and Windows runners are slower to start;
-  so the queue gate is a step of it); the full OS/version matrix and slow tests run weekly and on demand.
+- PRs run **one job on Linux** with a set of steps for each half, run when that
+  half changed; the full OS/version matrix and slow tests run weekly and on demand.
 - A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI: the git hooks
   ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
   (`dev/hooks/ci-changes.sh`).
@@ -315,7 +318,7 @@ Rscript -e 'devtools::test()'                # tests
 Rscript -e 'lintr::lint_package()'           # lint
 Rscript -e 'devtools::check()'               # R CMD check
 Rscript -e 'covr::package_coverage()'        # coverage
-grep -rn 'FIXME_AI' R/ python/src | wc -l    # AI-written documentation still to check (0 before release)
+.github/scripts/check-ai-flags.py            # AI-written documentation still to check (0 before release)
 (cd python && uv sync)                       # the Python environment (also first, in every new worktree)
 (cd python && uv run --frozen ruff check . && uv run --frozen ruff format --check .)
 (cd python && uv run --frozen pytest --cov)  # Python tests and coverage
