@@ -19,7 +19,8 @@ Statistics, per sample k (suffix `[k]`, 1-based):
   them raise it, at a smaller share of affected loci than FIS, averaged over all loci, picks up;
 - microsatellites only: `alleles`, mean alleles per locus;
 - temporal SNP designs: `fc[k-(k+1)]`, mean standardised allele-frequency change
-  (p_k - p_{k+1})² / (p̄ (1 - p̄)) between consecutive samples (Nei & Tajima's Fc numerator);
+  (p_k - p_{k+1})² / (p̄ (1 - p̄)) between consecutive samples (Nei & Tajima 1981, eq. 13:
+  their F_b, not their Fc);
   `kin[k-(k+1)]`, cross-sample kinship: each later individual's largest genomic relationship
   with any individual of the earlier sample, averaged over the later sample (`cross_kinship`).
   A parent-offspring pair is about 0.5 (less in a small population), so data sampled under Plan I

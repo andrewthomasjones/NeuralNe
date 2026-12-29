@@ -18,7 +18,7 @@ Choices the paper leaves open:
 
 The population, pedigree and truth are those of the SNP simulator (`wright_fisher`): two sexes,
 N/2 of each, the first sample t ~ U{2..8} generations after the founders, and the target is the
-realized pedigree Ne (Crow & Denniston), not the nominal N.
+realized pedigree Ne (`realized_ne`), not the nominal N.
 
 Genotypes are repeat numbers (allele size in repeat units), shape (S, L, 2), -1 = missing.
 The network sees each locus as allele-indicator columns (`allele_indicators`): with k_j alleles

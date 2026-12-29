@@ -30,8 +30,8 @@ Branches:
 - kinship: leading eigenvalues of the individuals' genomic relationship matrix (VanRaden 2008,
   method 2); relatedness from a small population shows up as eigenvalues above those that sampling
   noise alone gives (as population structure does: Patterson et al. 2006).
-- scalars: classic drift summaries (excess r^2 over its 1/S expectation, heterozygosity, Fis,
-  variance of individual homozygosity).
+- scalars: the summary statistics of ONeSAMP 3.0 (Hong et al. 2024, eq. 1 to 5), slightly changed:
+  r^2 (its excess over 1/S), heterozygosity, Fis, mean and variance of individual homozygosity.
 With `map_input` (a known linkage map) the LD pairs also get their
 same-chromosome indicator and recombination fraction, and the scalars split excess r^2 into
 same- and different-chromosome pairs.
@@ -55,7 +55,7 @@ PRIOR_CENTRE = 2.0  # log10 Ne at the middle of the default 10-2000 prior; initi
 
 
 def mlp(sizes: list[int], final_activation: bool = True) -> nn.Sequential:
-    """Fully connected network with SiLU activations (Elfwing et al. 2018).
+    """Fully connected network with SiLU activations (Hendrycks & Gimpel 2016).
 
     Args:
         sizes: Layer widths, input first.
@@ -355,7 +355,14 @@ class KinshipBranch(nn.Module):
 
 
 class ScalarBranch(nn.Module):
-    """Classic one-sample drift summaries (no learned parameters; passed to the trunk as is).
+    """The summary statistics of ONeSAMP 3.0 (Hong et al. 2024), passed to the trunk as they are.
+
+    They are fixed, not learned: mean expected heterozygosity (eq. 1), Fis (eq. 2), the mean and
+    variance over individuals of multilocus homozygosity (eq. 3 and 4), and r^2 between loci
+    (eq. 5). Unlike theirs, r^2 is over a sample of the locus pairs and given as the log of its
+    excess over 1/S; Fis is one minus the ratio of the mean heterozygosities, not the mean of
+    each locus's ratio; homozygosity is a share of the loci typed, not a count, and its variance is
+    divided by S, not S - 1. Mean observed heterozygosity is added.
 
     With `map_input`, excess r^2 is also given separately for pairs on different chromosomes
     (free of physical linkage, the signal of the LD method) and on the same chromosome.
@@ -385,7 +392,7 @@ class ScalarBranch(nn.Module):
         s = x.n_individuals
         n_both = x.shared_counts(self.pairs)
         r2 = (self.pairs(x.z.unsqueeze(-1))[..., 0] / n_both).pow(2)  # (B, P)
-        # E[r^2] is about 1/S without drift LD (Hill 1981); the excess carries the Ne signal.
+        # Without drift LD, E[r^2] is about 1/S; the excess has the Ne signal (Hill 1981, eq. 1-3).
         excess = r2 - 1 / n_both
         excess_r2 = torch.log(excess.mean(1).clamp(min=1e-5))
         n_loci = x.observed.shape[-1]
@@ -435,7 +442,7 @@ class DriftBranch(nn.Module):
         x, y = a.freq, b.freq  # (B, L)
         z = (x + y) / 2
         het = (z * (1 - z)).clamp(min=1e-4)
-        # Per-locus standardised change; without drift it is about `sampling`, below.
+        # Per-locus standardised change; without drift it is about `sampling`, below (Waples 1989).
         f_locus = (x - y).pow(2) / het
         n_a, n_b = a.n_obs, b.n_obs  # (B, L) called individuals
         sampling = 1 / (2 * n_a) + 1 / (2 * n_b)
