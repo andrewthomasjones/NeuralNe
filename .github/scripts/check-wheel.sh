@@ -13,11 +13,10 @@ cd "$(dirname "$0")/../../python"
 
 uv build --out-dir "$work/dist"
 uv run --frozen --only-group release twine check --strict "$work"/dist/*
-python="$(uv python find)"
 
 # From another folder, as uv would otherwise use this project's settings, and Python its files.
 cd "$work"
-uv venv --python "$python" fresh
+uv venv --python "${UV_PYTHON:->=3.11}" fresh  # the CI job sets UV_PYTHON
 bin="fresh/bin"
 [[ -d "$bin" ]] || bin="fresh/Scripts"
 # The newest dependencies that a user would get: releases less than a week old are left out.
