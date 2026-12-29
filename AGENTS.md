@@ -343,7 +343,7 @@ except those §4.7 requires on a PR.
 Rscript -e 'renv::restore()'                 # restore the environment from renv.lock (also first, in every new worktree)
 Rscript -e 'devtools::document()'            # roxygen -> man/, NAMESPACE
 Rscript -e 'devtools::test()'                # tests
-Rscript -e 'lintr::lint_package()'           # lint
+Rscript -e 'devtools::load_all(); lintr::lint_package()'  # lint
 Rscript -e 'devtools::check()'               # R CMD check
 Rscript -e 'covr::package_coverage()'        # coverage
 .github/scripts/check-ai-flags.py            # AI-written documentation still to check (0 before release)
