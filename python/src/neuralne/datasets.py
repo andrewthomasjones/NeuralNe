@@ -150,14 +150,19 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
         ValueError: If they are said to be SNPs, but a locus has more than two alleles.
     """
     microsat = _stated(label, titles, markers)
-    if microsat is None:
-        return replace(data, microsat=is_microsat(data))
     pooled = np.concatenate(data.populations)
     many = [
         locus
         for j, locus in enumerate(data.loci)
         if len(np.setdiff1d(pooled[:, j], [0])) > 2  # 0 is a missing allele
     ]
+    if microsat is None:
+        # SNP files have allele codes of 1 to 4.
+        if many and (2 * len(many) < len(data.loci) or pooled.max() <= 4):
+            warn("maybe_snps", f"read as microsatellites, as {len(many)} of {len(data.loci)} loci "
+                 f"have more than two alleles, such as {many[0]!r}, but the data look like SNPs: "
+                 "if they are, remove those loci from the file; if not, set markers")  # fmt: skip
+        return replace(data, microsat=is_microsat(data))
     if microsat and not many:
         warn("all_biallelic", "treated as microsatellites as asked, but no locus has more than two "
              "alleles: check that they are not SNPs")  # fmt: skip

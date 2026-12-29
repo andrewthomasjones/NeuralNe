@@ -15,6 +15,7 @@ import pytest
 import neuralne
 from neuralne import remote
 from neuralne.cli import main
+from neuralne.codes import MESSAGE_FORMAT
 
 QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
          "n_validation": 8, "n_calibration": 8}  # fmt: skip
@@ -29,7 +30,7 @@ def folder(tmp_path_factory):
 
 def asked(function, **arguments):
     """A request as the R package writes one."""
-    return {"format": remote.FORMAT, "caller": "NeuralNe 0.0.1", "function": function,
+    return {"format": MESSAGE_FORMAT, "caller": "NeuralNe 0.0.1", "function": function,
             "arguments": arguments}  # fmt: skip
 
 
@@ -91,14 +92,34 @@ def test_another_message_format_stops_before_any_work(folder, monkeypatch, numbe
         assert fix in answer["error"]["message"]
 
 
-@pytest.mark.parametrize("number", [None, "1", True, 1.5])
+@pytest.mark.parametrize("number", [None, "1", [1], True, 1.5])
 def test_a_request_must_say_its_format(folder, number):
     request, result = folder / "no-format.json", folder / "no-format-result.json"
     request.write_text(json.dumps({**asked("cache_size"), "format": number}))
     assert main(["run", str(request), str(result)]) == 1
     error = json.loads(result.read_text())["error"]
     assert error["code"] == "invalid_input"
-    assert "number of its message format" in error["message"]
+    assert error["message"].endswith(f"number of its message format, got {number!r}")
+
+
+def test_a_whole_number_may_have_a_decimal_point(folder, monkeypatch):
+    """As some JSON writers give it."""
+    monkeypatch.setattr(neuralne, "cache_size", lambda: {}, raising=False)
+    request, result = folder / "float.json", folder / "float-result.json"
+    request.write_text(json.dumps({**asked("cache_size"), "format": 1.0}))
+    assert main(["run", str(request), str(result)]) == 0
+
+
+def test_an_unknown_argument_names_both_versions(folder, capsys):
+    """An older or newer package with the same format may be the reason."""
+    message = ask(folder, capsys, "cache_size", speed=9)[1]["error"]["message"]
+    assert f"'speed' (from NeuralNe 0.0.1 to neuralne {neuralne.__version__})" in message
+
+
+def test_the_version_comes_with_the_message_format(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out == f"{neuralne.__version__} (message format 1)\n"
 
 
 def test_every_error_code_is_published():

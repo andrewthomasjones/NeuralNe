@@ -270,3 +270,22 @@ def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     path = tmp_path / "odd.gen"
     path.write_bytes(b"caf\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
     assert read_genepop(path).title == "café \ufffd"
+
+
+def test_snps_with_a_few_loci_of_three_alleles_are_warned_about(tmp_path):
+    """Regression: one such locus made the whole file microsatellites, and nothing said so."""
+    codes = np.random.default_rng(3).integers(1, 3, (20, 10, 2))
+    codes[0, 4, 0] = 3
+    path = write_genepop(tmp_path / "s.gen", from_alleles([codes]))
+    (dataset,), found = caught(load_datasets, path)
+    (warning,) = [w for w in found if w.code == "maybe_snps"]
+    assert warning.label == "s.gen"
+    assert "1 of 10 loci have more than two alleles" in warning.message
+    assert dataset.data.loci[4] in warning.message
+    assert not caught(load_datasets, path, markers="microsatellites")[1]
+
+
+def test_ordinary_microsatellites_are_not_taken_for_snps(tmp_path):
+    codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
+    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
+    assert "maybe_snps" not in [w.code for w in caught(load_datasets, path)[1]]

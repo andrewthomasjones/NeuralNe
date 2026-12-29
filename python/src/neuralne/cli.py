@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import neuralne
+from neuralne.codes import MESSAGE_FORMAT
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -232,7 +233,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="neuralne", description="Estimate contemporary effective population size (Ne) from "
         "genepop files. AI-written draft, awaiting review.")  # fmt: skip
-    parser.add_argument("--version", action="version", version=version("neuralne"))
+    versions = f"{version('neuralne')} (message format {MESSAGE_FORMAT})"
+    parser.add_argument("--version", action="version", version=versions)
     commands = parser.add_subparsers(dest="command", required=True)
 
     # Options that are not given are left out, so that the functions' own defaults apply.

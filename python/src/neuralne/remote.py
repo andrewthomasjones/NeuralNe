@@ -8,11 +8,12 @@ file means that Python could not start, was stopped, or could not write there. M
 and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there is not
 ours. Tracebacks go to stderr.
 
-`format` is the number of the message format, `FORMAT`. A request in another format is refused
-before any work, whatever the two packages' versions are; `caller` is the caller's name and version,
-for that error. The number goes up only when a change would break the other side: new fields and
-new warning codes don't. In every format, the request keeps `format` and `caller`, and the result
-`format`, `version`, `ok` and `error`, so that the two sides can always tell each other.
+`format` is the number of the message format, `MESSAGE_FORMAT`, which `neuralne --version` prints. A
+request in another format is refused before any work, whatever the two packages' versions are;
+`caller` is the caller's name and version, in one string, for that error. The number goes up only
+when a change would break the other side: new fields and new warning codes don't. In every format,
+the request keeps `format` and `caller`, and the result `format`, `version`, `ok` and `error` with
+its `code` and `message`, so that the two sides can always tell each other.
 
 JSON has no NaN or infinity, so those are the strings "NaN", "Inf" and "-Inf". An argument that is
 None in Python is `null`.
@@ -40,11 +41,11 @@ import numpy as np
 import pandas as pd
 
 import neuralne
+from neuralne.codes import MESSAGE_FORMAT
 from neuralne.events import NeWarning, Progress
 from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
-FORMAT = 1
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
              "simulate_genepop", "train_ne_model")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
@@ -96,7 +97,7 @@ def run(request: Path, result: Path) -> int:
             detail = {"code": code, "type": type(error).__name__, "message": str(error)}
             answer = {"ok": False, "error": detail}
             status = 130 if code == "interrupted" else 1
-    answer |= {"format": FORMAT, "version": neuralne.__version__, "warnings": given}
+    answer |= {"format": MESSAGE_FORMAT, "version": neuralne.__version__, "warnings": given}
     draft.write_text(json.dumps(answer, allow_nan=False), encoding="utf-8")
     draft.replace(result)  # so that a result that is there is a whole one
     return status
@@ -132,7 +133,8 @@ def _call(request: dict[str, Any]) -> Any:
         call: Callable[..., Any] = getattr(neuralne, name)
         _check_arguments(call, arguments)
     except TypeError as error:
-        raise ValueError(str(error)) from error
+        caller = request.get("caller") or "the caller"
+        raise ValueError(f"{error} (from {caller} to neuralne {neuralne.__version__})") from error
     return call(**arguments)
 
 
@@ -147,13 +149,14 @@ def _check_format(request: dict[str, Any]) -> None:
         VersionMismatchError: If it is another one.
     """
     number, caller = request.get("format"), request.get("caller") or "the calling program"
-    if isinstance(number, bool) or not isinstance(number, int):
-        raise ValueError("a request gives the number of its message format")
-    if number == FORMAT:
+    whole = isinstance(number, int) or (isinstance(number, float) and number.is_integer())
+    if isinstance(number, bool) or not whole:
+        raise ValueError(f"a request's format is the number of its message format, got {number!r}")
+    if number == MESSAGE_FORMAT:
         return
-    ours = f"the Python package neuralne {neuralne.__version__} (message format {FORMAT})"
-    theirs = f"{caller} (message format {number})"
-    if number < FORMAT:
+    ours = f"the Python package neuralne {neuralne.__version__} (message format {MESSAGE_FORMAT})"
+    theirs = f"{caller} (message format {number:g})"
+    if number < MESSAGE_FORMAT:
         raise VersionMismatchError(
             f"{theirs} is older than {ours}, and they can't work together: update the R package"
         )

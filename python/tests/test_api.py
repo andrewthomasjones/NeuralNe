@@ -234,6 +234,59 @@ def test_a_posterior_wholly_outside_the_prior_is_at_its_limit(mean, limit):
     assert posterior_quantiles(posterior, [0.025, 0.5, 0.975], (10, 2000)) == [limit] * 3
 
 
+def test_a_model_for_other_data_is_refused_before_any_estimate(estimated, tmp_path, monkeypatch):
+    model = estimated[0].model  # for 12 individuals and 40 loci
+    rng = np.random.default_rng(2)
+    samples = [np.vstack([np.ones((n - 2, 40)), rng.integers(0, 3, (2, 40))]).astype(np.int8)
+               for n in (12, 9)]  # fmt: skip
+    path = neuralne.io.write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(samples))
+    monkeypatch.setattr(api, "_estimate", None)  # calling it would fail
+    with pytest.raises(ValueError, match=r"^two.gen, population 2: the model was trained for "
+                       r"samples of 12 individuals, not 9: train a model"):  # fmt: skip
+        neuralne.estimate_ne(path, model=model)
+    path = neuralne.simulate_genepop(60, (12, 12), 30, generations=(0, 2), path=path).path
+    with pytest.raises(ValueError, match=r"of 12 individuals, not 12 and 12; 40 variable loci, "
+                       "not 30"):  # fmt: skip
+        neuralne.estimate_ne(path, model=model, generations=(0, 2))
+
+
+def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
+    path = neuralne.simulate_genepop(60, (8, 8), 20, generations=(0, 2), path=tmp_path / "a").path
+    (model,) = neuralne.train_ne_model(path, generations=(0, 2), training=options, prior=(10, 500),
+                                       min_sample_size=5, cache_dir=tmp_path)  # fmt: skip
+    with pytest.raises(ValueError, match="samples 2 generations apart, not 3: train"):
+        neuralne.estimate_ne(path, generations=(1, 4), model=model)
+    with pytest.raises(ValueError, match=r"of 8 and 8 individuals, or down to 5, not 8[;:]"):
+        neuralne.estimate_ne(path, model=model)
+
+
+def test_microsatellites_with_fewer_alleles_than_the_models(tmp_path, options, monkeypatch):
+    monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
+
+    def write(name, alleles):
+        codes = 100 + np.stack([np.arange(20) % k for k in alleles], axis=1).reshape(10, 2, -1)
+        data = neuralne.io.from_alleles([codes.transpose(0, 2, 1)])
+        return neuralne.io.write_genepop(tmp_path / name, data)
+
+    (model,) = neuralne.train_ne_model(write("a.gen", (4, 5, 3)), training=options,
+                                       cache_dir=tmp_path)  # fmt: skip
+    with pytest.warns(neuralne.NeWarning, match="1 of 3 loci have fewer alleles") as seen:
+        neuralne.estimate_ne(write("b.gen", (4, 3, 3)), model=model)
+    assert "fewer_alleles" in [w.message.code for w in seen]
+
+
+@pytest.mark.parametrize("prior", [(10, 10), (2000, 10)])
+def test_the_prior_needs_two_limits_in_order(simulated, tmp_path, prior):
+    with pytest.raises(ValueError, match="prior must be a smaller and a larger Ne"):
+        neuralne.train_ne_model(simulated.path, prior=prior, cache_dir=tmp_path)
+
+
+@pytest.mark.parametrize("ne", [1, 1.4, -5, 0, float("inf"), float("nan")])
+def test_population_sizes_that_cannot_be_simulated(ne):
+    with pytest.raises(ValueError, match="ne must be at least 2, and finite"):
+        neuralne.simulate_genepop(ne, 5, 10)
+
+
 def test_a_posterior_cut_at_the_prior_is_warned_about(simulated, estimated, tmp_path):
     folder = shutil.copytree(estimated[0].model.directory, tmp_path / "model")
     record = json.loads((folder / "meta.json").read_text())

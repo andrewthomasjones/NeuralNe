@@ -27,6 +27,7 @@ from neuralne.datasets import (
 )
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
+from neuralne.estimators.npe import sizes_in_range
 from neuralne.events import Listener, about, listening, warn
 from neuralne.io import from_alleles, from_counts, is_microsat, write_genepop
 from neuralne.io.describe import describe
@@ -284,7 +285,17 @@ def check_data(
     Returns:
         A row for each statistic of each dataset: its value, the fraction of simulations below it
         (`fraction_below`, ties counting half), their 1, 5, 50, 95 and 99 % quantiles
-        (`q01` to `q99`), and whether it falls outside them.
+        (`q01` to `q99`), and whether it falls outside them. The number of the sample, or of the
+        two compared, follows a statistic's name, as in `he[1]` and `fb[1-2]`:
+
+        - `he`, `ho`: expected and observed heterozygosity; `fis`: 1 - ho / he
+        - `missing`: share of genotypes missing
+        - `maf`: mean frequency of the rarer allele (SNPs)
+        - `r2`: linkage disequilibrium between loci (SNPs)
+        - `het_only`: share of loci whose rarer allele is oddly never homozygous (SNPs)
+        - `alleles`: alleles per locus (microsatellites)
+        - `fb`: change in allele frequencies between samples (SNPs)
+        - `kin`: closest relationship to the earlier sample, on average (SNPs)
 
     Raises:
         ValueError: If the data or a setting can't be used; the message says why.
@@ -325,8 +336,9 @@ def simulate_genepop(
     **AI-written draft, awaiting review.**
 
     Args:
-        ne: Population size to simulate. Half are female and half male, so an odd number is
-            rounded up. The realized Ne varies a little around it.
+        ne: Population size to simulate, at least 2. Half are female and half male, so it is
+            rounded to the nearest even number, and an odd number up. The realized Ne varies a
+            little around it.
         sample_size: Individuals sampled, or one number for each sample over time.
         n_loci: Loci, all of them variable in the sample.
         generations: When each sample is taken, in whole generations, for samples over time.
@@ -348,6 +360,8 @@ def simulate_genepop(
     seed = check_seed(seed)
     if markers not in TAGS:
         raise ValueError(f"markers must be 'snps' or 'microsatellites', got {markers!r}")
+    if not 2 <= ne < math.inf:
+        raise ValueError(f"ne must be at least 2, and finite, got {ne}")
     sizes = (sample_size,) if isinstance(sample_size, Integral) else tuple(sample_size)
     if generations is None and len(sizes) > 1:
         raise ValueError("several sample sizes are samples over time: give their generations")
@@ -401,15 +415,18 @@ def _estimate_with(
         One estimate for each dataset.
     """
     datasets = read_datasets(files, generations, markers)
-    out = []
+    ready = []
     for dataset, trained in zip(datasets, _given(model, len(datasets)), strict=True):
         _same_markers(dataset, trained)
         # The data must be filtered as the model's simulations were.
-        maf = trained.meta["simulator"]["maf"]
-        kept = filter_dataset(dataset, maf, missing_cutoff)
+        kept = filter_dataset(dataset, trained.meta["simulator"]["maf"], missing_cutoff)
+        _same_design(kept, trained)
+        ready.append((kept, trained))
+    out = []
+    for dataset, trained in ready:
         with about(dataset.label):
             _warn_if_cut_short(trained)
-            out.append(_estimate(kept, trained, levels))
+            out.append(_estimate(dataset, trained, levels))
     return out
 
 
@@ -431,6 +448,53 @@ def _same_markers(dataset: Dataset, model: NeModel) -> None:
             f"on {kinds[trained]}: use another model or, if the loci are {kinds[trained]}, set "
             "markers"
         )
+
+
+def _same_design(dataset: Dataset, model: NeModel) -> None:
+    """Refuse a model trained for other sample sizes, loci or sampling times.
+
+    Args:
+        dataset: The data, filtered as the model's simulations were.
+        model: The model given for them.
+
+    Raises:
+        ValueError: If the model does not take these data.
+    """
+    trained = model.meta["design"]
+    with about(dataset.label):
+        data = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
+        low = model.meta["simulator"]["min_sample_size"]
+        wrong = []
+        if not sizes_in_range(data.sample_sizes, trained["sample_sizes"], low):
+            smallest = f", or down to {low}" if low else ""
+            wrong.append(f"samples of {_listed(trained['sample_sizes'])} individuals{smallest}, "
+                         f"not {_listed(data.sample_sizes)}")  # fmt: skip
+        if data.n_loci != trained["n_loci"]:
+            wrong.append(f"{trained['n_loci']} variable loci, not {data.n_loci}")
+        if len(data.gaps) == len(trained["gaps"]) and list(data.gaps) != list(trained["gaps"]):
+            wrong.append(f"samples {_listed(trained['gaps'])} generations apart, "
+                         f"not {_listed(data.gaps)}")  # fmt: skip
+        if wrong:
+            raise ValueError(f"{dataset.label}: the model was trained for {'; '.join(wrong)}: "
+                             "train a model for these data")  # fmt: skip
+        pairs = zip(data.alleles, trained["alleles"], strict=True)
+        if fewer := sum(k < expected for k, expected in pairs):
+            warn("fewer_alleles", f"{fewer} of {data.n_loci} loci have fewer alleles than the "
+                 "model was trained for: if it was trained for other loci, train a model for "
+                 "these data")  # fmt: skip
+
+
+def _listed(numbers: Sequence[int]) -> str:
+    """Numbers as they are written in a sentence.
+
+    Args:
+        numbers: One or more.
+
+    Returns:
+        Such as "20" or "20, 25 and 30".
+    """
+    *first, last = map(str, numbers)
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:

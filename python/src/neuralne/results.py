@@ -113,7 +113,7 @@ class NeModel:
 
     @property
     def stop_reason(self) -> str:
-        """Why training stopped: "plateau", or the limit it reached."""
+        """Why training stopped: "plateau" (it no longer improved), "max_seconds" or "max_steps"."""
         return self.meta["result"]["stop_reason"]
 
 
@@ -202,7 +202,7 @@ class SimulatedGenepop:
 
     Attributes:
         data: The genotypes, one population per sample.
-        ne: The population size asked for.
+        ne: The population size asked for, before any rounding.
         realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
             `ne` and is what a method should recover.
         path: The genepop file written, if one was asked for.

@@ -1,4 +1,8 @@
-"""The codes of this package's warnings and errors, for programs that act on them."""
+"""What programs that call this package go by: the message format, and warning and error codes."""
+
+# The number of the format of requests and results (`remote.py`). It goes up only when a change
+# would break the caller.
+MESSAGE_FORMAT = 1
 
 # What a `NeWarning` can be about. A code stays the same when the wording of its message changes.
 WARNING_CODES = {
@@ -6,11 +10,13 @@ WARNING_CODES = {
     "alleles_lumped": "a locus has more alleles than the model was trained for",
     "cache_damaged": "a saved model or saved simulations could not be read",
     "cache_unwritable": "the cache could not be written to, or cleared",
+    "fewer_alleles": "a locus has fewer alleles than the model was trained for",
     "individuals_dropped": "individuals were left out for missing genotypes",
     "loci_dropped": "loci were left out: no variation, or a rare allele below the filter",
     "loci_not_in_map": "some loci are not in the linkage map",
     "marker_tag_ignored": "the file's tag and `markers` disagree about what the loci are",
     "maybe_microsatellites": "read as SNPs, but the allele codes look like microsatellites",
+    "maybe_snps": "read as microsatellites, but most loci or the allele codes look like SNPs",
     "missing_rate_outside_model": "more or fewer genotypes are missing than the model expects",
     "missing_rate_rounded": "so few genotypes are missing that the model ignores it",
     "no_change_statistic": "the data check has no statistic for change between samples",
