@@ -1,0 +1,476 @@
+"""The public functions: estimate Ne, train a model, check data against it, and simulate."""
+
+import logging
+from collections.abc import Sequence
+from numbers import Integral
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+
+from neuralne.datacheck import prior_predictive_check
+from neuralne.datasets import (
+    DEFAULT_SNP_MAF,
+    Dataset,
+    filter_dataset,
+    generation_gaps,
+    load_datasets,
+    read_datasets,
+)
+from neuralne.design import SamplingDesign
+from neuralne.estimators import NPEEstimator
+from neuralne.io import from_alleles, from_counts, write_genepop
+from neuralne.io.describe import describe
+from neuralne.results import (
+    NeEstimate,
+    NeInterval,
+    NeModel,
+    SimulatedGenepop,
+    posterior_quantiles,
+)
+from neuralne.settings import (
+    Linkage,
+    ModelPlan,
+    ModelSettings,
+    Sampling,
+    TrainingOptions,
+    cache_root,
+    linkage_fields,
+    plan_model,
+)
+from neuralne.simulate import SimulatorConfig, simulate_dataset
+from neuralne.simulate.filters import passing_loci
+from neuralne.simulate.microsat import polymorphic_loci
+from neuralne.train import CoreBudget
+from neuralne.train.fit import fit_design
+
+logger = logging.getLogger(__name__)
+
+Files = str | Path | Sequence[str | Path]
+Model = NeModel | str | Path
+
+
+# FIXME_AI
+def estimate_ne(
+    files: Files,
+    *,
+    generations: Sequence[int] | None = None,
+    ci: float | Sequence[float] = 0.95,
+    sampling: Sampling = "unknown",
+    missing_cutoff: float = 0.5,
+    missing_range: tuple[float, float] | None = None,
+    linkage: Linkage = "unlinked",
+    prior: tuple[float, float] = (10, 2000),
+    maf: float | None = None,
+    min_sample_size: int | Literal["exact"] = "exact",
+    max_sims: int | Literal["auto"] | None = "auto",
+    founders: str | None = None,
+    max_time: float | None = 3600,
+    cores: int = 2,
+    seed: int = 0,
+    training: TrainingOptions | None = None,
+    cache: bool = True,
+    cache_dir: str | Path | None = None,
+    model: Model | Sequence[Model] | None = None,
+) -> list[NeEstimate]:
+    """Estimate contemporary effective population size (Ne) from genepop files.
+
+    **AI-written draft, awaiting review.**
+
+    A model is trained on simulations that match the data's sample sizes, loci and missing
+    genotypes, then gives a posterior for Ne. Training can take up to `max_time` for each
+    population. A model already trained with the same settings is used again.
+
+    Args:
+        files: One genepop file or several.
+        generations: For samples taken over time: when each was taken, in whole generations, in
+            the order of the files and the populations in them. Convert from years yourself.
+            Without it, every population is estimated separately.
+        ci: Level of the credible interval, or several levels.
+        sampling: How samples over time were taken. "I": those sampled could still breed.
+            "II": they could not. "unknown", the safer choice when unsure, uses a model that does
+            not rely on finding relatives between samples.
+        missing_cutoff: Leave out individuals missing more than this fraction of their loci.
+        missing_range: Lowest and highest rate of missing genotypes to train over. By default the
+            model is trained at the data's own rate.
+        linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
+            file with columns `locus` and `chromosome`.
+        prior: Smallest and largest Ne considered.
+        maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
+            and no filter for microsatellites.
+        min_sample_size: Smallest sample size the model should also cover, or "exact" to train
+            for the data's own sizes only.
+        max_sims: Most datasets to simulate for training, None for no limit, or "auto".
+        founders: Allele frequencies of the simulated founders: "independent", or "coalescent"
+            for linked loci. Chosen to suit `linkage` by default.
+        max_time: Longest training time in seconds, or None for no limit. Microsatellites and
+            linked loci are simulated before training starts, which takes extra time: lower
+            `max_sims` to shorten it.
+        cores: Processor cores to use.
+        seed: Seed of the simulations and the network.
+        training: Other training options.
+        cache: Use a model already trained with these settings. False trains again.
+        cache_dir: Folder for models and simulations. By default the user's cache folder.
+        model: Models from `train_ne_model`, or their folders, to use in place of training: one
+            for everything, or one for each estimate. Settings that describe training are then
+            ignored.
+
+    Returns:
+        One estimate over time if `generations` is given, else one for each population.
+
+    Raises:
+        ValueError: If the data or a setting can't be used; the message says why.
+    """
+    levels = _levels(ci)
+    if model is not None:
+        unfiltered = read_datasets(files, generations)
+        out = []
+        for dataset, trained in zip(unfiltered, _given(model, len(unfiltered)), strict=True):
+            # The data must be filtered as the model's simulations were.
+            maf = trained.meta["simulator"]["maf"]
+            out.append(_estimate(filter_dataset(dataset, maf, missing_cutoff), trained, levels))
+        return out
+    datasets = load_datasets(files, generations, maf, missing_cutoff)
+    settings = ModelSettings(
+        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+    )
+    options = training or TrainingOptions()
+    # Every plan is made before any training: a mistake in the last file shows up at once.
+    plans = [plan_model(dataset, settings, options) for dataset in datasets]
+    out = []
+    for dataset, plan in zip(datasets, plans, strict=True):
+        trained = _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
+        out.append(_estimate(dataset, trained, levels))
+    return out
+
+
+# FIXME_AI
+def train_ne_model(
+    files: Files,
+    *,
+    generations: Sequence[int] | None = None,
+    sampling: Sampling = "unknown",
+    missing_cutoff: float = 0.5,
+    missing_range: tuple[float, float] | None = None,
+    linkage: Linkage = "unlinked",
+    prior: tuple[float, float] = (10, 2000),
+    maf: float | None = None,
+    min_sample_size: int | Literal["exact"] = "exact",
+    max_sims: int | Literal["auto"] | None = "auto",
+    founders: str | None = None,
+    max_time: float | None = 3600,
+    cores: int = 2,
+    seed: int = 0,
+    training: TrainingOptions | None = None,
+    cache: bool = True,
+    cache_dir: str | Path | None = None,
+) -> list[NeModel]:
+    """Train the model that `estimate_ne` would use, without estimating.
+
+    **AI-written draft, awaiting review.**
+
+    Args:
+        files: One genepop file or several.
+        generations: As for `estimate_ne`.
+        sampling: As for `estimate_ne`.
+        missing_cutoff: As for `estimate_ne`.
+        missing_range: As for `estimate_ne`.
+        linkage: As for `estimate_ne`.
+        prior: As for `estimate_ne`.
+        maf: As for `estimate_ne`.
+        min_sample_size: As for `estimate_ne`.
+        max_sims: As for `estimate_ne`.
+        founders: As for `estimate_ne`.
+        max_time: As for `estimate_ne`.
+        cores: As for `estimate_ne`.
+        seed: As for `estimate_ne`.
+        training: As for `estimate_ne`.
+        cache: As for `estimate_ne`.
+        cache_dir: As for `estimate_ne`.
+
+    Returns:
+        One model if `generations` is given, else one for each population.
+
+    Raises:
+        ValueError: If the data or a setting can't be used; the message says why.
+    """
+    datasets = load_datasets(files, generations, maf, missing_cutoff)
+    settings = ModelSettings(
+        sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
+    )
+    options = training or TrainingOptions()
+    plans = [plan_model(dataset, settings, options) for dataset in datasets]
+    return [
+        _train(dataset, plan, options, max_time, cores, seed, cache, cache_dir)
+        for dataset, plan in zip(datasets, plans, strict=True)
+    ]
+
+
+# FIXME_AI
+def check_data(
+    files: Files,
+    *,
+    generations: Sequence[int] | None = None,
+    sampling: Sampling = "unknown",
+    missing_cutoff: float = 0.5,
+    missing_range: tuple[float, float] | None = None,
+    linkage: Linkage = "unlinked",
+    prior: tuple[float, float] = (10, 2000),
+    maf: float | None = None,
+    founders: str | None = None,
+    n: int = 200,
+    seed: int = 0,
+) -> pd.DataFrame:
+    """Compare the data with the simulations a model would be trained on.
+
+    **AI-written draft, awaiting review.**
+
+    An estimate is only as good as the match between data and simulations. This needs no
+    training. Several statistics are compared, so one or two outside the range are common even
+    when nothing is wrong.
+
+    Args:
+        files: One genepop file or several.
+        generations: As for `estimate_ne`.
+        sampling: As for `estimate_ne`.
+        missing_cutoff: As for `estimate_ne`.
+        missing_range: As for `estimate_ne`.
+        linkage: As for `estimate_ne`.
+        prior: As for `estimate_ne`.
+        maf: As for `estimate_ne`.
+        founders: As for `estimate_ne`.
+        n: Datasets to simulate.
+        seed: Seed of the simulations.
+
+    Returns:
+        A row for each statistic of each dataset: its value, its percentile among the simulations,
+        their 1 % and 99 % quantiles, and whether it falls outside them.
+
+    Raises:
+        ValueError: If the data or a setting can't be used; the message says why.
+    """
+    settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
+    tables = []
+    for dataset in load_datasets(files, generations, maf, missing_cutoff):
+        plan = plan_model(dataset, settings)
+        samples = _samples_seen(dataset)
+        table = prior_predictive_check(
+            samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
+        )
+        table.insert(0, "dataset", dataset.label)
+        tables.append(table)
+    return pd.concat(tables, ignore_index=True)
+
+
+# FIXME_AI
+def simulate_genepop(
+    ne: float,
+    sample_size: int | Sequence[int],
+    n_loci: int,
+    *,
+    generations: Sequence[int] | None = None,
+    sampling: Literal["I", "II"] = "I",
+    alleles: int | Sequence[int] | None = None,
+    missing_rate: float = 0.0,
+    linkage: Linkage = "unlinked",
+    maf: float | None = None,
+    seed: int = 0,
+    path: str | Path | None = None,
+) -> SimulatedGenepop:
+    """Simulate genotypes from a population of known size.
+
+    **AI-written draft, awaiting review.**
+
+    Args:
+        ne: Population size to simulate. The realized Ne varies a little around it.
+        sample_size: Individuals sampled, or one number for each sample over time.
+        n_loci: Loci, all of them variable in the sample.
+        generations: When each sample is taken, in whole generations, for samples over time.
+        sampling: "I" if those sampled can still breed, "II" if not.
+        alleles: For microsatellites: alleles at every locus, or one number for each locus.
+        missing_rate: Chance that a genotype is missing.
+        linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
+        maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
+        seed: Seed of the simulation.
+        path: Genepop file to write.
+
+    Returns:
+        The genotypes and the realized Ne.
+
+    Raises:
+        ValueError: If a setting can't be used; the message says why.
+    """
+    sizes = (sample_size,) if isinstance(sample_size, Integral) else tuple(sample_size)
+    if generations is None and len(sizes) > 1:
+        raise ValueError("several sample sizes are samples over time: give their generations")
+    gaps = () if generations is None else generation_gaps(generations, len(sizes))
+    counts = (alleles,) * n_loci if isinstance(alleles, Integral) else tuple(alleles or ())
+    design = SamplingDesign(sizes, n_loci, gaps, counts)
+    if linkage != "unlinked" and isinstance(linkage, str | Path):
+        raise ValueError("a simulation has no loci to look up in a map: give linkage as a number")
+    linked = linkage_fields(linkage, [])
+    if linked and design.is_microsat:
+        raise ValueError("linkage is for SNPs: microsatellites are simulated unlinked")
+    config = SimulatorConfig(
+        maf=maf if maf is not None else 0.0 if design.is_microsat else DEFAULT_SNP_MAF,
+        missing_rate=missing_rate,
+        founders="coalescent" if linked else "independent",
+        sampling_plan=sampling,
+        **linked,
+    )
+    dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
+    data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
+    written = None if path is None else write_genepop(path, data)
+    return SimulatedGenepop(data, dataset.ne, dataset.nominal_ne, written)
+
+
+def _given(model: Model | Sequence[Model], n: int) -> list[NeModel]:
+    """The models to use, one for each dataset.
+
+    Args:
+        model: One model or folder, or several.
+        n: Datasets.
+
+    Returns:
+        As many models as datasets.
+
+    Raises:
+        ValueError: If there are several models, but not one for each dataset.
+    """
+    several = [model] if isinstance(model, NeModel | str | Path) else list(model)
+    loaded = [each if isinstance(each, NeModel) else NeModel.load(each) for each in several]
+    if len(loaded) == 1:
+        return loaded * n
+    if len(loaded) != n:
+        raise ValueError(f"give one model, or one for each estimate: got {len(loaded)} for {n}")
+    return loaded
+
+
+def _levels(ci: float | Sequence[float]) -> tuple[float, ...]:
+    """The interval levels asked for.
+
+    Args:
+        ci: One level or several.
+
+    Returns:
+        The levels.
+
+    Raises:
+        ValueError: If a level is not between 0 and 1.
+    """
+    levels = (float(ci),) if isinstance(ci, int | float) else tuple(float(level) for level in ci)
+    if not levels or not all(0 < level < 1 for level in levels):
+        raise ValueError(f"ci must be between 0 and 1, such as 0.95, got {ci}")
+    return levels
+
+
+def _samples_seen(dataset: Dataset) -> list[np.ndarray]:
+    """The genotypes at the loci a model sees.
+
+    Args:
+        dataset: The dataset.
+
+    Returns:
+        One array per sample.
+    """
+    samples = dataset.samples
+    if samples[0].ndim == 3:
+        keep = polymorphic_loci(samples)
+    else:
+        keep = passing_loci(samples, maf=dataset.maf, min_call_rate=0.0)
+    return [sample[:, keep] for sample in samples]
+
+
+def _train(
+    dataset: Dataset,
+    plan: ModelPlan,
+    options: TrainingOptions,
+    max_time: float | None,
+    cores: int,
+    seed: int,
+    cache: bool,
+    cache_dir: str | Path | None,
+) -> NeModel:
+    """Train the planned model, or find it already trained.
+
+    Args:
+        dataset: The dataset, for messages.
+        plan: The model to train.
+        options: Training options.
+        max_time: Longest training time in seconds, or None.
+        cores: Processor cores to use.
+        seed: Seed of the simulations and the network.
+        cache: Whether a model already trained will do.
+        cache_dir: Folder for models and simulations, or None for the user's cache folder.
+
+    Returns:
+        The model.
+
+    Raises:
+        ValueError: If `cores` is below 1.
+    """
+    if cores < 1:
+        raise ValueError(f"cores must be at least 1, got {cores}")
+    root = cache_root(cache_dir)
+    home = root / "models" / plan.key(options, seed)
+    directory = home / plan.design.key() / plan.network.name
+    if cache and (directory / "meta.json").is_file():
+        logger.info("%s: using the model already trained in %s", dataset.label, directory)
+        return NeModel.load(directory, reused=True)
+    logger.info("%s: training a model", dataset.label)
+    fit = fit_design(
+        plan.design,
+        plan.network,
+        options.train_config(max_time, seed),
+        home,
+        seed=seed,
+        batch_size=options.batch_size,
+        n_validation=options.n_validation,
+        n_calibration=options.n_calibration,
+        prior=plan.prior,
+        simulator=plan.simulator,
+        budget=CoreBudget.auto(cores),
+        pool=plan.pool,
+        pool_dir=root / "simulations",
+        augment=options.augment,
+        checkpoint_dir=root / "checkpoints" if options.resume else None,
+        simulation_cap=plan.simulation_cap,
+    )
+    return NeModel.load(fit.directory, reused=False)
+
+
+def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
+    """Estimate Ne for one dataset with a trained model.
+
+    Args:
+        dataset: The dataset.
+        model: The model.
+        levels: Interval levels.
+
+    Returns:
+        The estimate.
+    """
+    result = NPEEstimator.from_registry(model.directory).estimate(dataset.samples, dataset.gaps)
+    posterior = {
+        "weights": result.raw["weights"],
+        "means": result.raw["means_log10"],
+        "sds": result.raw["sds_log10"],
+    }
+    tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
+    ends = posterior_quantiles(posterior, tails)
+    about = describe(dataset.data, dataset.gaps, maf=dataset.maf)
+    return NeEstimate(
+        label=dataset.label,
+        estimate=result.estimate,
+        intervals=tuple(
+            NeInterval(level, ends[2 * i], ends[2 * i + 1]) for i, level in enumerate(levels)
+        ),
+        posterior=posterior,
+        sample_sizes=about.design.sample_sizes,
+        n_loci=about.design.n_loci,
+        gaps=dataset.gaps,
+        missing_rate=about.missing_rate,
+        dropped=dataset.dropped,
+        model=model,
+    )

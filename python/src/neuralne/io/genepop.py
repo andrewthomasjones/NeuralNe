@@ -37,12 +37,15 @@ class GenepopData:
         loci: Locus names, in column order.
         populations: Per population (block), a (n_i, L, 2) int array of allele codes, 0 = missing.
         names: Per population, the individuals' names.
+        microsat: Whether the loci are microsatellites; None to tell from the alleles. Set for
+            part of a file, which may show fewer alleles than the whole.
     """
 
     title: str
     loci: list[str]
     populations: list[np.ndarray]
     names: list[list[str]]
+    microsat: bool | None = None
 
 
 def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
@@ -200,6 +203,8 @@ def is_microsat(data: GenepopData) -> bool:
     Returns:
         True for multi-allelic data.
     """
+    if data.microsat is not None:
+        return data.microsat
     pooled = np.concatenate([p.reshape(-1, len(data.loci), 2) for p in data.populations])
     if any(len(np.setdiff1d(np.unique(pooled[:, j]), [0])) > 2 for j in range(len(data.loci))):
         return True
