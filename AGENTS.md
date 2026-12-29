@@ -253,7 +253,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    findings are dealt with; they are reported to Andrew, not in the public PR).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
    "Citations for review" with, for each, the full reference, where and for what it is cited, and
-   that the paper itself was read (§7). It lists every citation in each passage the PR touches, not
+   whether the paper itself was read (§7). It lists every citation in each passage the PR touches, not
    only those reworded, and any source the passage relies on without citing it; one not read is
    listed as such. Work without a PR lists them in the message to Andrew.
    **A PR that adds or changes a citation also gets a `maths-reviewer` run**, asked specifically whether the code matches
