@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 import time
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -96,6 +97,16 @@ def test_simulating_and_the_cache_by_request(folder, capsys):
     assert ask(folder, capsys, "clear_cache", cache_dir=empty)[1]["value"] == 0
 
 
+def test_a_request_that_makes_no_sense(folder, capsys):
+    request, result = folder / "odd.json", folder / "odd-result.json"
+    for text in ("[]", "{}", '{"function": null, "arguments": null}', "{"):
+        request.write_text(text)
+        assert main(["run", str(request), str(result)]) == 1
+        assert json.loads(result.read_text())["error"]["code"] == "invalid_input"
+    assert main(["run", str(request), str(folder / "nowhere" / "result.json")]) == 1
+    assert "can't write the result" in capsys.readouterr().err
+
+
 def test_plain_values():
     table = pd.DataFrame({"x": [1.0, np.nan], "y": ["a", "b"]})
     assert remote.plain(table) == {"x": [1.0, "NaN"], "y": ["a", "b"]}
@@ -131,6 +142,20 @@ def test_simulate_and_check_on_the_command_line(folder, capsys):
     assert "\tNe " in capsys.readouterr().out
     assert main(["check", path, "-n", "20"]) == 0
     assert capsys.readouterr().out.startswith("dataset\tstatistic\t")
+
+
+def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatch):
+    def fails(**_):
+        warnings.warn(neuralne.NeWarning("a_code", "look out", "a.gen"), stacklevel=1)
+        raise remote.SimulationError("no luck")
+
+    monkeypatch.setattr(neuralne, "simulate_genepop", fails, raising=False)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    assert main(["simulate", "x", "--ne", "5", "--sample-size", "3", "--n-loci", "2"]) == 1
+    clear = "\r\033[K"
+    assert capsys.readouterr().err == (
+        f"{clear}neuralne: warning: a.gen: look out\n{clear}neuralne: no luck\n"
+    )
 
 
 def test_command_line_errors_are_one_line(folder, capsys):

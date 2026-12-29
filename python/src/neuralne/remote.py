@@ -1,7 +1,8 @@
 """Run one function for another program, such as the R package, that starts Python as a process.
 
 The caller writes a JSON request, `{"function": ..., "arguments": {...}}`, and reads a JSON result:
-`{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`. Meanwhile
+`{"ok": true, "value": ...}` or `{"ok": false, "error": {"code", "type", "message"}}`. No result
+file means that Python could not start, was stopped, or could not write there. Meanwhile
 warnings and progress go to stdout, one a line: `PREFIX` and then JSON. Anything else printed there
 is not ours. Tracebacks go to stderr.
 
@@ -52,6 +53,12 @@ def run(request: Path, result: Path) -> int:
     Returns:
         The exit status: 0, 130 if interrupted, or 1.
     """
+    draft = result.with_name(f"{result.name}.partial")
+    try:
+        draft.touch()  # now, rather than find out after an hour of training
+    except OSError as error:
+        print(f"neuralne: can't write the result: {error}", file=sys.stderr)
+        return 1
     status = 0
     with warnings.catch_warnings():
         warnings.simplefilter("always", NeWarning)
@@ -64,7 +71,6 @@ def run(request: Path, result: Path) -> int:
             detail = {"code": code, "type": type(error).__name__, "message": str(error)}
             answer = {"ok": False, "error": detail}
             status = 130 if code == "interrupted" else 1
-    draft = result.with_name(f"{result.name}.partial")
     draft.write_text(json.dumps(answer, allow_nan=False), encoding="utf-8")
     draft.replace(result)  # so that a result that is there is a whole one
     return status
@@ -82,7 +88,9 @@ def _call(request: dict[str, Any]) -> Any:
     Raises:
         ValueError: If there is no such function, or it does not take those arguments.
     """
-    name, arguments = request["function"], dict(request.get("arguments", {}))
+    if not isinstance(request, dict):
+        raise ValueError("a request is an object with a function and its arguments")
+    name, arguments = request.get("function"), dict(request.get("arguments") or {})
     if name not in FUNCTIONS:
         raise ValueError(f"no function {name!r}: choose from {', '.join(FUNCTIONS)}")
     try:

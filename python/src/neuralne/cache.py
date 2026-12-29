@@ -21,6 +21,7 @@ import pandas as pd
 
 from neuralne import __version__
 from neuralne.estimators.npe import sizes_in_range
+from neuralne.events import listening
 from neuralne.results import NeModel
 from neuralne.settings import BUDGETS, ModelPlan, TrainingOptions, cache_root
 from neuralne.simulate import SimulatorConfig
@@ -177,7 +178,9 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
     columns = ["directory", "created", "sample_sizes", "n_loci", "generation_gaps", "prior",
                "stop_reason", "bytes"]  # fmt: skip
     rows = []
-    for home, model in _models(cache_root(cache_dir)):
+    with listening():
+        models = list(_models(cache_root(cache_dir)))
+    for home, model in models:
         design = model.meta["design"]
         rows.append((str(model.directory), model.meta["created"], tuple(design["sample_sizes"]),
                      design["n_loci"], tuple(design["gaps"]), model.prior,
@@ -224,7 +227,8 @@ def clear_cache(cache_dir: str | Path | None = None, what: Sequence[str] = KINDS
     if unknown := set(kinds) - set(KINDS):
         raise ValueError(f"what must be among {', '.join(KINDS)}, got {', '.join(sorted(unknown))}")
     root = cache_root(cache_dir)
-    return _remove([entry for kind in kinds for entry in _entries(root, kind)])
+    with listening():
+        return _remove([entry for kind in kinds for entry in _entries(root, kind)])
 
 
 def _fixed(request: dict[str, Any]) -> dict[str, Any]:

@@ -39,6 +39,10 @@ class NeWarning(Warning):
         self.label = label
         self.message = message
 
+    def __reduce__(self) -> tuple[type, tuple[str, str, str]]:
+        """Let the warning pass between processes, though its text holds the label too."""
+        return type(self), (self.code, self.message, self.label)
+
 
 # FIXME_AI
 @dataclass(frozen=True)
@@ -81,41 +85,32 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def _dropped(n: int, *rest: Any) -> str:
-    """The message for loci left out.
+def _dropped(why: str) -> Callable[..., str]:
+    """How to explain loci left out.
 
     Args:
-        n: Loci left out.
-        rest: What else the log message holds, the loci left last.
+        why: Why they were.
 
     Returns:
-        The message.
+        The function that takes the log message's values, the loci left out first and those that
+        remain last.
     """
-    return (f"left out {_count(n, 'locus', 'loci')} with no variation, or with a "
-            f"rarer allele below the frequency filter; {rest[-1]} remain")  # fmt: skip
+    return lambda n, *rest: f"left out {_count(n, 'locus', 'loci')} {why}; {rest[-1]} remain"
 
 
 # Start of the log message: the code, and the user's version of the message from its values.
 WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
-    "%d missing genotype(s) round to": ("missing_rate_rounded", lambda n: (
-        f"{_count(n, 'missing genotype is', 'missing genotypes are')} too few to matter: "
-        "the model is trained on complete data")),
     "%d of %d loci are not in %s": ("loci_not_in_map", lambda n, total, path: (
         f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
-    "Sample %d: dropping %d individual(s)": ("individuals_dropped", lambda k, n, percent, who: (
-        f"left out {_count(n, 'individual', 'individuals')} of sample {k}, "
-        f"missing over {percent:.0f}% of their loci: {who}")),
     "Every locus has at most two alleles": ("maybe_microsatellites", lambda largest: (
         f"read as SNPs, as no locus has more than two alleles, but allele codes up to {largest} "
         "look like microsatellites")),
-    "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped),
-    "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped),
+    "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped(
+        "with no variation, or with a rarer allele below the frequency filter")),
+    "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),
     "%d locus/loci have more alleles": ("alleles_lumped", lambda n: (
         f"more alleles at {_count(n, 'locus', 'loci')} than the model was trained for: "
         "the rarest are counted as one")),
-    "%d missing genotype(s): the model was": ("missing_rate_outside_model", lambda n: (
-        f"{_count(n, 'genotype is', 'genotypes are')} missing, but the model was "
-        "trained on complete data: treat the estimate with caution")),
     "Missing-call rate %.3f is outside": ("missing_rate_outside_model", lambda rate, _: (
         f"{rate:.1%} of genotypes are missing, too far from the rate the model was trained for: "
         "train a model for these data")),
@@ -128,8 +123,9 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         f"could not read the saved simulations in {path}; simulating them again")),
     "Pool part %s is unreadable": ("cache_damaged", lambda path, _: (
         f"could not read the saved simulations in {path}; simulating them again")),
-    "Simulated %d loci to keep %d": ("few_loci_pass", lambda n, keep, *_: (
-        f"only {keep} of {n} simulated loci pass the filters, so simulation is slow")),
+    # In training this is logged in other processes and not seen: "slow_simulation" covers it.
+    "Simulated %d loci to keep %d": ("few_loci_pass", lambda *_: (
+        "few simulated loci pass the filters, so simulation is slow")),
     "No frequency-change statistic": ("no_change_statistic", lambda: (
         "the check has no statistic for change between samples of microsatellites")),
     "Ignoring the cached model in %s": ("cache_damaged", lambda path, error: (
@@ -142,6 +138,9 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
 
 # Warnings that mean nothing to a user of the public functions, and why.
 IGNORED = {
+    "%d missing genotype(s) round to": "plan_model says it, if the rate is used",
+    "Sample %d: dropping %d individual(s)": "filter_dataset says it",
+    "%d missing genotype(s): the model was": "_estimate says it, unless they are very few",
     "No git commit available": "installed copies have none",
     "Training from a checkout with": "for research runs from a checkout",
     "%d chromosomes is outside": "for networks the public functions don't train",
@@ -215,6 +214,8 @@ def about(label: str) -> Iterator[None]:
 def listening(progress: Listener | None = None) -> Iterator[None]:
     """Turn the package's log messages in this block into warnings and progress.
 
+    It changes the package's loggers while it lasts, so it is not for several threads at once.
+
     Args:
         progress: Called with each `Progress`; None if it isn't wanted.
 
@@ -222,13 +223,15 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
         Nothing.
     """
     filters = []
+    raised: list[NeWarning] = []
     for name in _LOGGERS:
         logger = logging.getLogger(name)
-        watcher = _Watcher(logger.getEffectiveLevel(), progress)
+        watcher = _Watcher(logger.getEffectiveLevel(), progress, raised)
         filters.append((logger, logger.level, watcher))
+    wanted = logging.INFO if progress else logging.WARNING
     for logger, _, watcher in filters:
         logger.addFilter(watcher)
-        logger.setLevel(logging.INFO if progress else logging.WARNING)
+        logger.setLevel(min(watcher.level, wanted))
     token = _given.set(set())
     try:
         yield
@@ -237,6 +240,8 @@ def listening(progress: Listener | None = None) -> Iterator[None]:
         for logger, level, watcher in filters:
             logger.removeFilter(watcher)
             logger.setLevel(level)
+    if raised:
+        raise raised[0]
 
 
 class _Watcher(logging.Filter):
@@ -246,16 +251,19 @@ class _Watcher(logging.Filter):
     fill the user's own log.
     """
 
-    def __init__(self, level: int, progress: Listener | None) -> None:
+    def __init__(self, level: int, progress: Listener | None, raised: list[NeWarning]) -> None:
         """Watch a logger.
 
         Args:
             level: The logger's own level.
             progress: Called with each `Progress`, or None.
+            raised: Where to keep warnings that the user turned into errors. Raised at once, one
+                would stop the copied code halfway, and lose a model that is about to be saved.
         """
         super().__init__()
         self.level = level
         self.progress = progress
+        self.raised = raised
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Pass a message on as a warning or progress.
@@ -270,7 +278,10 @@ class _Watcher(logging.Filter):
         if record.levelno >= logging.WARNING:
             if found := _match(WARNINGS, record.msg):
                 code, explain = found
-                warn(code, explain(*args))
+                try:
+                    warn(code, explain(*args))
+                except NeWarning as error:
+                    self.raised.append(error)
         elif self.progress and (read := _match(_PROGRESS, record.msg)):
             self.progress(Progress(_label.get(), **read(*args)))
         return record.levelno >= self.level

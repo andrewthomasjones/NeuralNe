@@ -169,7 +169,8 @@ def test_an_entry_in_use_is_left_with_a_warning(tmp_path, monkeypatch, caplog):
         raise PermissionError("in use")
 
     monkeypatch.setattr("neuralne.cache.shutil.rmtree", in_use)
-    assert neuralne.clear_cache(tmp_path) == 0
+    with pytest.warns(neuralne.NeWarning, match="could not remove"):
+        assert neuralne.clear_cache(tmp_path) == 0
     assert "Could not remove" in caplog.text
     assert find_model(tmp_path, request()) is None
 

@@ -35,10 +35,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             COMMANDS[command](options)
         except (ValueError, OSError) as error:
-            print(f"neuralne: {error}", file=sys.stderr)
+            print(f"{_clear_line()}neuralne: {error}", file=sys.stderr)
+            return 1
+        except RuntimeError as error:
+            from neuralne.simulate.wright_fisher import SimulationError
+
+            if not isinstance(error, SimulationError):
+                raise
+            print(f"{_clear_line()}neuralne: {error}", file=sys.stderr)
             return 1
         except KeyboardInterrupt:
-            print("neuralne: stopped", file=sys.stderr)
+            print(f"{_clear_line()}neuralne: stopped", file=sys.stderr)
             return 130
     return 0
 
@@ -126,6 +133,15 @@ def _with_training(options: dict[str, Any]) -> dict[str, Any]:
     return {**options, "training": training}
 
 
+def _clear_line() -> str:
+    """What to print first so that a line does not run on from the progress line.
+
+    Returns:
+        The control characters, or "" if stderr is not a terminal.
+    """
+    return "\r\033[K" if sys.stderr.isatty() else ""
+
+
 def _show_progress(progress: neuralne.Progress) -> None:
     """Keep one line on the terminal up to date; print nothing if stderr goes elsewhere.
 
@@ -139,7 +155,7 @@ def _show_progress(progress: neuralne.Progress) -> None:
     if progress.elapsed is not None:
         line += f" steps, {progress.elapsed:.0f} s, loss {progress.loss:.3f}"
     end = "\n" if progress.stage == "trained" else ""
-    print(f"\r\033[K{line}", end=end, file=sys.stderr, flush=True)
+    print(f"{_clear_line()}{line}", end=end, file=sys.stderr, flush=True)
 
 
 def _show_warning(message: Warning | str, *_: Any) -> None:
@@ -148,7 +164,7 @@ def _show_warning(message: Warning | str, *_: Any) -> None:
     Args:
         message: The warning.
     """
-    print(f"neuralne: warning: {message}", file=sys.stderr)
+    print(f"{_clear_line()}neuralne: warning: {message}", file=sys.stderr)
 
 
 def _number_or_word(text: str) -> int | str:

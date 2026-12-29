@@ -12,7 +12,7 @@ import platformdirs
 
 from neuralne.datasets import Dataset
 from neuralne.design import SamplingDesign
-from neuralne.events import about
+from neuralne.events import about, warn
 from neuralne.io.describe import count_chromosomes, describe
 from neuralne.nets import NetConfig, preset
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -236,6 +236,10 @@ def plan_model(
     with about(dataset.label):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
         linked = linkage_fields(settings.linkage, dataset.data.loci)
+        any_missing = any((block[..., 0] == 0).any() for block in dataset.data.populations)
+        if any_missing and not described.missing_rate and not settings.missing_range:
+            warn("missing_rate_rounded", "very few genotypes are missing, so the model is trained "
+                 "on complete data")  # fmt: skip
     design = described.design
     if linked and design.is_microsat:
         raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")

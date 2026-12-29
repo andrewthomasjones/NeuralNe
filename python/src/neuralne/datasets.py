@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from neuralne.events import about
+from neuralne.events import about, warn
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
 from neuralne.simulate.filters import passing_loci
@@ -88,17 +88,18 @@ def read_datasets(
     if not paths:
         raise ValueError("no genepop files given")
     # The marker type is settled here, from whole files: one population may show few alleles.
-    read = []
-    for path in paths:
-        with about(path.name):
-            read.append((path, _marked(read_genepop(path))))
+    read = [(path, read_genepop(path)) for path in paths]
     if generations is not None:
         # Told from all the samples together: each file alone may show only two alleles.
-        data = _marked(_same_loci(read))
+        label = ", ".join(path.name for path in paths)
+        with about(label):
+            data = _marked(_same_loci(read))
         gaps = generation_gaps(generations, len(data.populations))
-        return [Dataset(", ".join(path.name for path in paths), data, gaps, 0.0)]
+        return [Dataset(label, data, gaps, 0.0)]
     out = []
-    for path, data in read:
+    for path, whole in read:
+        with about(path.name):
+            data = _marked(whole)
         many = len(data.populations) > 1
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
             label = f"{path.name}, population {k + 1}" if many else path.name
@@ -218,11 +219,20 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
             f"frequency of {maf} or more"
         )
     try:
-        with about(dataset.label):
-            kept, dropped = drop_near_empty(data, maf, missing_cutoff)
+        kept, dropped = drop_near_empty(data, maf, missing_cutoff)
     except ValueError as error:
-        raise ValueError(f"{dataset.label}: {error}") from error
+        text = str(error)
+        if len(data.populations) == 1:
+            text = text.removeprefix("sample 1 ")
+        raise ValueError(f"{dataset.label}: {text}") from error
     names = tuple(
         tuple(block[i] for i in out) for block, out in zip(data.names, dropped, strict=True)
     )
+    with about(dataset.label):
+        for k, out in enumerate(names):
+            if out:
+                sample = f" of sample {k + 1}" if len(names) > 1 else ""
+                people = "individual" if len(out) == 1 else "individuals"
+                warn("individuals_dropped", f"left out {len(out)} {people}{sample}, missing over "
+                     f"{missing_cutoff:.0%} of their loci: {', '.join(out)}")  # fmt: skip
     return replace(dataset, data=kept, maf=maf, dropped=names)
