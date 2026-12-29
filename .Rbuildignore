@@ -19,6 +19,7 @@
 ^decisions\.md$
 ^TODO\.md$
 ^\.Rprofile$
+^dev-packages\.R$
 ^notes\.md$
 ^\.private$
 ^python$
