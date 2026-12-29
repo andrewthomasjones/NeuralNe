@@ -1,11 +1,57 @@
 """Writing result files so that readers never see a partial one."""
 
+import io
 import os
 import uuid
 from pathlib import Path
 from typing import Any
 
 import torch
+
+
+class DamagedFileError(ValueError):
+    """A file was read, but what is in it can't be understood."""
+
+
+def read_torch(path: str | Path, **options: Any) -> Any:
+    """Load what `save_torch` saved, telling a damaged file from one that could not be read now.
+
+    Args:
+        path: The file.
+        **options: Arguments of `torch.load`.
+
+    Returns:
+        The object.
+
+    Raises:
+        DamagedFileError: If the contents are damaged. Loading it again will not help.
+        OSError: If the file can't be read.
+    """
+    try:
+        return torch.load(path, **options)
+    except Exception:
+        # PyTorch gives the same kinds of error for a failing disk and for bad contents. Read whole
+        # first, the file can only fail on its contents.
+        contents = io.BytesIO(Path(path).read_bytes())
+    try:
+        return torch.load(contents, **options)
+    except Exception as error:  # damaged contents can raise almost anything
+        if ran_out_of_memory(error):
+            raise
+        why = str(error).strip().split("\\n")[0]  # PyTorch's message can go on for a page
+        raise DamagedFileError(why or type(error).__name__) from error
+
+
+def ran_out_of_memory(error: Exception) -> bool:
+    """Whether an error is for lack of memory, for which PyTorch has no class of its own.
+
+    Args:
+        error: The error.
+
+    Returns:
+        True if it is.
+    """
+    return isinstance(error, MemoryError) or "allocate memory" in str(error)
 
 
 def save_torch(obj: Any, path: str | Path) -> None:

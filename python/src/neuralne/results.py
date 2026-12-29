@@ -4,15 +4,16 @@ import json
 from dataclasses import dataclass, fields
 from itertools import accumulate
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from neuralne.checks import as_path
 from neuralne.datasets import TAGS
 from neuralne.io import GenepopData, write_genepop
-from neuralne.nets.mixture import Mixture
+
+if TYPE_CHECKING:
+    from neuralne.nets.mixture import Mixture
 
 # With less of the posterior than this within the prior's limits, rounding error decides where its
 # quantiles fall, so all of them are put at the limit it lies beyond.
@@ -73,12 +74,18 @@ class NeModel:
 
         Raises:
             FileNotFoundError: If the folder holds no model.
+            ValueError: If its record is damaged.
         """
         directory = as_path("directory", directory)
         record = directory / "meta.json"
         if not record.is_file():
             raise FileNotFoundError(f"there is no trained model in {directory}")
-        return cls(directory, json.loads(record.read_text()), reused)
+        try:
+            meta = json.loads(record.read_text())
+        except ValueError as error:
+            raise ValueError(f"the model in {directory} is damaged: train it again "
+                             f"({error})") from error  # fmt: skip
+        return cls(directory, meta, reused)
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -307,6 +314,8 @@ def posterior_quantiles(
     Raises:
         ValueError: If a probability is not between 0 and 1.
     """
+    import torch  # here, as listing the cache needs this module but not PyTorch
+
     if not all(0 < p < 1 for p in probabilities):
         raise ValueError(f"probabilities must be between 0 and 1, got {probabilities}")
     low, high = prior
@@ -332,12 +341,14 @@ def outside_prior(
     Returns:
         The probability below the lower limit, and above the upper one.
     """
+    import torch
+
     limits = torch.tensor([prior], dtype=torch.float64).log10()
     below, up_to_high = _mixture(posterior).cdf(limits)[0].tolist()
     return below, max(1 - up_to_high, 0.0)
 
 
-def _mixture(posterior: dict[str, list[float]]) -> Mixture:
+def _mixture(posterior: dict[str, list[float]]) -> "Mixture":
     """The posterior as the network's own kind of object.
 
     Args:
@@ -346,6 +357,10 @@ def _mixture(posterior: dict[str, list[float]]) -> Mixture:
     Returns:
         A batch of one mixture.
     """
+    import torch
+
+    from neuralne.nets.mixture import Mixture
+
     # Double precision, as the estimator uses: single is short of digits in the tails.
     weights, means, sds = (
         torch.tensor([posterior[name]], dtype=torch.float64) for name in ("weights", "means", "sds")

@@ -138,6 +138,8 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         f"could not read the saved simulations in {path}; simulating them again")),
     "Pool part %s is unreadable": ("cache_damaged", lambda path, _: (
         f"could not read the saved simulations in {path}; simulating them again")),
+    "Checkpoint %s is unreadable": ("cache_damaged", lambda path, _: (
+        f"could not read the unfinished training in {path}; starting it again")),
     "No frequency-change statistic": ("no_change_statistic", lambda: (
         "the check has no statistic for change between samples of microsatellites")),
     "Ignoring the cached model in %s": ("cache_damaged", lambda path, error: (
@@ -186,7 +188,7 @@ _INSIDE = {"neuralne", "logging", "contextlib"}
 _LOGGERS = [
     f"neuralne.{name}"
     for name in (
-        "cache", "datacheck", "estimators.npe", "io.describe", "io.genepop",
+        "cache", "datacheck", "estimators.npe", "io.describe", "io.genepop", "reuse",
         "simulate.wright_fisher", "train.fit", "train.loop",
     )
 ]  # fmt: skip
