@@ -190,7 +190,8 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
     path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
     seen = []
     caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path,
-           progress=seen.append, cores=1)  # fmt: skip
+           progress=seen.append)  # fmt: skip
+    # On the default cores, as the one test of the whole of training with worker processes.
     simulating = [p for p in seen if p.stage == "simulating" and p.total]
     # 8 datasets to a batch: two sets of 8 that test the model, then 16 that it learns from.
     assert [(p.done, p.total) for p in simulating] == [(1, 1), (1, 1), (1, 2), (2, 2)]
