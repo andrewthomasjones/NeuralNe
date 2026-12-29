@@ -253,7 +253,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    findings are dealt with; they are reported to Andrew, not in the public PR).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
    "Citations for review" with, for each, the full reference, where and for what it is cited, and
-   whether the paper itself was read. Work without a PR lists them in the message to Andrew.
+   that the paper itself was read (§7). Work without a PR lists them in the message to Andrew.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
 9. **Merge with `gh pr merge --merge`** (merge commits only, D-02), as a command of its own. Every PR waits for Andrew's OK before it is merged.
 10. **At most three open PRs.** At the cap, finish and merge before opening another.
@@ -319,6 +319,9 @@ Reviews pause while the review backlog in TODO.md (jobs with `review` in Needs) 
   bibliography). `literature/references.bib` lists every file there in a `file` field, with full
   reference details and a `note` on the version held. Check it before searching for a paper.
 - Every new file in `literature/` gets an entry in the same PR (`dev/hooks/check-docs.sh` checks).
+- **A paper is read before it is cited**, and checked against what it is cited for; its details, its
+  abstract or another paper's summary are not enough. The entry's `note` says when it was read and
+  what it was found to say. If a paper can't be got, ask Andrew, who will supply it.
 
 ## 8. Commands
 
