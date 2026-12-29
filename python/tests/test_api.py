@@ -92,6 +92,23 @@ def test_estimate_describes_the_data_and_the_model(estimated):
     assert folder in estimate.model.directory.parents
 
 
+def test_a_model_reads_its_measures_from_its_record():
+    calibration = {
+        "n": 500, "rmse": 0.1, "bias": -0.2, "relative_bias": 0.3, "coverage_90": 0.4,
+        "coverage_95": 0.5, "coverage_99": 0.6, "coverage_dev": -0.7, "coverage_dev_noise95": 0.8,
+        "coverage_dev_level": 0.9,
+    }  # fmt: skip
+    history = {"step": [1], "elapsed_s": [2], "val_loss": [3], "train_loss": [4], "lr": [5]}
+    model = NeModel(Path("m"), {"calibration": calibration, "history": history})
+    assert model.calibration == {
+        "datasets": 500, "rmse": 0.1, "bias": -0.2, "relative_bias": 0.3, "coverage_90": 0.4,
+        "coverage_95": 0.5, "coverage_99": 0.6, "coverage_gap": -0.7, "coverage_gap_noise": 0.8,
+    }  # fmt: skip
+    assert model.history == {
+        "step": [1], "elapsed": [2], "loss": [3], "training_loss": [4], "learning_rate": [5],
+    }  # fmt: skip
+
+
 def test_a_trained_model_is_used_again_unless_told_not_to(simulated, estimated, options):
     estimate, folder = estimated
     record = estimate.model.directory / "meta.json"

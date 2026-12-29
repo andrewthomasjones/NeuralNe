@@ -402,6 +402,30 @@ def test_a_worker_that_is_just_starting_ends_with_the_caller(tmp_path):
                 os.killpg(process.pid, signal.SIGKILL)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't fork")
+def test_a_forked_worker_can_start_workers(tmp_path):
+    """Regression: it inherited a lock that was never released, and hung."""
+    script = tmp_path / "forking.py"
+    script.write_text(
+        "import multiprocessing\n"
+        "from neuralne.remote import stop_with_parent\n"
+        "fork = multiprocessing.get_context('fork')\n"
+        "def nested():\n"
+        "    inner = fork.Process(target=print, args=('inner',))\n"
+        "    inner.start()\n"
+        "    inner.join()\n"
+        "if __name__ == '__main__':\n"
+        "    stop_with_parent()\n"
+        "    outer = fork.Process(target=nested)\n"
+        "    outer.start()\n"
+        "    outer.join(20)\n"
+        "    outer.kill()\n"
+    )
+    with subprocess.Popen([sys.executable, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as process:  # fmt: skip
+        assert process.stdout.read() == "inner\n"
+
+
 def _all_gone(group: int, seconds: float) -> bool:
     """Whether every process of a group ends within some seconds."""
     deadline = time.monotonic() + seconds

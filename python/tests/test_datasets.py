@@ -268,6 +268,6 @@ def test_data_that_may_be_snps_with_mistakes_are_not_guessed_at(tmp_path, larges
 
 def test_ordinary_microsatellites_need_not_be_named(tmp_path):
     codes = np.random.default_rng(3).integers(100, 106, (20, 10, 2))
-    codes[:, :4] = np.minimum(codes[:, :4], 101)  # some loci may have only two alleles
+    codes[:, :5] = np.minimum(codes[:, :5], 101)  # up to half the loci may have only two alleles
     (dataset,) = load_datasets(write_genepop(tmp_path / "m.gen", from_alleles([codes])))
     assert is_microsat(dataset.data)

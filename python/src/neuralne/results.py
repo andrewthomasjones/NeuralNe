@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass, fields
 from itertools import accumulate
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 import torch
@@ -51,14 +51,13 @@ class NeModel:
         reused: Whether it was already trained, rather than trained by this call.
     """
 
-    # What another program is sent: `meta` is left out, as nothing should depend on its layout.
-    SENT: ClassVar[tuple[str, ...]] = (
-        "directory", "reused", "settings", "calibration", "history", "stop_reason"
-    )  # fmt: skip
-
     directory: Path
     meta: dict[str, Any]
     reused: bool = False
+
+    def sent_fields(self) -> tuple[str, ...]:
+        """What another program is sent: not `meta`, as nothing should depend on its layout."""
+        return ("directory", "reused", "settings", "calibration", "history", "stop_reason")
 
     @classmethod
     def load(cls, directory: str | Path, reused: bool = True) -> "NeModel":
@@ -128,7 +127,9 @@ class NeModel:
         - `coverage_90`, `coverage_95`, `coverage_99`: share of intervals that hold the true Ne
         - `coverage_gap`: largest difference between the coverage and the level of an interval,
           over all levels, below 0 if intervals are too narrow
-        - `coverage_gap_noise`: how large that is by chance alone, 95 times in 100, at its level
+        - `coverage_gap_noise`: how large a gap at one level, chosen beforehand, stays by chance
+          alone 95 times in 100. The largest of all gaps goes beyond it more often, even for a sound
+          model: a scale to judge `coverage_gap` by, not a test
 
         Measured on posteriors before they are cut off at the prior's limits, with the median put at
         the limit it lies beyond. So for Ne near a limit they differ from what estimates give.
@@ -259,8 +260,7 @@ class SimulatedPop:
     realized_ne: float
     path: Path | None = None
 
-    @property
-    def SENT(self) -> tuple[str, ...]:  # noqa: N802
+    def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: no genotypes, which can be many, if a file has them."""
         names = tuple(field.name for field in fields(self))
         return names if self.path is None else tuple(n for n in names if n != "genotypes")

@@ -3,6 +3,7 @@ import logging
 import logging.handlers
 import pickle
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,7 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     assert str(by_code["individuals_dropped"]) == (
         "a.gen: left out 1 individual, missing over 50% of their loci: s1_4"
     )
+    assert by_code["individuals_dropped"].population == 1
     assert by_code["loci_dropped"].label == "a.gen"
     assert by_code["loci_dropped"].message.startswith("left out 1 locus with no variation")
     assert "max_steps" in by_code["training_cut_short"].message
@@ -123,6 +125,11 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
         assert "training_cut_short" in [w.code for w in found]
     _, found = caught(neuralne.estimate_ne, path, model=model)
     assert [w.code for w in found].count("training_cut_short") == 1
+    result = {**model.meta["result"], "stop_reason": "max_seconds"}
+    out_of_time = replace(model, meta={**model.meta, "result": result})
+    _, found = caught(neuralne.estimate_ne, path, model=out_of_time)
+    (warning,) = [w for w in found if w.code == "training_cut_short"]
+    assert "reached max_time" in warning.message
 
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):

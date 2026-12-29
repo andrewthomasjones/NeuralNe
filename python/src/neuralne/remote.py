@@ -190,7 +190,7 @@ def plain(value: Any) -> Any:
 
     Returns:
         Dictionaries, lists, strings, numbers, booleans and None. A data frame is a dictionary
-        of columns. An object is a dictionary of its fields, or of what its class lists in `SENT`.
+        of columns. An object is a dictionary of its fields, or of what its `sent_fields()` lists.
     """
     if isinstance(value, np.generic):
         value = value.item()
@@ -201,7 +201,8 @@ def plain(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if is_dataclass(value):
-        names = getattr(value, "SENT", [field.name for field in fields(value)])
+        listed = getattr(value, "sent_fields", None)
+        names = listed() if listed else [field.name for field in fields(value)]
         return {name: plain(getattr(value, name)) for name in names}
     if isinstance(value, pd.DataFrame):
         return {str(name): plain(list(value[name])) for name in value.columns}
@@ -225,6 +226,7 @@ def stop_with_parent() -> None:
         return
     starting = threading.Lock()
     start = BaseProcess.start
+    owner = os.getpid()
 
     def start_alone(process: BaseProcess) -> None:
         """Start a worker, unless this process is ending.
@@ -232,6 +234,9 @@ def stop_with_parent() -> None:
         Args:
             process: The worker.
         """
+        if os.getpid() != owner:  # a forked worker, whose copy of the lock is never released
+            start(process)
+            return
         with starting:
             start(process)
 
