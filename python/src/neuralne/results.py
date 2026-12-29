@@ -229,6 +229,16 @@ class NeEstimate:
     dropped_loci: tuple[str, ...]
     model: NeModel
 
+    def sent_fields(self) -> tuple[str, ...]:
+        """What another program is sent: also the percentiles, to plot the posterior from."""
+        return (*(field.name for field in fields(self)), "percentiles")
+
+    @property
+    def percentiles(self) -> dict[str, list[float]]:
+        """The posterior in steps of half a percent: each `probability`, and the `ne` there."""
+        steps = [step / 200 for step in range(1, 200)]
+        return {"probability": steps, "ne": self.quantiles(steps)}
+
     # FIXME_AI
     def quantiles(self, probabilities: list[float]) -> list[float]:
         """Posterior quantiles of Ne.

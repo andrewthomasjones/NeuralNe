@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 _label: ContextVar[str] = ContextVar("label", default="")
 _population: ContextVar[int | None] = ContextVar("population", default=None)
+_place: ContextVar[tuple[int, int]] = ContextVar("place", default=(1, 1))
 # Warnings already given by the function that is running, which may describe the data twice.
 _given: ContextVar[set[tuple[str, str]] | None] = ContextVar("given", default=None)
 
@@ -63,6 +64,8 @@ class Progress:
     Attributes:
         label: The file or population being worked on.
         population: The population's number in its file, from 1; None for samples over time.
+        number: Which of the models that the call needs this is, from 1.
+        count: How many models the call needs, with any that are already trained.
         stage: "simulating" (before training), "training" or "trained".
         done: Batches simulated so far, or training steps. Before training, the datasets that
             test the model are simulated, in two sets, and for some data then those it learns from:
@@ -80,6 +83,8 @@ class Progress:
     elapsed: float | None = None
     loss: float | None = None
     population: int | None = None
+    number: int = 1
+    count: int = 1
 
 
 class WorkerStoppedError(RuntimeError):
@@ -227,22 +232,27 @@ def _caller() -> FrameType:
 
 
 @contextmanager
-def about(label: str, population: int | None = None) -> Iterator[None]:
+def about(
+    label: str, population: int | None = None, place: tuple[int, int] | None = None
+) -> Iterator[None]:
     """Say which dataset the warnings and progress in this block are about.
 
     Args:
         label: The file or population.
         population: The population's number in its file, or None.
+        place: Which dataset it is and how many there are; None leaves that as it was.
 
     Yields:
         Nothing.
     """
     token, number = _label.set(label), _population.set(population)
+    before = _place.set(place or _place.get())
     try:
         yield
     finally:
         _label.reset(token)
         _population.reset(number)
+        _place.reset(before)
 
 
 @contextmanager
@@ -326,7 +336,9 @@ class _Watcher(logging.Filter):
                 except NeWarning as error:
                     self.raised.append(error)
         elif self.progress and (read := _match(_PROGRESS, record.msg)):
-            self.progress(Progress(_label.get(), population=_population.get(), **read(*args)))
+            number, count = _place.get()
+            self.progress(Progress(_label.get(), population=_population.get(), number=number,
+                                   count=count, **read(*args)))  # fmt: skip
         return record.levelno >= self.level and not self.silent
 
 
