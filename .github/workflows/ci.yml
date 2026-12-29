@@ -41,8 +41,8 @@ concurrency:
 jobs:
   ci:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # the owner's machine if the repo sets it (extras/lan-runner)
-    timeout-minutes: 20  # a stuck runner otherwise bills up to the limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20  # a stuck run otherwise holds a runner for GitHub's 6 hours
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
@@ -55,14 +55,11 @@ jobs:
 
       - name: Block secrets and large files
         run: .github/scripts/check-secrets.sh
-      # Seconds, so it runs on every change (preinstalled on GitHub's runners; an owner's runner
-      # built before its image had shellcheck skips it).
+      # These take seconds, so they run on every change (shellcheck comes with GitHub's runners).
       - name: Shellcheck the CI scripts
-        run: |
-          command -v shellcheck >/dev/null || { echo "::warning::shellcheck is not installed: skipped"; exit 0; }
-          shellcheck .github/scripts/*.sh
-      - name: Test the changed-files script
-        run: .github/scripts/test-ci-changes.sh
+        run: shellcheck .github/scripts/*.sh
+      - name: Test the CI scripts
+        run: .github/scripts/test-ci-changes.sh && python3 .github/scripts/test-check-ai-flags.py
       - name: AI-written documentation is marked
         run: python3 .github/scripts/check-ai-flags.py
       - name: Changed files
@@ -108,9 +105,11 @@ jobs:
       # files that aren't in the build. Labels come from the event, so add `full-check` to the PR
       # (which starts a run) and don't re-run an older run by hand. Taking the label off a PR
       # whose check failed gives a light run, which can pass: the label is the request.
+      # `!cancelled()` here and on the steps below: a failure in the Python steps doesn't hide
+      # how the R package fares.
       - name: Scope
         id: scope
-        if: github.event_name != 'push'
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         env:
           TESTS: ${{ steps.changes.outputs.r }}
           PR: ${{ github.event_name == 'pull_request' }}
@@ -124,7 +123,7 @@ jobs:
             # src/, data/, R/sysdata.rda, tests/testthat.R, README, NEWS, any new top-level file.
             # A rename's old name counts (--no-renames), so moving a file out of man/ does too.
             light='^(R/[^/]+\.[Rr]|tests/testthat/.*|\.github/.*|python/.*|(AGENTS|CONTRIBUTING|CODE_OF_CONDUCT)\.md)$'
-            if files="$(git diff --no-renames --name-only HEAD^1 HEAD)" && ! grep -Evq "$light" <<<"$files"; then
+            if files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)" && ! grep -Evq "$light" <<<"$files"; then
               check=false
             fi
           fi
@@ -132,17 +131,15 @@ jobs:
           printf 'run=%s\ncheck=%s\n' "$run" "$check" >>"$GITHUB_OUTPUT"
 
       # A push to main installs the dependencies and stops: that saves the package cache PR runs
-      # restore (a PR's own cache is visible to that PR alone). Nothing to refresh on the owner's runner.
-      # On the owner's own runner, R, pandoc and pak come with its image (dev/runner/Dockerfile).
+      # restore (a PR's own cache is visible to that PR alone).
       - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' && runner.environment == 'github-hosted'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true' && runner.environment == 'github-hosted'
+        if: ${{ !cancelled() && (steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true') }}
         with:
           use-public-rspm: true
-          install-r: ${{ runner.environment == 'github-hosted' }}
       - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true' && runner.environment == 'github-hosted'
+        if: ${{ !cancelled() && (steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.r == 'true') }}
         with:
           extra-packages: any::rcmdcheck, any::covr, any::lintr, any::xml2
           needs: check, coverage, lint
@@ -150,12 +147,10 @@ jobs:
           # This action saves it from every run, PRs included, and `always` saves it even when a
           # later step fails: the one exception to "caches are saved from main only" (AGENTS.md §5).
           # weekly.yml installs fresh (cache: false).
-          # The owner's runner keeps downloads between jobs itself, so it skips this cache.
-          cache: ${{ runner.environment == 'github-hosted' && 'always' || 'false' }}
-          pak-version: ${{ runner.environment == 'github-hosted' && 'stable' || 'none' }}
+          cache: always
 
       - uses: r-lib/actions/check-r-package@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
-        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.check == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.check == 'true' }}
         with:
           upload-snapshots: true
           build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
@@ -169,7 +164,7 @@ jobs:
 
       # Without R CMD check the steps below take the package from a plain install.
       - name: Install the package
-        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.check != 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.check != 'true' }}
         run: mkdir -p check/pkg.Rcheck && R CMD INSTALL --library=check/pkg.Rcheck .
 
       # R CMD check's main comparisons of code and docs, in under a second: every export

@@ -231,10 +231,10 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 4. **Small, logically scoped commits.** Commit regularly; push once per round of work, not per
    commit: each push to an open PR starts a CI run, and a superseded run holds a runner until cancelled.
 5. **Open the PR with `gh pr create`**, as a draft (`--draft`) while more pushes are coming: CI
-   skips drafts, and `gh pr ready` runs it once. The title says what changed and ends with the jobs it covers,
-   e.g. `Fix NaN handling (T-31, T-32)`, or a decisions-only PR's `D-` IDs. The body uses the
-   template's three sections: `## Summary` (what and why, tactical choices), `## Test plan` (a
-   checklist of what was actually run) and `## Queue changes` (the TODO.md edits this PR makes).
+   skips drafts, and `gh pr ready` runs it once. The title says what changed,
+   e.g. `Fix NaN handling`, with no `T-` or `D-` IDs; `TODO.md` links each job to its PR. The body uses the
+   template's two sections: `## Summary` (what and why, tactical choices) and `## Test plan` (a
+   checklist of what was actually run). It says nothing about queue changes: the queue is private.
    The same PR updates `TODO.md`, `plan.md` and `decisions.md` to match the change (the pre-push hook refuses a
    code branch that TODO.md doesn't name; the process files are committed with `dev/private.sh`). If `main` moved meanwhile, merge it into the branch and
    renumber any clashing `T-`/`D-` IDs.
@@ -266,7 +266,7 @@ are what a contributor waits for, and the habits carry to private projects. Work
   half changed; the full OS/version matrix and slow tests run weekly and on demand.
 - A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI: the git hooks
   ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
-  (`dev/hooks/ci-changes.sh`).
+  (`.github/scripts/ci-changes.sh`).
 - A push to `main` runs no CI, since the PR's run already tested the merge result (an R package's
   only refreshes the package cache); the weekly run checks `main`.
 - `concurrency` cancels a PR's superseded runs only; runs on `main` are never cancelled.
@@ -275,7 +275,8 @@ are what a contributor waits for, and the habits carry to private projects. Work
   the CI-minutes review shows they save time.
 - **Any workflow that uses caching has a scheduled uncached run** (weekly), so a stale cache can't
   hide a broken fresh install. A failing scheduled run opens an issue.
-- Coverage is reported in the job summary only; no third-party services.
+- Coverage is reported in the job summary and on Codecov (flags `r` and `python`), which never
+  blocks a PR: the committed floors do (§3). No other third-party services.
 - The pre-push hook runs the fast local checks first (`check-docs.sh`, then the profile's
   `dev/hooks/verify-fast.sh`; under ~1 minute).
 - Actions are pinned: GitHub's own by major version, third-party ones by commit SHA with the version

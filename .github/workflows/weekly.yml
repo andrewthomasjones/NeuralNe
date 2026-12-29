@@ -1,6 +1,6 @@
-# Weekly uncached safety net for an R package (AGENTS.md §5, D-06): the full OS/R matrix, always
-# installing fresh from CRAN (cache: false), plus the repo checks.
-# macOS bills 10x and Windows 2x, which is why they run here and not on every PR.
+# Weekly uncached safety net for both packages (AGENTS.md §5): the full OS/R and OS/Python matrices,
+# always installing fresh (no caches), plus the repo checks. macOS and Windows runners are slow
+# to start, which is why they run here and not on every PR.
 # Derived from https://github.com/r-lib/actions/tree/v2/examples (check-standard).
 name: weekly
 
@@ -27,9 +27,7 @@ jobs:
       - name: Block secrets and large files
         run: .github/scripts/check-secrets.sh
       - name: Shellcheck the CI scripts
-        run: |
-          command -v shellcheck >/dev/null || { echo "::warning::shellcheck is not installed: skipped"; exit 0; }
-          shellcheck .github/scripts/*.sh
+        run: shellcheck .github/scripts/*.sh
 
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
