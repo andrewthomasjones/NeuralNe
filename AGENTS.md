@@ -226,8 +226,9 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    `docs/<name>` for documentation only (a naming convention, not a gate; `tidy.sh` counts
    `feature/` and `fix/` merges towards the full-review cadence). A job split over several PRs may keep its first prefix. A PR that only records decisions
    needs no job. The branch's first commit sets the job's
-   Status and Branch in `TODO.md`. **No stacked branches** (cut from another unmerged branch) unless the job can't start without that work: then its PR says so, the base PR
-   merges first, and `main` is merged in before review.
+   Status and Branch in `TODO.md`. A branch may be cut from another
+   open PR (a stacked branch) only when its job needs that work: its PR says so, the base PR
+   merges first, and `main` is merged in before the merge.
 4. **Small, logically scoped commits.** Commit regularly; push once per round of work, not per
    commit: each push to an open PR starts a CI run, and a superseded run holds a runner until cancelled.
 5. **Open the PR with `gh pr create`**, as a draft (`--draft`) while more pushes are coming: CI
