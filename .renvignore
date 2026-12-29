@@ -1,0 +1,6 @@
+# Not part of the package or its dev tooling: keep renv from locking their dependencies.
+literature/
+dev/reviews/
+.claude/
+.cache/
+python/

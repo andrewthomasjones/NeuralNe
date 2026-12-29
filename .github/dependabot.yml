@@ -1,0 +1,15 @@
+# Keeps the Actions in .github/workflows current (monthly, to limit PR noise and CI minutes).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # One PR for all action updates (AGENTS.md §4.10: at most three open PRs).
+    groups:
+      actions:
+        patterns: ["*"]
+    # Wait a week after a release before proposing it: a compromised release is usually caught by then.
+    cooldown:
+      default-days: 7
+    labels: [dependencies]

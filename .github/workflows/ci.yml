@@ -1,0 +1,240 @@
+# Per-PR CI for an R package in one job (AGENTS.md §5; r-lib/actions v2): dependencies and the
+# package build are paid for once, then check, lint and coverage run in sequence. Billing rounds
+# each job up to whole minutes, so one job costs about half of three. The repo checks run on every
+# change but a docs-only one, which runs nothing; the R steps aren't repeated for code a passed
+# run already tested (.github/scripts/ci-changes.sh). `R CMD check` runs only where it can find what the
+# tests can't: a PR that changes more than R code and tests or is labelled `full-check`, and a
+# run started by hand. Elsewhere the package is installed, the tests run once, under covr, and base
+# R's own checks compare code and documentation (AGENTS.md §3, "R package"). A push to main
+# only refreshes the package cache that PR runs restore: the PR's run tested the merge result, and
+# weekly.yml checks main itself, uncached, on the full OS/R matrix.
+name: ci
+
+on:
+  pull_request:
+    # A draft PR runs nothing (the job's `if`); `gh pr ready` runs CI once (AGENTS.md §4.5).
+    # labeled/unlabeled: adding `full-check` runs R CMD check (a re-run by hand would read the
+    # labels its first run saw). A label run repeats no code step that passed on that head, and
+    # repeats them if they failed, so its result never hides a failed run's.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    # A docs-only PR runs no CI at all (AGENTS.md §5): the git hooks ran the secrets and documents
+    # checks. The list matches DOCS_RE in .github/scripts/ci-changes.sh (the maintainer's guard
+    # tests check), except that Markdown under .github/ counts as docs here.
+    paths-ignore: ["**.md"]
+  push:
+    branches: [main]
+    # Only to refresh the package cache (see the setup steps), so not after a docs-only merge.
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read  # ci-changes.sh asks how the last push's run ended
+
+# A new push to a PR cancels that PR's superseded run; other runs each get their own group.
+# Draft state is in the group, so an event from just before `gh pr ready` can't cancel the ready run.
+# A label run cancels nothing: it waits for the run in progress, then reads how it ended.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-{1}-{2}', github.workflow, github.ref, github.event.pull_request.draft) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled' }}
+
+jobs:
+  ci:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # the owner's machine if the repo sets it (extras/lan-runner)
+    timeout-minutes: 20  # a stuck runner otherwise bills up to the limit
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+          fetch-depth: 0
+          filter: blob:none  # history for the changed-files diff, without file contents
+
+      - name: Block secrets and large files
+        run: .github/scripts/check-secrets.sh
+      # Seconds, so it runs on every change (preinstalled on GitHub's runners; an owner's runner
+      # built before its image had shellcheck skips it).
+      - name: Shellcheck the CI scripts
+        run: |
+          command -v shellcheck >/dev/null || { echo "::warning::shellcheck is not installed: skipped"; exit 0; }
+          shellcheck .github/scripts/*.sh
+      - name: Changed files
+        id: changes
+        # A PR run tests the merge commit, whose first parent (HEAD^1) is main as merged.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event_name == 'push' && github.event.before || '' }}
+          # No code step is repeated for a docs-only push to a PR whose last push passed, nor for
+          # a label change on a head that passed (the script asks GitHub how that run ended).
+          CI_LAST_PUSH: ${{ github.event.action == 'synchronize' && github.event.before || (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.pull_request.head.sha || '' }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-changes.sh "$BASE"
+      # run: whether the R steps run (as `tests` above, and always on a PR labelled `full-check`,
+      # so the label can't sit on a PR whose check never ran).
+      # check: whether they include R CMD check: not when the PR changes only R code, tests and
+      # files that aren't in the build. Labels come from the event, so add `full-check` to the PR
+      # (which starts a run) and don't re-run an older run by hand. Taking the label off a PR
+      # whose check failed gives a light run, which can pass: the label is the request.
+      - name: Scope
+        id: scope
+        if: github.event_name != 'push'
+        env:
+          TESTS: ${{ steps.changes.outputs.tests }}
+          PR: ${{ github.event_name == 'pull_request' }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-check') }}
+        run: |
+          run="$TESTS"; check=true
+          if [[ "$PR" == true && "$LABELLED" == true ]]; then
+            run=true
+          elif [[ "$PR" == true ]]; then
+            # Everything else is a build file: DESCRIPTION, NAMESPACE, man/, vignettes/, inst/,
+            # src/, data/, R/sysdata.rda, tests/testthat.R, README, NEWS, any new top-level file.
+            # A rename's old name counts (--no-renames), so moving a file out of man/ does too.
+            light='^(R/[^/]+\.[Rr]|tests/testthat/.*|\.github/.*|python/.*|(AGENTS|CONTRIBUTING|CODE_OF_CONDUCT)\.md)$'
+            if files="$(git diff --no-renames --name-only HEAD^1 HEAD)" && ! grep -Evq "$light" <<<"$files"; then
+              check=false
+            fi
+          fi
+          echo "R steps: $run; R CMD check: $check"
+          printf 'run=%s\ncheck=%s\n' "$run" "$check" >>"$GITHUB_OUTPUT"
+
+      # A push to main installs the dependencies and stops: that saves the package cache PR runs
+      # restore (a PR's own cache is visible to that PR alone). Nothing to refresh on the owner's runner.
+      # On the owner's own runner, R, pandoc and pak come with its image (dev/runner/Dockerfile).
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.scope.outputs.run == 'true' && runner.environment == 'github-hosted'
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.tests == 'true' && runner.environment == 'github-hosted'
+        with:
+          use-public-rspm: true
+          install-r: ${{ runner.environment == 'github-hosted' }}
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.scope.outputs.run == 'true' || github.event_name == 'push' && steps.changes.outputs.tests == 'true' && runner.environment == 'github-hosted'
+        with:
+          extra-packages: any::rcmdcheck, any::covr, any::lintr
+          needs: check, coverage, lint
+          # The package cache is what makes R CI affordable (installing from source takes minutes).
+          # This action saves it from every run, PRs included, and `always` saves it even when a
+          # later step fails: the one exception to "caches are saved from main only" (AGENTS.md §5).
+          # weekly.yml installs fresh (cache: false).
+          # The owner's runner keeps downloads between jobs itself, so it skips this cache.
+          cache: ${{ runner.environment == 'github-hosted' && 'always' || 'false' }}
+          pak-version: ${{ runner.environment == 'github-hosted' && 'stable' || 'none' }}
+
+      - uses: r-lib/actions/check-r-package@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.check == 'true'
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+          # AGENTS.md §3: no notes either. The CRAN incoming checks (which add the expected "New
+          # submission" note) and the clock check (a network call that notes when it fails) are
+          # turned off below, so any note left is a real one.
+          error-on: '"note"'
+        env:
+          _R_CHECK_CRAN_INCOMING_: false
+          _R_CHECK_SYSTEM_CLOCK_: false
+
+      # Without R CMD check the steps below take the package from a plain install.
+      - name: Install the package
+        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.check != 'true'
+        run: mkdir -p check/pkg.Rcheck && R CMD INSTALL --library=check/pkg.Rcheck .
+
+      # R CMD check's main comparisons of code and docs, in under a second: every export
+      # documented, each Rd's usage matching its function, and every argument described. Judged
+      # by what they print, as the check does (a stale Rd's finding has length 0).
+      - name: Code and documentation agree
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.check != 'true' }}
+        run: |
+          lib <- normalizePath("check/pkg.Rcheck")
+          pkg <- unname(read.dcf("DESCRIPTION", "Package")[1L, 1L])
+          found <- utils::capture.output(
+            print(tools::codoc(package = pkg, lib.loc = lib)),
+            print(tools::codocData(package = pkg, lib.loc = lib)),
+            print(tools::codocClasses(package = pkg, lib.loc = lib)),
+            print(tools::undoc(package = pkg, lib.loc = lib)),
+            print(tools::checkDocFiles(package = pkg, lib.loc = lib))
+          )
+          if (length(found) > 0L) {
+            writeLines(found)
+            stop("Code and documentation disagree: run devtools::document().")
+          }
+        shell: Rscript {0}
+
+      # covr skips tests marked skip_on_covr(), and R CMD check isn't there to run them: run the
+      # files that have one against the installed package.
+      - name: Tests covr leaves out
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.check != 'true' }}
+        env:
+          NOT_CRAN: "true"
+        run: |
+          .libPaths(c(normalizePath("check/pkg.Rcheck"), .libPaths()))
+          pkg <- unname(read.dcf("DESCRIPTION", "Package")[1L, 1L])
+          files <- list.files("tests/testthat", "^test.*[.][rR]$", full.names = TRUE)
+          files <- files[vapply(files, function(f) any(grepl("skip_on_covr", readLines(f, warn = FALSE), fixed = TRUE)), logical(1L))]
+          for (f in files) {
+            testthat::test_file(f, package = pkg, load_package = "installed", stop_on_failure = TRUE)
+          }
+        shell: Rscript {0}
+
+      # Lint and coverage still run when check fails, so one run reports everything.
+      - name: Lint
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        run: |
+          # object_usage_linter needs the package installed; reuse the copy R CMD check (or the
+          # plain install) just made instead of building it again.
+          .libPaths(c(normalizePath(Sys.glob("check/*.Rcheck")), .libPaths()))
+          lintr::lint_package()
+        shell: Rscript {0}
+        env:
+          LINTR_ERROR_ON_LINT: true
+
+      # Proves the .lintr exception (AGENTS.md §3): a bare #FIXME_AI tag passes, while ordinary
+      # TODO comments are still flagged.
+      - name: Check the FIXME_AI lint exception
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        run: |
+          todo_lints <- function(comment) {
+            path <- "lint-probe.R"
+            on.exit(unlink(path))
+            writeLines(c(comment, "x <- 1L"), path)
+            lints <- lintr::lint(path)
+            sum(vapply(lints, function(l) l$linter == "todo_comment_linter", logical(1L)))
+          }
+          stopifnot(todo_lints("#FIXME_AI") == 0L, todo_lints("# TODO: fix") == 1L)
+        shell: Rscript {0}
+
+      # Coverage in the job summary only (no third-party service), with a ratchet against
+      # .github/coverage-baseline.txt (AGENTS.md §3). Without R CMD check this is the test run, and it
+      # fails when a test does.
+      - name: Test coverage
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        env:
+          NOT_CRAN: "true"  # tests marked skip_on_cran() run, as they do under the check action
+        run: |
+          cov <- covr::package_coverage(quiet = FALSE)
+          total <- covr::percent_coverage(cov)
+          by_file <- covr::coverage_to_list(cov)$filecoverage
+          baseline <- as.numeric(readLines(".github/coverage-baseline.txt", n = 1L))
+          cat(
+            sprintf("## Coverage: %.2f %% (floor %.2f %%)", total, baseline), "",
+            "| File | Coverage |", "|---|---|",
+            sprintf("| `%s` | %.1f %% |", names(by_file), by_file),
+            file = Sys.getenv("GITHUB_STEP_SUMMARY"), sep = "\n", append = TRUE
+          )
+          if (total < baseline - 0.01) {
+            stop(sprintf("Coverage %.2f %% is below the floor %.2f %%.", total, baseline))
+          }
+          # Well above the floor: say so, and the PR raises the floor (AGENTS.md §3), but never
+          # past the target on the file's second line.
+          target <- suppressWarnings(as.numeric(readLines(".github/coverage-baseline.txt", n = 2L)[2L]))
+          if (is.na(target)) target <- 100
+          if (total > baseline + 2 && baseline < target) {
+            cat(sprintf(
+              "::notice::Coverage %.2f %% is over 2 points above the floor %.2f %%: set line 1 of .github/coverage-baseline.txt to %.1f.\n",
+              total, baseline, min(floor(total * 10) / 10 - 1, target)
+            ))
+          }
+        shell: Rscript {0}

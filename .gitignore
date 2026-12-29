@@ -1,0 +1,43 @@
+# --- OS / editors ---
+.DS_Store
+.vscode/
+.idea/
+
+# --- project-local caches and scratch ---
+.cache/
+
+# --- credentials (never commit; .github/scripts/check-secrets.sh also blocks them) ---
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.secrets/
+*.pem
+
+# --- R ---
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+renv/library/
+renv/staging/
+*.Rcheck/
+*.tar.gz
+README_cache/
+# pkgdown output (if the project adds a pkgdown site)
+docs/
+src/*.o
+src/*.so
+src/*.dll
+
+# --- Python (python/) ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+python/dist/
+*.egg-info/
