@@ -96,8 +96,11 @@ def estimate_ne(
             Without it, every population is estimated separately.
         ci: Level of the credible interval, or several levels.
         sampling: How samples over time were taken. "I": those sampled could still breed.
-            "II": they could not. "unknown", the safer choice when unsure, uses a model that does
-            not rely on finding relatives between samples.
+            "II": they could not. Choose one of these if you can. "unknown" uses a model that
+            does not look for relatives between samples, which only "I" can have, but it still
+            takes the change in allele frequencies to be that of "II". If the samples were "I",
+            that change is smaller, and Ne may come out too high, most of all when the samples
+            are only one to three generations apart.
         missing_cutoff: Leave out individuals missing more than this fraction of their loci.
         missing_range: Lowest and highest rate of missing genotypes to train over. By default the
             model is trained at the data's own rate.

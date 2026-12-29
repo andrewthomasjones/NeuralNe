@@ -241,7 +241,8 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("--generations", nargs="+", type=int, metavar="G",
                       help="when each sample was taken, in whole generations")  # fmt: skip
     data.add_argument("--sampling", choices=("unknown", "I", "II"),
-                      help="how samples over time were taken")  # fmt: skip
+                      help="how samples over time were taken: I, those sampled could still "
+                      "breed; II, they could not")  # fmt: skip
     data.add_argument("--missing-cutoff", type=float, metavar="F",
                       help="leave out individuals missing more than this fraction")  # fmt: skip
     data.add_argument("--missing-range", nargs=2, type=float, metavar=("LOW", "HIGH"),

@@ -115,8 +115,8 @@ class ModelSettings:
     """The public API's choices about the simulations a model learns from.
 
     Attributes:
-        sampling: Temporal data's sampling plan; "unknown" trains a model that does not depend
-            on relatives between the samples.
+        sampling: Temporal data's sampling plan; "unknown" trains on Plan II simulations, with a
+            network that has no branch for relatives between the samples.
         missing_range: Lowest and highest missing rate to train over; None is the data's own rate.
         linkage: "unlinked", a chromosome number, a (low, high) range of them, or a map file.
         prior: Smallest and largest Ne considered.
@@ -273,7 +273,7 @@ def plan_model(
         missing_range=missing_range,
         founders=settings.founders or ("coalescent" if linked else "independent"),
         min_sample_size=smallest,
-        # The plans differ only in relatives between samples, so one sample is always "I".
+        # The plans differ only in how one sample bears on the next, so one alone is always "I".
         sampling_plan="II" if temporal and settings.sampling != "I" else "I",
         **linked,
     )
