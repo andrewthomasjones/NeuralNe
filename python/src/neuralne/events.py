@@ -91,30 +91,31 @@ def _dropped(n: int, *rest: Any) -> str:
     Returns:
         The message.
     """
-    return (f"left out {_count(n, 'locus', 'loci')} with no variation, or with a rarer allele below the frequency "
-            f"filter; {rest[-1]} remain")  # fmt: skip
+    return (f"left out {_count(n, 'locus', 'loci')} with no variation, or with a "
+            f"rarer allele below the frequency filter; {rest[-1]} remain")  # fmt: skip
 
 
 # Start of the log message: the code, and the user's version of the message from its values.
 WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
     "%d missing genotype(s) round to": ("missing_rate_rounded", lambda n: (
-        f"{_count(n, 'missing genotype is', 'missing genotypes are')} too few to matter: the model is trained on complete data")),
+        f"{_count(n, 'missing genotype is', 'missing genotypes are')} too few to matter: "
+        "the model is trained on complete data")),
     "%d of %d loci are not in %s": ("loci_not_in_map", lambda n, total, path: (
         f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
     "Sample %d: dropping %d individual(s)": ("individuals_dropped", lambda k, n, percent, who: (
-        f"left out {_count(n, 'individual', 'individuals')} of sample {k}, missing over {percent:.0f}% of their loci: "
-        f"{who}")),
+        f"left out {_count(n, 'individual', 'individuals')} of sample {k}, "
+        f"missing over {percent:.0f}% of their loci: {who}")),
     "Every locus has at most two alleles": ("maybe_microsatellites", lambda largest: (
         f"read as SNPs, as no locus has more than two alleles, but allele codes up to {largest} "
         "look like microsatellites")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped),
     "%d locus/loci have more alleles": ("alleles_lumped", lambda n: (
-        f"more alleles at {_count(n, 'locus', 'loci')} than the model was trained for: the rarest are counted as "
-        "one")),
+        f"more alleles at {_count(n, 'locus', 'loci')} than the model was trained for: "
+        "the rarest are counted as one")),
     "%d missing genotype(s): the model was": ("missing_rate_outside_model", lambda n: (
-        f"{_count(n, 'genotype is', 'genotypes are')} missing, but the model was trained on complete data: treat the "
-        "estimate with caution")),
+        f"{_count(n, 'genotype is', 'genotypes are')} missing, but the model was "
+        "trained on complete data: treat the estimate with caution")),
     "Missing-call rate %.3f is outside": ("missing_rate_outside_model", lambda rate, _: (
         f"{rate:.1%} of genotypes are missing, too far from the rate the model was trained for: "
         "train a model for these data")),
