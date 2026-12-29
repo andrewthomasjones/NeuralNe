@@ -25,6 +25,13 @@ def git_commit() -> dict[str, str | bool | None]:
         installed wheel) or without git, unless the image recorded its commit.
     """
     try:
+        # Fails unless git tracks this file: an installed copy may sit inside another repository.
+        subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "--", "provenance.py"],
+            cwd=PACKAGE_DIR,
+            capture_output=True,
+            check=True,
+        )
         sha = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=PACKAGE_DIR,
