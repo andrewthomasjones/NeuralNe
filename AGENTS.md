@@ -256,6 +256,9 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
     tasks and subagents whose work is done: `tidy.sh` can't see them.
 12. **Parallel work**: independent tasks touching disjoint files may run as parallel subagents in
     separate worktrees.
+13. **Open issues**: `tidy.sh` lists those no `TODO.md` job names, at each session start and after
+    each merge. Look into each the same day, then close it with a comment saying what fixed it, or
+    queue a job that names it ("issue #N"). Replies to other people's issues wait for Andrew's OK.
 
 ## 5. CI (GitHub Actions)
 
