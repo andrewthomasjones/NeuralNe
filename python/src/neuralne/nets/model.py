@@ -440,9 +440,9 @@ class DriftBranch(nn.Module):
             -1,
         )
         h = self.net(per_locus)
-        # An Fs'-like drift statistic modelled on Jorde & Ryman (2007), not their exact Fs':
-        # the denominator is z(1-z), not z - xy, and there is no 1 - 1/(2 S_t) term. It is only
-        # a feature the network learns from; changing it would invalidate trained models.
+        # An Fs'-like drift statistic after Jorde & Ryman (2007), with their Fs (eq. 9) but
+        # without the 1 - 1/(2 S_t) factor of their Fs'. It is only a feature the network learns
+        # from; changing it would invalidate trained models.
         fs = (x - y).pow(2).sum(1) / (z * (1 - z)).sum(1).clamp(min=1e-6)
         n_harm = 2 / (1 / a.n_individuals + 1 / b.n_individuals)
         fs_prime = (fs * (1 - 1 / (4 * n_harm)) - 1 / n_harm) / (1 + fs / 4)

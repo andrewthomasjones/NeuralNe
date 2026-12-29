@@ -1,4 +1,4 @@
-"""GENEPOP files: read and write diploid genotypes (Rousset 2008 format).
+"""GENEPOP files: read and write diploid genotypes for the GENEPOP program (Rousset 2008).
 
 Layout: a title line; locus names, one per line or comma-separated on one line; then one block
 per population, each starting with a line "Pop" (any case), holding lines
