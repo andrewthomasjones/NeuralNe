@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from numbers import Integral
 from pathlib import Path
 from typing import Literal
@@ -13,7 +14,9 @@ from neuralne.cache import describe_request, find_model, remove_outdated, save_r
 from neuralne.datacheck import prior_predictive_check
 from neuralne.datasets import (
     DEFAULT_SNP_MAF,
+    TAGS,
     Dataset,
+    Markers,
     filter_dataset,
     generation_gaps,
     load_datasets,
@@ -61,6 +64,7 @@ def estimate_ne(
     files: Files,
     *,
     generations: Sequence[int] | None = None,
+    markers: Markers = "auto",
     ci: float | Sequence[float] = 0.95,
     sampling: Sampling = "unknown",
     missing_cutoff: float = 0.5,
@@ -93,6 +97,9 @@ def estimate_ne(
         generations: For samples taken over time: when each was taken, in whole generations, in
             the order of the files and the populations in them. Convert from years yourself.
             Without it, every population is estimated separately.
+        markers: What the loci are: "microsatellites", "snps", or "auto". "auto" goes by a tag in
+            the file's title line, "[microsatellites]" or "[SNPs]", and without one by the
+            alleles: microsatellites if any locus has more than two.
         ci: Level of the credible interval, or several levels.
         sampling: How samples over time were taken. "I": those sampled could still breed.
             "II": they could not. "unknown", the safer choice when unsure, uses a model that does
@@ -134,8 +141,8 @@ def estimate_ne(
     levels = _levels(ci)
     with listening(progress):
         if model is not None:
-            return _estimate_with(model, files, generations, missing_cutoff, levels)
-        datasets = load_datasets(files, generations, maf, missing_cutoff)
+            return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
+        datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
         settings = ModelSettings(
             sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
         )
@@ -155,6 +162,7 @@ def train_ne_model(
     files: Files,
     *,
     generations: Sequence[int] | None = None,
+    markers: Markers = "auto",
     sampling: Sampling = "unknown",
     missing_cutoff: float = 0.5,
     missing_range: tuple[float, float] | None = None,
@@ -179,6 +187,7 @@ def train_ne_model(
     Args:
         files: One genepop file or several.
         generations: As for `estimate_ne`.
+        markers: As for `estimate_ne`.
         sampling: As for `estimate_ne`.
         missing_cutoff: As for `estimate_ne`.
         missing_range: As for `estimate_ne`.
@@ -203,7 +212,7 @@ def train_ne_model(
         ValueError: If the data or a setting can't be used; the message says why.
     """
     with listening(progress):
-        datasets = load_datasets(files, generations, maf, missing_cutoff)
+        datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
         settings = ModelSettings(
             sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
         )
@@ -221,6 +230,7 @@ def check_data(
     files: Files,
     *,
     generations: Sequence[int] | None = None,
+    markers: Markers = "auto",
     sampling: Sampling = "unknown",
     missing_cutoff: float = 0.5,
     missing_range: tuple[float, float] | None = None,
@@ -242,6 +252,7 @@ def check_data(
     Args:
         files: One genepop file or several.
         generations: As for `estimate_ne`.
+        markers: As for `estimate_ne`.
         sampling: As for `estimate_ne`.
         missing_cutoff: As for `estimate_ne`.
         missing_range: As for `estimate_ne`.
@@ -262,7 +273,7 @@ def check_data(
     settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
     tables = []
     with listening():
-        for dataset in load_datasets(files, generations, maf, missing_cutoff):
+        for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
             plan = plan_model(dataset, settings)
             with about(dataset.label):
                 table = prior_predictive_check(
@@ -332,6 +343,9 @@ def simulate_genepop(
     with listening():
         dataset = simulate_dataset(design, ne, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
+    # The tag tells whoever reads the file, since the alleles alone may not.
+    tag = TAGS["microsatellites" if design.is_microsat else "snps"]
+    data = replace(data, title=f"Simulated by neuralne {tag}", microsat=design.is_microsat)
     written = None if path is None else write_genepop(path, data)
     return SimulatedGenepop(data, dataset.ne, dataset.nominal_ne, written)
 
@@ -340,6 +354,7 @@ def _estimate_with(
     model: Model | Sequence[Model],
     files: Files,
     generations: Sequence[int] | None,
+    markers: Markers,
     missing_cutoff: float,
     levels: tuple[float, ...],
 ) -> list[NeEstimate]:
@@ -349,13 +364,14 @@ def _estimate_with(
         model: One model or folder, or one for each dataset.
         files: Genepop files.
         generations: When each sample was taken, or None.
+        markers: What the loci are, or "auto".
         missing_cutoff: Largest missing fraction kept.
         levels: Interval levels.
 
     Returns:
         One estimate for each dataset.
     """
-    datasets = read_datasets(files, generations)
+    datasets = read_datasets(files, generations, markers)
     out = []
     for dataset, trained in zip(datasets, _given(model, len(datasets)), strict=True):
         # The data must be filtered as the model's simulations were.

@@ -206,6 +206,8 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("files", nargs="+", type=Path, help="genepop files")
     data.add_argument("--generations", nargs="+", type=int, metavar="G",
                       help="when each sample was taken, in whole generations")  # fmt: skip
+    data.add_argument("--markers", choices=("auto", "microsatellites", "snps"),
+                      help="what the loci are; auto goes by the file")  # fmt: skip
     data.add_argument("--sampling", choices=("unknown", "I", "II"),
                       help="how samples over time were taken")  # fmt: skip
     data.add_argument("--missing-cutoff", type=float, metavar="F",

@@ -1,7 +1,10 @@
+import warnings
+
 import numpy as np
 import pytest
 
 from neuralne.datasets import load_datasets
+from neuralne.events import NeWarning
 from neuralne.io import GenepopData, from_alleles, from_counts, write_genepop
 from neuralne.settings import ModelSettings, plan_model
 
@@ -140,6 +143,73 @@ def test_too_few_individuals_left(tmp_path):
         ValueError, match=r"a\.gen, population 1: sample 1 keeps 1 .* missing_cutoff"
     ):
         load_datasets(path, maf=0.0)
+
+
+def says(call, *args, **kwargs):
+    """The codes of the warnings a call gives, and what it returns."""
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        out = call(*args, **kwargs)
+    return [w.message.code for w in seen if isinstance(w.message, NeWarning)], out
+
+
+def titled(path, samples, title):
+    return write_genepop(path, from_alleles(samples, title=title))
+
+
+BIALLELIC = np.random.default_rng(6).integers(1, 3, (10, 6, 2))
+SEVERAL = np.random.default_rng(6).integers(100, 106, (10, 6, 2))
+
+
+@pytest.mark.parametrize(
+    ("title", "markers", "microsat", "codes"),
+    [
+        ("Sharks", "auto", False, []),
+        ("Sharks", "snps", False, []),
+        ("Sharks", "microsatellites", True, ["all_biallelic"]),
+        ("Sharks [microsatellites]", "auto", True, ["all_biallelic"]),
+        ("Sharks [snps]", "auto", False, []),
+        ("Sharks [SNPs]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
+        ("Sharks [Microsatellites]", "snps", False, ["marker_tag_ignored"]),
+        ("Sharks [SNPs]", "snps", False, []),
+    ],
+)
+def test_biallelic_loci_are_what_they_are_said_to_be(tmp_path, title, markers, microsat, codes):
+    path = titled(tmp_path / "a.gen", [BIALLELIC], title)
+    got, (dataset,) = says(load_datasets, path, markers=markers)
+    assert (got, dataset.data.microsat) == (codes, microsat)
+    assert dataset.samples[0].shape == ((10, 6, 2) if microsat else (10, 6))
+    assert dataset.maf == (0.0 if microsat else 0.05)
+
+
+@pytest.mark.parametrize(("title", "markers"), [("x", "snps"), ("x [SNPs]", "auto")])
+def test_snps_with_more_than_two_alleles_are_refused(tmp_path, title, markers):
+    codes = BIALLELIC.copy()
+    codes[0, 3] = 4
+    path = titled(tmp_path / "a.gen", [codes], title)
+    with pytest.raises(ValueError, match=r"SNPs, but 1 of 6 loci have more than two .* 'loc4'"):
+        load_datasets(path, markers=markers)
+
+
+def test_microsatellites_with_several_alleles_need_no_warning(tmp_path):
+    path = titled(tmp_path / "a.gen", [SEVERAL, BIALLELIC], "x")
+    codes, datasets = says(load_datasets, path, markers="microsatellites")
+    assert codes == []
+    assert [d.data.microsat for d in datasets] == [True, True]
+
+
+def test_tags_of_several_files(tmp_path):
+    one = titled(tmp_path / "a.gen", [SEVERAL], "x [microsatellites]")
+    two = titled(tmp_path / "b.gen", [SEVERAL], "x")
+    assert load_datasets([one, two], [0, 1])[0].data.microsat
+    three = titled(tmp_path / "c.gen", [SEVERAL], "x [SNPs]")
+    with pytest.raises(ValueError, match=r"say both \[microsatellites\] and \[SNPs\]: set markers"):
+        load_datasets([one, three], [0, 1])
+
+
+def test_unknown_markers(tmp_path):
+    with pytest.raises(ValueError, match="markers must be 'auto', 'microsatellites' or 'snps'"):
+        load_datasets(titled(tmp_path / "a.gen", [SEVERAL], "x"), markers="SNP")
 
 
 def test_no_files():

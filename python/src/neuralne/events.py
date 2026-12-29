@@ -107,7 +107,7 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         f"missing over {percent:.0f}% of their loci: {who}")),
     "Every locus has at most two alleles": ("maybe_microsatellites", lambda largest: (
         f"read as SNPs, as no locus has more than two alleles, but allele codes up to {largest} "
-        "look like microsatellites")),
+        "look like microsatellites: set markers to say which they are")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped),
     "%d locus/loci have more alleles": ("alleles_lumped", lambda n: (
