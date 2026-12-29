@@ -123,7 +123,7 @@ jobs:
             # src/, data/, R/sysdata.rda, tests/testthat.R, README, NEWS, any new top-level file.
             # A rename's old name counts (--no-renames), so moving a file out of man/ does too.
             light='^(R/[^/]+\.[Rr]|tests/testthat/.*|\.github/.*|python/.*|(AGENTS|CONTRIBUTING|CODE_OF_CONDUCT)\.md)$'
-            if files="$(git diff --no-renames --name-only HEAD^1 HEAD)" && ! grep -Evq "$light" <<<"$files"; then
+            if files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)" && ! grep -Evq "$light" <<<"$files"; then
               check=false
             fi
           fi

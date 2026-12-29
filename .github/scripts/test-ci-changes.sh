@@ -34,5 +34,33 @@ check "r=true python=true" .github/workflows/ci.yml
 check "r=true python=true" .github/scripts/x.sh README.md
 check "r=false python=false" README.md
 [[ "$(halves "")" == "r=true python=true " ]] || { echo "FAIL: no base should run both halves"; failed=1; }
+
+# A docs-only push after a run on the push before it: the code steps are skipped only if GitHub
+# (here a stand-in for curl) says that run passed.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/curl" <<'EOF'
+#!/bin/sh
+printf "%s" "$FAKE_RUNS"
+EOF
+chmod +x "$tmp/bin/curl"
+printf 'bin/\n' >>.git/info/exclude
+echo x >>R/a.R && git add -A && git commit -q -m code
+echo x >>README.md && git add -A && git commit -q -m docs
+after_run() {
+  local want="$1" runs="$2" got
+  got="$(PATH="$tmp/bin:$PATH" FAKE_RUNS="$runs" GH_TOKEN=x GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 \
+    GITHUB_WORKFLOW_REF=o/r/.github/workflows/ci.yml@main CI_LAST_PUSH="$(git rev-parse HEAD~1)" \
+    CI_PR_HEAD=HEAD "$script" HEAD~2 | grep '^tests=')"
+  [[ "$got" == "tests=$want" ]] || { echo "FAIL: after $runs: expected tests=$want, got $got"; failed=1; }
+}
+run_that() { printf '{"workflow_runs":[{"id":%s,"path":"%s","conclusion":"%s","created_at":"2099-01-01T00:00:00Z"}]}' "$1" "$2" "$3"; }
+ci=.github/workflows/ci.yml
+after_run false "$(run_that 1 "$ci" success)"
+after_run true "$(run_that 1 "$ci" failure)"
+after_run true "$(run_that 1 "$ci" cancelled)"
+after_run true "$(run_that 9 "$ci" success)"  # this run itself
+after_run true "$(run_that 1 .github/workflows/other.yml success)"
+after_run true '{"workflow_runs":[]}'
+after_run true ''
 [[ "$failed" == 0 ]] && echo "ci-changes: all checks passed"
 exit "$failed"
