@@ -45,8 +45,8 @@ def test_temporal_statistics_include_frequency_change():
     design = SamplingDesign((20, 20, 20), 30, (1, 2))
     data = simulate_dataset(design, 50.0, np.random.default_rng(0))
     stats = dataset_statistics(data.samples)
-    assert {"he[1]", "he[3]", "r2[2]", "fc[1-2]", "fc[2-3]", "kin[1-2]", "kin[2-3]"} <= set(stats)
-    assert stats["fc[2-3]"] > 0
+    assert {"he[1]", "he[3]", "r2[2]", "fb[1-2]", "fb[2-3]", "kin[1-2]", "kin[2-3]"} <= set(stats)
+    assert stats["fb[2-3]"] > 0
 
 
 def test_check_flags_structure_and_ties_sit_mid_rank():
@@ -64,11 +64,11 @@ def test_check_flags_structure_and_ties_sit_mid_rank():
 
 
 def test_frequency_change_on_known_values():
-    """Fc is the mean of (p1 - p2)² / (p̄(1 - p̄)) over loci, between consecutive samples."""
+    """F_b is the mean of (p1 - p2)² / (p̄(1 - p̄)) over loci, between consecutive samples."""
     first = np.array([[0, 2], [0, 2]], np.int8)  # p = 0, 1
     second = np.array([[2, 1], [0, 1]], np.int8)  # p = 0.5, 0.5
     # Locus 0: 0.25 / (0.25 * 0.75); locus 1: 0.25 / (0.75 * 0.25).
-    assert dataset_statistics([first, second])["fc[1-2]"] == pytest.approx(4 / 3)
+    assert dataset_statistics([first, second])["fb[1-2]"] == pytest.approx(4 / 3)
 
 
 def test_uncalled_microsatellite_locus_is_left_out():
@@ -81,13 +81,13 @@ def test_uncalled_microsatellite_locus_is_left_out():
 
 
 def test_check_on_temporal_microsatellites(caplog):
-    """Microsatellite data run end to end; a temporal design has no Fc, with a warning."""
+    """Microsatellite data run end to end; a temporal design has no F_b, with a warning."""
     pytest.importorskip("msprime")
     design = SamplingDesign((10, 10), 4, (2,), alleles=(4, 4, 4, 4))
     data = simulate_dataset(design, 100.0, np.random.default_rng(4))
     table = prior_predictive_check(data.alleles, design, n=8, seed=1)
     assert {"alleles[1]", "he[2]"} <= set(table.statistic)
-    assert not table.statistic.str.startswith("fc").any()
+    assert not table.statistic.str.startswith("fb").any()
     assert "No frequency-change statistic" in caplog.text
 
 
