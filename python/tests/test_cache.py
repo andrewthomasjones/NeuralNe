@@ -18,6 +18,7 @@ from neuralne.nets import NeNetwork, NetConfig, preset
 from neuralne.reuse import covers, describe_request, find_model, load_network
 from neuralne.settings import ModelPlan, TrainingOptions
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
+from neuralne.train.loop import _read_checkpoint
 
 
 def request(sizes=(20,), low=0, missing=0.0, missing_range=None, steps=None, max_time=60, **plan):
@@ -139,11 +140,13 @@ def test_another_versions_cache_is_not_used_and_goes_when_old(tmp_path, monkeypa
     simulations and unfinished training of an incompatible one were used)."""
     name = f"S20_L50_{'a' * 16}.pt"
     model = fake_model(tmp_path, "1" * 16, request())
-    others = [old(tmp_path / "v1" / kind / name, 0) for kind in ("simulations", "checkpoints")]
+    others = [
+        old(current_cache(tmp_path) / kind / name, 0) for kind in ("simulations", "checkpoints")
+    ]
     monkeypatch.setattr("neuralne.__version__", "99.0")
     assert find_model(tmp_path, request()).directory == model
     for module in ("cache", "reuse"):
-        monkeypatch.setattr(f"neuralne.{module}.COMPATIBILITY", 2)
+        monkeypatch.setattr(f"neuralne.{module}.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
     assert find_model(tmp_path, request()) is None
     assert neuralne.cached_models(tmp_path).empty
     assert neuralne.cache_size(tmp_path)["simulations"] == 5
@@ -157,7 +160,7 @@ def test_another_versions_cache_is_not_used_and_goes_when_old(tmp_path, monkeypa
 
 def test_clearing_takes_every_version(tmp_path, monkeypatch):
     fake_model(tmp_path, "1" * 16, request())
-    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", 2)
+    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
     fake_model(tmp_path, "1" * 16, request())
     before = neuralne.cache_size(tmp_path)["models"]
     assert before > neuralne.cached_models(tmp_path)["bytes"].sum() > 0
@@ -189,8 +192,13 @@ def test_a_model_with_damaged_weights_is_passed_over(tmp_path, how, caplog):
 def test_a_damaged_model_that_was_given_is_named(tmp_path):
     directory = fake_model(tmp_path, "1" * 16, request())
     assert load_network(directory).design.n_loci == 50
+    record = (directory / "meta.json").read_text()
+    (directory / "meta.json").write_text(record[:200])
+    with pytest.raises(ValueError, match=r"small is damaged: train it again \("):
+        neuralne.NeModel.load(directory)
+    (directory / "meta.json").write_text(record)
     damaged(directory, "another network")
-    with pytest.raises(ValueError, match=r"small can't be read: train it again \([^\n]+\)$"):
+    with pytest.raises(ValueError, match=r"small is damaged: train it again \([^\n]+\)$"):
         load_network(directory)
 
 
@@ -403,7 +411,7 @@ def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypat
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
     (model,) = neuralne.train_ne_model(simulated.path, training=options, cache_dir=tmp_path)
     neuralne.estimate_ne(simulated.path, model=model)
-    monkeypatch.setattr("neuralne.reuse.COMPATIBILITY", 2)
+    monkeypatch.setattr("neuralne.reuse.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
     with pytest.raises(ValueError, match="made by a version of this package whose"):
         neuralne.estimate_ne(simulated.path, model=model)
 
@@ -440,3 +448,40 @@ def test_a_damaged_checkpoint_is_passed_over(tmp_path, monkeypatch):
         (model,) = neuralne.train_ne_model(simulated.path, **settings)
     assert model.history["step"] == [2]
     assert not checkpoint.exists()
+
+
+def test_a_model_that_cannot_be_read_now_is_not_replaced(tmp_path, monkeypatch):
+    """Regression: a passing error of the disk, or of memory, was taken for damage."""
+    fake_model(tmp_path, "1" * 16, request())
+    for error in (OSError(5, "Input/output error"), RuntimeError("can't allocate memory")):
+
+        def failing(*args, error=error, **kwargs):
+            raise error
+
+        with monkeypatch.context() as patch, pytest.raises(type(error), match=str(error.args[-1])):
+            patch.setattr("neuralne.reuse.load_model", failing)
+            find_model(tmp_path, request())
+    assert find_model(tmp_path, request()) is not None
+
+
+def test_a_model_in_use_is_kept_by_other_versions(tmp_path, monkeypatch):
+    model = fake_model(tmp_path, "1" * 16, request())
+    unused = fake_model(tmp_path, "2" * 16, request(sizes=(30,)))
+    age(tmp_path, 31)
+    find_model(tmp_path, request())
+    monkeypatch.setattr("neuralne.cache.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
+    remove_outdated(tmp_path)
+    assert (model.exists(), unused.exists()) == (True, False)
+
+
+def test_a_checkpoint_that_cannot_be_read_now_is_not_replaced(tmp_path, monkeypatch):
+    """Regression: training began again and overwrote a good checkpoint, losing hours of work."""
+    path = tmp_path / "run.pt"
+    path.write_bytes(b"good")
+
+    def failing(*args, **kwargs):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr("neuralne.train.loop.read_torch", failing)
+    with pytest.raises(OSError, match="Input/output error"):
+        _read_checkpoint(path)

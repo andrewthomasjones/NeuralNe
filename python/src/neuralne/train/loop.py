@@ -12,7 +12,6 @@ import copy
 import logging
 import math
 import multiprocessing
-import pickle
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -25,7 +24,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 from torch.utils.data._utils import signal_handling
 
-from neuralne.io.files import save_torch
+from neuralne.io.files import DamagedFileError, read_torch, save_torch
 from neuralne.timing import TimingRecord, environment_info, timed
 from neuralne.train.data import VALIDATION_SEED, BatchStream, SimulationStream
 
@@ -710,8 +709,8 @@ def _read_checkpoint(path: str | Path) -> dict[str, Any] | None:
     try:
         # To the CPU: the torch random state must stay there (set_rng_state refuses a GPU
         # tensor), and load_state_dict moves weights and optimiser state as needed.
-        return torch.load(path, map_location="cpu", weights_only=True)
-    except (RuntimeError, EOFError, OSError, pickle.UnpicklingError) as error:
+        return read_torch(path, map_location="cpu", weights_only=True)
+    except DamagedFileError as error:  # not any other: training would replace a good checkpoint
         logger.warning("Checkpoint %s is unreadable (%s); training from the start", path, error)
         return None
 

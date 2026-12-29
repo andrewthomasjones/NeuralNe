@@ -74,12 +74,18 @@ class NeModel:
 
         Raises:
             FileNotFoundError: If the folder holds no model.
+            ValueError: If its record is damaged.
         """
         directory = as_path("directory", directory)
         record = directory / "meta.json"
         if not record.is_file():
             raise FileNotFoundError(f"there is no trained model in {directory}")
-        return cls(directory, json.loads(record.read_text()), reused)
+        try:
+            meta = json.loads(record.read_text())
+        except ValueError as error:
+            raise ValueError(f"the model in {directory} is damaged: train it again "
+                             f"({error})") from error  # fmt: skip
+        return cls(directory, meta, reused)
 
     @property
     def settings(self) -> dict[str, Any]:

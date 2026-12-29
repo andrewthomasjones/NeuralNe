@@ -12,11 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import torch
-
 from neuralne import COMPATIBILITY, __version__
 from neuralne.design import SamplingDesign
-from neuralne.io.files import save_torch
+from neuralne.io.files import read_torch, save_torch
 from neuralne.nets import NeNetwork, NetConfig
 from neuralne.provenance import git_commit
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -176,7 +174,7 @@ def load_model(directory: str | Path) -> TrainedModel:
         )
     design = SamplingDesign(**meta["design"])  # SamplingDesign turns the JSON lists into tuples
     network = NeNetwork(NetConfig.from_dict(meta["network"]), design)
-    state = torch.load(directory / "model.pt", map_location="cpu", weights_only=True)
+    state = read_torch(directory / "model.pt", map_location="cpu", weights_only=True)
     network.load_state_dict(state)
     network.eval()
     logger.info(

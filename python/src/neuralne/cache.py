@@ -115,7 +115,7 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
     **AI-written draft, awaiting review.**
 
     Models from versions of the package whose simulations or networks differ are left out, as they
-    are not used again.
+    are not used again. Whether a model's weights are intact is only checked when it is used.
 
     Args:
         cache_dir: Folder for models and simulations. By default the user's cache folder.

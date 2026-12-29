@@ -19,7 +19,8 @@ __version__ = version("neuralne")
 
 # Raise this by hand whenever the simulations, the networks or the files saved from them change, so
 # that nothing made before is used again: neither models, nor simulations, nor unfinished training.
-# A new version of the package alone does not need it.
+# A new version of the package alone does not need it. `tests/test_compatibility.py` notices most
+# such changes.
 COMPATIBILITY = 1
 
 # A library must not configure logging itself: that is for the application.

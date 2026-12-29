@@ -1,9 +1,9 @@
 """Reusing trained models: what each was asked for, and which suits the data at hand."""
 
+import contextlib
 import json
 import logging
 import os
-import pickle
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 from neuralne import COMPATIBILITY
 from neuralne.cache import REQUEST, finished_models
 from neuralne.estimators.npe import sizes_in_range
+from neuralne.io.files import ran_out_of_memory
 from neuralne.results import NeModel
 from neuralne.settings import BUDGETS, ModelPlan, TrainingOptions
 from neuralne.simulate import SimulatorConfig
@@ -87,9 +88,11 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
     for (*_, home), model in sorted(suitable, key=lambda found: found[0]):
         try:
             load_network(model.directory)
-        except ValueError as error:
+        except (ValueError, FileNotFoundError) as error:  # not any other: it may be a good model
             logger.warning("Ignoring the cached model in %s: %s", home, error.__cause__ or error)
         else:
+            with contextlib.suppress(OSError):  # a folder that can only be read
+                (Path(home) / REQUEST).touch()  # so that a model in use is not taken for an old one
             return model
     return None
 
@@ -206,18 +209,20 @@ def load_network(directory: str | Path) -> TrainedModel:
         The network, with its record.
 
     Raises:
-        ValueError: If the files can't be read or don't belong together, or this version of the
+        ValueError: If the files are damaged or don't belong together, or this version of the
             package can't use them.
+        OSError: If they can't be read.
     """
     try:
         model = load_model(directory)
-    except (OSError, EOFError, RuntimeError, pickle.UnpicklingError, LookupError, TypeError,
-            ValueError) as error:  # fmt: skip
-        # PyTorch's own message can go on for a page.
-        why = str(error).strip().split("\n")[0] or type(error).__name__
-        raise ValueError(
-            f"the model in {directory} can't be read: train it again ({why})"
-        ) from error
+    except OSError:
+        raise
+    except Exception as error:  # damaged contents can raise almost anything
+        if ran_out_of_memory(error):
+            raise
+        why = str(error).split("\n")[0] or type(error).__name__
+        message = f"the model in {directory} is damaged: train it again ({why})"
+        raise ValueError(message) from error
     if model.meta.get("compatibility") != COMPATIBILITY:
         raise ValueError(f"the model in {directory} was made by a version of this package whose "
                          "simulations or networks differ: train it again")  # fmt: skip
