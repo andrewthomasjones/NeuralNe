@@ -325,7 +325,7 @@ Rscript -e 'covr::package_coverage()'        # coverage
 .github/scripts/check-ai-flags.py            # AI-written documentation still to check (0 before release)
 (cd python && uv sync)                       # the Python environment (also first, in every new worktree)
 (cd python && uv run --frozen ruff check . && uv run --frozen ruff format --check .)
-(cd python && uv run --frozen pytest --cov)  # Python tests and coverage
+(cd python && uv run --frozen pytest --cov)  # Python tests and coverage (faster: OMP_NUM_THREADS=1 and -n 4)
 dev/hooks/check-docs.sh                      # living documents
 dev/hooks/test-guard.sh                      # after editing anything in dev/hooks/ or .github/scripts/
 dev/private.sh status                        # git for the private companion repo (process files)
