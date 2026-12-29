@@ -39,8 +39,10 @@ def outcome(design, plan):
 def test_nothing_a_model_depends_on_changed_without_a_new_number(design, plan):
     """If the values differ, models and simulations already in users' caches no longer suit.
 
-    Raise `COMPATIBILITY` in `neuralne/__init__.py`, then put the new number and values here. A
-    change that only linked loci or microsatellites see is not noticed.
+    Raise `COMPATIBILITY` in `neuralne/__init__.py`, then put the new number and values here. Not
+    noticed: changes that only linked loci or microsatellites see, and changes to how networks are
+    trained or to what is saved with a model or a checkpoint. A new NumPy could change the random
+    numbers: then the values change, but the number need not.
     """
     assert neuralne.COMPATIBILITY == PINNED_FOR
     genotypes, target, output = PINNED[design, plan]
