@@ -254,6 +254,9 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
    "Citations for review" with, for each, the full reference, where and for what it is cited, and
    that the paper itself was read (§7). Work without a PR lists them in the message to Andrew.
+   **It also gets a `maths-reviewer` run** over the PR, asked specifically whether the code matches
+   each cited publication mathematically. Its findings are dealt with and posted like the
+   `pr-reviewer`'s.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
 9. **Merge with `gh pr merge --merge`** (merge commits only, D-02), as a command of its own. Every PR waits for Andrew's OK before it is merged.
 10. **At most three open PRs.** At the cap, finish and merge before opening another.
@@ -305,7 +308,7 @@ session runs the agents.
 | `full-review` | Fable | when `tidy.sh` says one is due, or on demand | whole-repo review: code, documents' consistency, progress, CI cost |
 | `plan-auditor` | Fable | when a plan phase is finished | checks every plan item and decision is implemented, documented and working |
 | `chores` | Sonnet | when `tidy.sh` or `check-docs.sh` flags something, or on demand | report-only: exact doc and bibliography edits for the next PR; leftovers |
-| `maths-reviewer` | Fable (most capable) | on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
+| `maths-reviewer` | Fable (most capable) | every PR that adds or changes a citation (§4.7); on demand: the whole project or one target | mathematical correctness of code and sources against the literature |
 | `after-action-report` | Fable | when the project (or a major phase) is complete | learnings to feed back into the project template |
 
 A review's findings become TODO jobs (with estimates) and plan/decision edits in a normal PR.
