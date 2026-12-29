@@ -224,8 +224,8 @@ def drop_near_empty(
         kept = rates <= threshold
         if kept.sum() < 2:
             raise ValueError(
-                f"sample {k + 1} keeps {int(kept.sum())} individual(s) at --drop-missing "
-                f"{threshold}: raise the threshold"
+                f"sample {k + 1} keeps {int(kept.sum())} individual(s) that miss at most "
+                f"{threshold:.0%} of their loci: raise missing_cutoff"
             )
         out = np.flatnonzero(~kept)
         if len(out):
@@ -237,7 +237,7 @@ def drop_near_empty(
         populations.append(block[kept])
         names.append([n for n, ok in zip(block_names, kept, strict=True) if ok])
         dropped.append(out.tolist())
-    return GenepopData(data.title, data.loci, populations, names), dropped
+    return GenepopData(data.title, data.loci, populations, names, data.microsat), dropped
 
 
 def missing_fields(

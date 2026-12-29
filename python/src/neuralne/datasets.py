@@ -62,27 +62,56 @@ def load_datasets(
     Raises:
         ValueError: If a setting is out of range, or the files have different loci.
     """
-    if not 0 < missing_cutoff <= 1:
-        raise ValueError(f"missing_cutoff must be above 0 and at most 1, got {missing_cutoff}")
+    return [
+        filter_dataset(dataset, maf, missing_cutoff)
+        for dataset in read_datasets(files, generations)
+    ]
+
+
+def read_datasets(
+    files: str | Path | Sequence[str | Path], generations: Sequence[int] | None = None
+) -> list[Dataset]:
+    """Read genepop files as they are, unfiltered.
+
+    Args:
+        files: One genepop file or several.
+        generations: As for `load_datasets`.
+
+    Returns:
+        One dataset over time if `generations` is given, else one per population.
+
+    Raises:
+        ValueError: If there are no files, or they have different loci.
+    """
     paths = [Path(files)] if isinstance(files, str | Path) else [Path(f) for f in files]
     if not paths:
         raise ValueError("no genepop files given")
-    read = [(path, read_genepop(path)) for path in paths]
+    # The marker type is settled here, from whole files: one population may show few alleles.
+    read = [(path, _marked(read_genepop(path))) for path in paths]
     if generations is not None:
         data = _same_loci(read)
         gaps = generation_gaps(generations, len(data.populations))
-        label = ", ".join(path.name for path in paths)
-        return [_filtered(Dataset(label, data, gaps, _maf(data, maf)), missing_cutoff)]
+        return [Dataset(", ".join(path.name for path in paths), data, gaps, 0.0)]
     out = []
     for path, data in read:
-        # The marker type is a property of the file: one population alone may show few alleles.
-        file_maf = _maf(data, maf)
         many = len(data.populations) > 1
         for k, (block, names) in enumerate(zip(data.populations, data.names, strict=True)):
             label = f"{path.name}, population {k + 1}" if many else path.name
-            one = GenepopData(data.title, data.loci, [block], [names])
-            out.append(_filtered(Dataset(label, one, (), file_maf), missing_cutoff))
+            one = replace(data, populations=[block], names=[names])
+            out.append(Dataset(label, one, (), 0.0))
     return out
+
+
+def _marked(data: GenepopData) -> GenepopData:
+    """The data with their marker type recorded.
+
+    Args:
+        data: A whole file or dataset.
+
+    Returns:
+        The same genotypes, known to be microsatellites or not.
+    """
+    return replace(data, microsat=is_microsat(data))
 
 
 def _maf(data: GenepopData, maf: float | None) -> float:
@@ -156,30 +185,39 @@ def _same_loci(read: list[tuple[Path, GenepopData]]) -> GenepopData:
             order = [column[locus] for locus in first.loci]
         populations += [block[:, order] for block in data.populations]
         names += data.names
-    return GenepopData(first.title, first.loci, populations, names)
+    microsat = any(data.microsat for _, data in read)
+    return GenepopData(first.title, first.loci, populations, names, microsat)
 
 
-def _filtered(dataset: Dataset, missing_cutoff: float) -> Dataset:
+def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -> Dataset:
     """The dataset without individuals that miss too many genotypes.
 
     Args:
         dataset: The dataset as read.
+        maf: Minor-allele frequency filter; None is the default for the kind of marker.
         missing_cutoff: Largest missing fraction kept.
 
     Returns:
-        The dataset, with the names of those dropped.
+        The dataset, with its filter and the names of those dropped.
 
     Raises:
-        ValueError: If no locus passes the minor-allele frequency filter.
+        ValueError: If `missing_cutoff` is out of range, no locus passes the filter, or fewer than
+            two individuals are left in a sample.
     """
+    if not 0 < missing_cutoff <= 1:
+        raise ValueError(f"missing_cutoff must be above 0 and at most 1, got {missing_cutoff}")
     data = dataset.data
-    if not is_microsat(data) and not passing_loci(to_counts(data), dataset.maf, 0.0).any():
+    maf = _maf(data, maf)
+    if not is_microsat(data) and not passing_loci(to_counts(data), maf, 0.0).any():
         raise ValueError(
             f"{dataset.label}: none of the {len(data.loci)} loci has a minor allele at a "
-            f"frequency of {dataset.maf} or more"
+            f"frequency of {maf} or more"
         )
-    kept, dropped = drop_near_empty(dataset.data, dataset.maf, missing_cutoff)
+    try:
+        kept, dropped = drop_near_empty(data, maf, missing_cutoff)
+    except ValueError as error:
+        raise ValueError(f"{dataset.label}: {error}") from error
     names = tuple(
-        tuple(block[i] for i in out) for block, out in zip(dataset.data.names, dropped, strict=True)
+        tuple(block[i] for i in out) for block, out in zip(data.names, dropped, strict=True)
     )
-    return replace(dataset, data=kept, dropped=names)
+    return replace(dataset, data=kept, maf=maf, dropped=names)

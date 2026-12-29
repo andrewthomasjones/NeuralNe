@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
+from numbers import Integral
 from pathlib import Path
 from typing import Literal
 
@@ -14,12 +16,14 @@ from neuralne.io.describe import count_chromosomes, describe
 from neuralne.nets import NetConfig, preset
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
 from neuralne.train import TrainConfig
+from neuralne.train.data import AUGMENTATIONS
 
 Sampling = Literal["unknown", "I", "II"]
 Linkage = str | Path | int | tuple[int, int]
 
 # Slow simulators (linked loci, microsatellites) simulate this many datasets once and replay them.
 AUTO_POOL = 10_000
+NETWORKS = ("small", "default", "large")
 
 # Training options that don't change what a model is, only how long and where it trains.
 BUDGETS = ("max_steps", "device", "resume")
@@ -63,6 +67,17 @@ class TrainingOptions:
     augment: tuple[str, ...] = ()
     device: str = "cpu"
     resume: bool = True
+
+    def __post_init__(self) -> None:
+        """Check the choices that are words.
+
+        Raises:
+            ValueError: If a choice is not one of those allowed.
+        """
+        if self.network not in NETWORKS:
+            raise ValueError(f"network must be 'small', 'default' or 'large', got {self.network!r}")
+        if unknown := set(self.augment) - set(AUGMENTATIONS):
+            raise ValueError(f"augment takes 'flip' and 'permute', got {sorted(unknown)}")
 
     def train_config(self, max_time: float | None, seed: int) -> TrainConfig:
         """The training loop's own settings.
@@ -178,7 +193,7 @@ def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
         `SimulatorConfig` fields; empty for unlinked loci.
 
     Raises:
-        ValueError: If a chromosome number is below 1.
+        ValueError: If it is none of these, or a chromosome number is below 1.
     """
     if linkage == "unlinked":
         return {}
@@ -187,21 +202,26 @@ def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
             raise ValueError(f"linkage must be 'unlinked', a number, a range or a map file; "
                              f"there is no file {str(linkage)!r}")  # fmt: skip
         return {"chromosomes": count_chromosomes(linkage, loci)}
-    if isinstance(linkage, int):
+    if isinstance(linkage, Integral):
         if linkage < 1:
             raise ValueError(f"the chromosome number must be at least 1, got {linkage}")
-        return {"chromosomes": linkage}
-    low, high = linkage
-    return {"chromosome_range": (low, high)}
+        return {"chromosomes": int(linkage)}
+    ends = tuple(linkage) if isinstance(linkage, Sequence) else ()
+    if len(ends) != 2 or not all(isinstance(end, Integral) for end in ends):
+        raise ValueError(f"linkage must be 'unlinked', a whole number of chromosomes, a range of "
+                         f"two or a map file, got {linkage!r}")  # fmt: skip
+    return {"chromosome_range": (int(ends[0]), int(ends[1]))}
 
 
-def plan_model(dataset: Dataset, settings: ModelSettings, network: str = "default") -> ModelPlan:
+def plan_model(
+    dataset: Dataset, settings: ModelSettings, options: TrainingOptions | None = None
+) -> ModelPlan:
     """The model to train for a dataset.
 
     Args:
         dataset: The dataset.
         settings: The user's choices.
-        network: Network preset.
+        options: Training options.
 
     Returns:
         The plan.
@@ -209,6 +229,7 @@ def plan_model(dataset: Dataset, settings: ModelSettings, network: str = "defaul
     Raises:
         ValueError: If the settings don't suit the data.
     """
+    network = (options or TrainingOptions()).network
     about = describe(dataset.data, dataset.gaps, maf=dataset.maf)
     design = about.design
     linked = linkage_fields(settings.linkage, dataset.data.loci)
@@ -241,6 +262,9 @@ def plan_model(dataset: Dataset, settings: ModelSettings, network: str = "defaul
     )
     slow = bool(linked) or design.is_microsat
     automatic = settings.max_sims == "auto"
+    if options and options.augment and (settings.max_sims is None or (automatic and not slow)):
+        raise ValueError("augment changes simulations that are used again, and for these data each "
+                         "is used once: set max_sims to a number")  # fmt: skip
     return ModelPlan(
         design=design,
         network=net,

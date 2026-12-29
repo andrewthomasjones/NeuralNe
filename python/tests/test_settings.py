@@ -121,6 +121,22 @@ def test_linkage_errors(microsats):
         linkage_fields(0, [])
     with pytest.raises(ValueError, match="linkage is for SNPs"):
         plan_model(microsats, ModelSettings(linkage=5))
+    for bad in (5.0, (2, 3, 4), (2, 3.5)):
+        with pytest.raises(ValueError, match="linkage must be 'unlinked', a whole number"):
+            linkage_fields(bad, [])
+
+
+def test_training_options_are_checked(snps):
+    with pytest.raises(ValueError, match="network must be 'small', 'default' or 'large'"):
+        TrainingOptions(network="huge")
+    with pytest.raises(ValueError, match=r"augment takes 'flip' and 'permute', got \['spin'\]"):
+        TrainingOptions(augment=("spin",))
+    flip = TrainingOptions(augment=("flip",))
+    for unlimited in ("auto", None):
+        with pytest.raises(ValueError, match="set max_sims to a number"):
+            plan_model(snps, ModelSettings(max_sims=unlimited), flip)
+    assert plan_model(snps, ModelSettings(max_sims=640), flip).simulation_cap == 640
+    assert plan_model(snps, ModelSettings(linkage=4), flip).pool == 10_000
 
 
 def test_key_changes_with_what_the_model_learns_but_not_with_its_budget(snps):

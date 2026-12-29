@@ -3,6 +3,7 @@ import pytest
 
 from neuralne.datasets import load_datasets
 from neuralne.io import GenepopData, from_alleles, from_counts, write_genepop
+from neuralne.settings import ModelSettings, plan_model
 
 
 def counts(n, n_loci, seed):
@@ -81,8 +82,9 @@ def test_individuals_missing_too_much_are_dropped_and_named(tmp_path):
 
 @pytest.mark.parametrize("cutoff", [0, 1.1])
 def test_missing_cutoff_out_of_range(tmp_path, cutoff):
+    path = write(tmp_path / "a.gen", [counts(5, 4, 1)])
     with pytest.raises(ValueError, match="missing_cutoff"):
-        load_datasets(tmp_path / "unread.gen", missing_cutoff=cutoff)
+        load_datasets(path, missing_cutoff=cutoff)
 
 
 def test_default_maf_follows_the_marker_and_can_be_set(tmp_path):
@@ -93,6 +95,37 @@ def test_default_maf_follows_the_marker_and_can_be_set(tmp_path):
     assert load_datasets(snps, maf=0.01)[0].maf == 0.01
     assert load_datasets(microsats)[0].maf == 0.0
     np.testing.assert_array_equal(load_datasets(microsats)[0].samples[0], codes)
+
+
+def test_a_population_with_few_alleles_is_still_microsatellites(tmp_path):
+    """Regression: a population with two alleles per locus was read as SNPs."""
+    rng = np.random.default_rng(6)
+    many, few = rng.integers(100, 106, (10, 6, 2)), rng.integers(100, 102, (10, 6, 2))
+    path = write_genepop(tmp_path / "m.gen", from_alleles([many, few]))
+    datasets = load_datasets(path)
+    assert [d.samples[0].shape for d in datasets] == [(10, 6, 2)] * 2
+    assert [d.maf for d in datasets] == [0.0, 0.0]
+    assert plan_model(datasets[1], ModelSettings()).design.alleles == (2,) * 6
+
+
+def test_dropping_individuals_does_not_change_the_marker(tmp_path):
+    codes = np.random.default_rng(6).integers(100, 102, (10, 6, 2))
+    codes[0] = 105  # the only one with a third allele, and it misses most loci
+    codes[0, 1:] = -1
+    path = write_genepop(tmp_path / "m.gen", from_alleles([codes]))
+    (dataset,) = load_datasets(path)
+    assert dataset.dropped == (("s1_1",),)
+    assert dataset.samples[0].shape == (9, 6, 2)
+
+
+def test_too_few_individuals_left(tmp_path):
+    sample = counts(3, 10, 4)
+    sample[:2, :8] = -1
+    path = write(tmp_path / "a.gen", [sample, counts(5, 10, 5)])
+    with pytest.raises(
+        ValueError, match=r"a\.gen, population 1: sample 1 keeps 1 .* missing_cutoff"
+    ):
+        load_datasets(path, maf=0.0)
 
 
 def test_no_files():
