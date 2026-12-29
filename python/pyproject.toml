@@ -14,7 +14,14 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
-dependencies = []
+dependencies = [
+    "msprime>=1.3",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "torch>=2.9",
+    "tskit>=0.5.6",
+]
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "ruff"]
@@ -30,6 +37,16 @@ packages = ["src/neuralne"]
 # Resolve only versions released at least a week ago: a compromised release is usually caught by
 # then. A security fix that can't wait: `uv lock --upgrade-package <name> --exclude-newer <date>`.
 exclude-newer = "7 days"
+
+# On Linux, development and CI use PyTorch's CPU builds: the default ones bring several GB of CUDA
+# libraries. This affects only this folder's own environment, not the published package.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 line-length = 100
