@@ -254,12 +254,14 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
    **Citations are flagged for Andrew**: a PR that adds or changes one, anywhere, gets a comment headed
    "Citations for review": the output of `dev/hooks/citations.py table <worktree>`, which gives the full
    reference, where and for what it is cited, and what was read (§7), for every citation in each passage
-   the PR touches. Add any source a passage relies on without citing it, which the script can't see.
+   the PR touches. Add by hand any citation the script misses, and any source a passage relies on without
+   citing it.
    Work without a PR lists them in the message to Andrew.
    **A PR that adds a citation, or changes code under one, also gets a `maths-reviewer` run**, with the
    five questions in its spec for each citation. Its findings are dealt with and posted like the
-   `pr-reviewer`'s. A later change to a citation's wording alone goes back to the same reviewer as a
-   follow-up question, not a new run.
+   `pr-reviewer`'s. In a PR it has already reviewed, a later change to a citation's wording alone goes
+   back to the same reviewer as a follow-up question; in any other PR, a change to what a source is
+   cited for gets a run.
    **A commit that changes only comments and docstrings** in a PR already reviewed needs no new
    `pr-reviewer` run, once `dev/hooks/same-code.py` shows that the code is the same.
 8. **Big plan or design changes** get an independent review (a Fable subagent) before work starts.
