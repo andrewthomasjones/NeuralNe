@@ -30,9 +30,9 @@ If the validation loss was still falling when training stopped, a longer
 \code{max_time} may give a better model.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-plot(train_ne_model("my_samples.gen", max_time = 600)[[1]])
-\dontshow{\}) # examplesIf}
+# A result that comes with the package
+result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+plot(result$models[[1]])
 }
 \seealso{
 \code{\link[=diagnostics]{diagnostics()}} for the numbers.

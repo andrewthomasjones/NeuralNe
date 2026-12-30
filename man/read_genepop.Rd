@@ -35,8 +35,9 @@ NeuralNe sees them. \code{\link[=estimate_ne]{estimate_ne()}} reads files itself
 looking at the data.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-read_genepop("my_samples.gen")
+\dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+read_genepop(file)
 \dontshow{\}) # examplesIf}
 }
 \seealso{

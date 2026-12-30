@@ -39,7 +39,7 @@ Puts what an estimate rests on beside it: the data used and left out, how
 much of the posterior the prior cut off, and the model.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-summary(estimate_ne("my_samples.gen", max_time = 600))
-\dontshow{\}) # examplesIf}
+# A result that comes with the package
+result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+summary(result)
 }

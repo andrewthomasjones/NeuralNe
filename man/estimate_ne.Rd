@@ -155,9 +155,18 @@ same call continues it.
 The computing is done in 'Python': run \code{\link[=install_neuralne]{install_neuralne()}} once first.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-# Training takes a few minutes or more
-estimate_ne("my_samples.gen", max_time = 600)
+\dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+# Simulated data, of a population with an Ne of about 100
+file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+
+# With a small model that comes with the package, for these data only
+model <- system.file("extdata", "model", package = "NeuralNe")
+estimate_ne(file, model = model)
+
+\donttest{
+# As for data of your own: this trains a model, but far too short a time
+estimate_ne(file, max_time = 10, cache_dir = tempfile())
+}
 \dontshow{\}) # examplesIf}
 }
 \seealso{

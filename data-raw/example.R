@@ -2,7 +2,7 @@
 # committed code, as the model records the commit. It takes up to about ten minutes:
 #   Rscript data-raw/example.R path/to/python
 # Python must have the version of neuralne that the package is made for.
-options(NeuralNe.python = normalizePath(commandArgs(trailingOnly = TRUE)[1L], mustWork = FALSE))
+options(NeuralNe.python = commandArgs(trailingOnly = TRUE)[1L]) # as given: a link leads out of its environment
 pkgload::load_all(quiet = TRUE)
 
 folder <- file.path("inst", "extdata")
