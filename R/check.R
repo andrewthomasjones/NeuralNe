@@ -30,8 +30,9 @@
 #'   - `alleles`: alleles per locus (microsatellites)
 #'   - `fb`: change in allele frequencies between samples (SNPs)
 #'   - `kin`: closest relationship to the earlier sample, on average (SNPs)
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' check_data("my_samples.gen")
+#' @examplesIf NeuralNe:::has_neuralne()
+#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#' check_data(file)
 #' @export
 check_data <- function(
   files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", sampling = "unknown",

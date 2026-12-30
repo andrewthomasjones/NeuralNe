@@ -24,8 +24,10 @@ colours <- c(
 #'   [ggplot2::ggsave()]. In a loop or a function, `print()` it.
 #' @seealso `x$posteriors` and `x$mixtures`, described in [estimate_ne()], to
 #'   make a plot of your own.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' plot(estimate_ne("my_samples.gen", max_time = 600))
+#' @examples
+#' # A result that comes with the package
+#' result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+#' plot(result)
 #' @importFrom rlang .data
 #' @export
 plot.ne_estimates <- function(x, ...) {
@@ -192,8 +194,10 @@ plot_theme <- function() {
 #' @param ... Not used.
 #' @return A ggplot object, as from [plot.ne_estimates()].
 #' @seealso [diagnostics()] for the numbers.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' plot(train_ne_model("my_samples.gen", max_time = 600)[[1]])
+#' @examples
+#' # A result that comes with the package
+#' result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+#' plot(result$models[[1]])
 #' @export
 plot.ne_model <- function(x, ...) {
   checks <- x$history

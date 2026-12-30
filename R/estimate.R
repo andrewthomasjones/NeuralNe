@@ -100,9 +100,18 @@
 #' @seealso [summary()][summary.ne_estimates()] and
 #'   [plot()][plot.ne_estimates()] for the result, [diagnostics()] for how well
 #'   its models were trained, and [train_control()] for more training options.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' # Training takes a few minutes or more
-#' estimate_ne("my_samples.gen", max_time = 600)
+#' @examplesIf NeuralNe:::has_neuralne()
+#' # Simulated data, of a population with an Ne of about 100
+#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#'
+#' # With a small model that comes with the package, for these data only
+#' model <- system.file("extdata", "model", package = "NeuralNe")
+#' estimate_ne(file, model = model)
+#'
+#' \donttest{
+#' # As for data of your own: this trains a model, but far too short a time
+#' estimate_ne(file, max_time = 10, cache_dir = tempfile())
+#' }
 #' @export
 estimate_ne <- function(
   files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", ci = 0.95, sampling = "unknown",

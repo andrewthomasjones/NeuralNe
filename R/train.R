@@ -16,10 +16,13 @@
 #'   the `stop_reason`.
 #' @seealso [load_ne_model()] to get a model again later, and [check_data()] to
 #'   compare the data with the simulations first.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' # Training takes a few minutes or more
-#' models <- train_ne_model("my_samples.gen", max_time = 600)
-#' estimate_ne("my_samples.gen", model = models)
+#' @examplesIf NeuralNe:::has_neuralne()
+#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#' \donttest{
+#' # Far too short a training for real data, which takes some minutes or more
+#' models <- train_ne_model(file, max_time = 10, cache_dir = tempfile())
+#' estimate_ne(file, model = models)
+#' }
 #' @export
 train_ne_model <- function(
   files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", sampling = "unknown",
@@ -53,8 +56,9 @@ train_ne_model <- function(
 #'   of [ne_cache_models()], or one copied from elsewhere.
 #' @return A list of class `ne_model`, as [train_ne_model()] describes. It is
 #'   always marked as `reused`.
-#' @examplesIf NeuralNe:::has_neuralne() && nrow(ne_cache_models()) > 0
-#' model <- load_ne_model(ne_cache_models()$directory[1])
+#' @examplesIf NeuralNe:::has_neuralne()
+#' # A small model that comes with the package
+#' model <- load_ne_model(system.file("extdata", "model", package = "NeuralNe"))
 #' model
 #' diagnostics(model)
 #' @export
