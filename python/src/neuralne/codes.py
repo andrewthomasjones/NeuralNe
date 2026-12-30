@@ -11,7 +11,7 @@ WARNING_CODES = {
     "cache_damaged": "a saved model, simulations or unfinished training could not be read",
     "cache_unwritable": "the cache could not be written to, or cleared",
     "fewer_alleles": "a locus has fewer alleles than the model was trained for",
-    "few_homozygotes": "far fewer SNP genotypes are homozygous than in any population",
+    "few_homozygotes": "far fewer SNP genotypes are homozygous than random mating would give",
     "individuals_dropped": "individuals were left out for missing genotypes",
     "loci_dropped": "loci were left out: no variation, or a rare allele below the filter",
     "loci_not_in_map": "some loci are not in the linkage map",

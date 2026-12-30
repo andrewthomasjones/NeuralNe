@@ -212,27 +212,33 @@ def _read(path: Path) -> GenepopData:
         # "00" alone would be haploid data. Among genotypes of two alleles it is most likely what
         # dartR's gl2genepop() makes of one homozygote if alleles are not named by letters; the
         # other becomes "0000", as if missing, so the file can't be repaired.
-        genotypes = set(re.findall(r"\b\d+\b", " ".join(_after_names(read_text(path)))))
-        if "00" in genotypes and any(len(each) == 4 for each in genotypes):
-            raise ValueError(
-                f"{path}: some genotypes are '00' and others have 4 digits, so the program that "
-                "wrote the file may have lost genotypes. dartR's gl2genepop() does so if alleles "
-                "are named by numbers: name them by letters (A, C, G, T) and write the file again. "
-                "Only if your program writes missing genotypes as '00', change those to '0000'"
-            ) from error
-        raise
+        place, found, _ = str(error).partition(": genotype '00' ")
+        if not found or not _has_diploid(read_text(path)):
+            raise
+        raise ValueError(
+            f"{place}: a genotype is '00' though others have 4 digits, so the program that wrote "
+            "the file may have lost genotypes. dartR's gl2genepop() does so if alleles are named "
+            "by numbers: name them by letters (A, C, G, T) and write the file again. If the locus "
+            "is haploid, leave it out. Only if your program writes missing genotypes as '00', "
+            "change those to '0000'"
+        ) from error
 
 
-def _after_names(text: str) -> list[str]:
-    """The genotypes of a genepop file's individuals, unread.
+def _has_diploid(text: str) -> bool:
+    """Whether any genotype in a genepop file has 4 digits.
 
     Args:
         text: The file's text.
 
     Returns:
-        What follows the individual's name on each line that has one.
+        True if one has. Names of loci and individuals don't count.
     """
-    return [line.rpartition(",")[2] for line in text.splitlines()[1:] if "," in line]
+    lines = iter(text.splitlines())
+    for line in lines:
+        if re.fullmatch(r"\s*pop(\s.*)?", line, re.IGNORECASE):
+            break
+    # What is left are individuals: a name, a comma and the genotypes.
+    return any(re.search(r"\b\d{4}\b", line.rpartition(",")[2]) for line in lines if "," in line)
 
 
 def _paths(files: str | Path | Sequence[str | Path]) -> list[Path]:
@@ -334,17 +340,19 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
 
 
 def _check_homozygotes(genotypes: np.ndarray) -> None:
-    """Warn if SNPs have far fewer homozygotes than any population could.
+    """Warn if SNPs have far fewer homozygotes than random mating would give.
 
     Args:
         genotypes: Allele codes by individual, locus and copy, 0 if missing.
     """
     first, second = genotypes[genotypes[:, :, 0] > 0].T
-    # At a locus with two alleles, random mating makes at least half of the genotypes homozygous.
+    # With two alleles, at least half of the genotypes are expected to be homozygous under random
+    # mating (p² + q²). Only such as first-generation hybrids or clones have hardly any.
     if len(first) >= _ENOUGH_GENOTYPES and np.mean(first == second) < _FEWEST_HOMOZYGOTES:
         warn("few_homozygotes", f"only {np.mean(first == second):.1%} of the SNP genotypes are "
-             "homozygous, far fewer than in any natural population: the program that wrote the "
-             "file may have turned homozygotes into missing genotypes")  # fmt: skip
+             "homozygous, far fewer than random mating would give: the program that wrote the file "
+             "may have turned homozygotes into missing genotypes. If so, write the file again: "
+             "keeping more missing genotypes with missing_cutoff would not help")  # fmt: skip
 
 
 def _stated(label: str, titles: Sequence[str], markers: Markers) -> bool | None:

@@ -20,7 +20,7 @@
 #' - `NeuralNe_warning_fewer_alleles`: a locus has fewer alleles than the model
 #'   was trained for
 #' - `NeuralNe_warning_few_homozygotes`: far fewer SNP genotypes are homozygous
-#'   than in any population
+#'   than random mating would give
 #' - `NeuralNe_warning_individuals_dropped`: individuals were left out for
 #'   missing genotypes
 #' - `NeuralNe_warning_loci_dropped`: loci were left out, as they don't vary or

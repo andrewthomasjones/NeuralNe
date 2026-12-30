@@ -370,8 +370,29 @@ def test_a_file_with_homozygotes_written_as_00_is_refused_as_damaged(tmp_path):
     path = damaged(tmp_path / "a.gen", counts(8, 10, 4))
     with pytest.raises(ValueError, match="may have lost genotypes") as error:
         load_datasets(path)
-    assert "a.gen" in str(error.value)
-    assert "haploid" not in str(error.value)
+    assert re.search(r"a\.gen:\d+: a genotype is '00'", str(error.value))
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_damage_is_seen_in_a_single_individual_with_any_line_ends(tmp_path, newline):
+    path = tmp_path / "a.gen"
+    path.write_bytes(newline.join(["t", "L1", "L2", "Pop", "a , 0201 00", ""]).encode())
+    with pytest.raises(ValueError, match="may have lost genotypes"):
+        load_datasets(path)
+
+
+def test_haploid_data_with_missing_genotypes_are_not_called_damaged(tmp_path):
+    path = tmp_path / "a.gen"
+    path.write_text("t\n1001, 1002\nPop\na , 00 01\n2002 , 02 01\n")
+    with pytest.raises(ValueError, match="haploid data can't be used"):
+        load_datasets(path)
+
+
+def test_another_mistake_is_not_taken_for_damaged_genotypes(tmp_path):
+    path = tmp_path / "a.gen"
+    path.write_text("t\nL1\nL2\nPop\na , 0102\nb , 00 0102\n")
+    with pytest.raises(ValueError, match=r":5: 1 genotypes for 2 loci"):
+        load_datasets(path)
 
 
 def codes_of(path, **settings):
