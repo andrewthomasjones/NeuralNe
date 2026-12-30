@@ -3,7 +3,8 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import replace
+import warnings
+from dataclasses import asdict, replace
 from inspect import signature
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from neuralne.estimators import NPEEstimator
 from neuralne.events import WorkerStoppedError
 from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
-from neuralne.settings import ModelSettings, check_seed
+from neuralne.settings import check_seed
 from neuralne.train import CoreBudget
 from neuralne.train.data import VALIDATION_SEED
 from neuralne.train.fit import CALIBRATION_SEED
@@ -590,16 +591,44 @@ def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path, 
     assert without == given
 
 
-def test_the_check_takes_its_settings_from_a_given_model(estimated):
+def with_simulator(model, **changes):
+    """A model whose record says that it was trained with other simulations."""
+    return replace(model, meta={**model.meta, "simulator": {**model.meta["simulator"], **changes}})
+
+
+def test_the_check_simulates_what_a_given_model_was_trained_on(simulated, estimated, monkeypatch):
+    monkeypatch.setattr(api, "CHECK_DATASETS", 20)
     model = estimated[0].model
-    simulator = {**model.meta["simulator"], "chromosome_range": [18, 24],
-                 "missing_range": [0.1, 0.2], "founders": "coalescent"}  # fmt: skip
-    changed = replace(
-        model, meta={**model.meta, "simulator": simulator, "prior": {"low": 20, "high": 900}}
-    )
-    assert api._settings_of(changed) == ModelSettings(
-        "unknown", (0.1, 0.2), (18, 24), (20, 900), founders="coalescent"
-    )
+    # About 2% of the genotypes are missing: none in one model's simulations, more in the other's.
+    for changes in (
+        {"missing_rate": 0.0, "missing_range": None},
+        {"missing_rate": 0.0, "missing_range": [0.2, 0.3]},
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", neuralne.NeWarning)
+            (estimate,) = neuralne.estimate_ne(
+                simulated.path, model=with_simulator(model, **changes), check=True, cores=1
+            )
+        missing = estimate.checks.set_index("statistic").loc["missing[1]"]
+        assert missing["outside"], changes
+
+
+def test_a_given_models_simulator_is_read_back_whole(estimated):
+    model = estimated[0].model
+    (dataset,) = api.load_datasets(estimated[0].files[0])
+    changed = with_simulator(model, chromosome_range=[18, 24], founders="coalescent",
+                             min_sample_size=5)  # fmt: skip
+    what = api._as_trained(dataset, changed)
+    assert json.loads(json.dumps(asdict(what.simulator))) == changed.meta["simulator"]
+    assert (what.prior.low, what.prior.high) == model.prior
+
+
+@pytest.mark.parametrize("wrong", [{"min_sample_size": 50}, {"max_sims": 2}])
+def test_a_setting_that_cannot_be_used_is_found_before_the_check(simulated, wrong):
+    seen = []
+    with pytest.raises(ValueError, match=next(iter(wrong))):
+        neuralne.estimate_ne(simulated.path, check=True, progress=seen.append, **wrong)
+    assert seen == []
 
 
 def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):

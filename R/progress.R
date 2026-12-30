@@ -5,6 +5,7 @@
 show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dynamic_tty()) {
   state <- new.env()
   state$stage <- ""
+  state$told <- FALSE
   state$elapsed <- 0.0
   if (dynamic) {
     state$bar <- cli::cli_progress_bar(
@@ -20,8 +21,12 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
   }
   event <- function(event) {
     # An older neuralne, in the user's own Python, may not send the count.
-    if (is.null(state$event) && isTRUE(event$count > 1L)) {
-      cli::cli_inform(c(i = "{event$count} estimates, each with a model of its own{each_up_to(max_time)}."))
+    # Not before a data check, which may be of data for a model already trained.
+    if (!state$told && event$stage != "checking") {
+      state$told <- TRUE
+      if (isTRUE(event$count > 1L)) {
+        cli::cli_inform(c(i = "{event$count} estimates, each with a model of its own{each_up_to(max_time)}."))
+      }
     }
     stage <- paste(event$number, event$stage)
     if (event$stage == "trained" && !is.null(event$elapsed)) {

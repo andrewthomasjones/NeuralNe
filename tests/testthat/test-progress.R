@@ -80,6 +80,20 @@ test_that("a run that is continued shows the time spent before", {
   expect_identical(drawn$bar, "training, step 5000, 50 min of at most 1 h: a.gen")
 })
 
+test_that("how many models are trained is said when training starts, not at a data check", {
+  progress <- show_progress(60L, dynamic = FALSE)
+  event <- function(stage, number) list(label = "a.gen", stage = stage, done = 0L, number = number, count = 2L)
+  said <- capture_messages({
+    progress$event(event("checking", 1L))
+    progress$event(event("checking", 2L))
+  })
+  expect_no_match(said, "estimates")
+  first <- capture_messages(progress$event(event("simulating", 1L)))
+  expect_match(first, "2 estimates", all = FALSE)
+  second <- capture_messages(progress$event(event("simulating", 2L)))
+  expect_no_match(second, "estimates")
+})
+
 test_that("a log has one line for each stage", {
   progress <- show_progress(60L, dynamic = FALSE)
   event <- function(stage, done, ...) list(label = "a.gen", stage = stage, done = done, number = 1L, count = 1L, ...)

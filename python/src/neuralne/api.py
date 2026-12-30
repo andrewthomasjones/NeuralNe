@@ -6,7 +6,7 @@ import multiprocessing
 import os
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -59,7 +59,7 @@ from neuralne.settings import (
     linkage_fields,
     plan_model,
 )
-from neuralne.simulate import SimulatorConfig, simulate_dataset
+from neuralne.simulate import LogUniformPrior, SimulatorConfig, simulate_dataset
 from neuralne.train import CoreBudget
 from neuralne.train.fit import fit_design
 
@@ -190,17 +190,16 @@ def estimate_ne(
             if maf is not None:
                 check_maf(maf)
             ready = _matched(model, files, generations, markers, missing_cutoff)
-            chosen = [(dataset, _settings_of(trained)) for dataset, trained in ready]
-        else:
-            datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-            chosen = [(dataset, settings) for dataset in datasets]
-        # Before training, so that data which can't be simulated show up at once.
-        tables = _check_each(chosen, run.seed, progress) if check else [None] * len(chosen)
-        if model is not None:
+            tables = _check_each([_as_trained(*each) for each in ready], run.seed, progress, check)
             estimates = _estimate_with(ready, levels)
         else:
+            datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
+            plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
+            planned = [Simulations(dataset, plan.design, plan.prior, plan.simulator)
+                       for dataset, plan in zip(datasets, plans, strict=True)]  # fmt: skip
+            tables = _check_each(planned, run.seed, progress, check)
             estimates = _train_each(
-                datasets, settings, run, lambda dataset, model: _estimate(dataset, model, levels)
+                datasets, plans, run, lambda dataset, model: _estimate(dataset, model, levels)
             )
     return [replace(each, checks=table) for each, table in zip(estimates, tables, strict=True)]
 
@@ -270,7 +269,8 @@ def train_ne_model(
     run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
     with listening(progress), _threads(run.cores):
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        return _train_each(datasets, settings, run, lambda _, model: model)
+        plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
+        return _train_each(datasets, plans, run, lambda _, model: model)
 
 
 # FIXME_AI
@@ -337,7 +337,8 @@ def check_data(
     tables = []
     with listening(), _threads(CHECK_THREADS):
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
-            table = _check(dataset, settings, n, seed)
+            plan = plan_model(dataset, settings)
+            table = _check(Simulations(dataset, plan.design, plan.prior, plan.simulator), n, seed)
             table.insert(0, "dataset", dataset.label)
             # As objects, so that a missing number is None and the others stay whole.
             table.insert(
@@ -347,65 +348,88 @@ def check_data(
     return pd.concat(tables, ignore_index=True)
 
 
-def _check(dataset: Dataset, settings: ModelSettings, n: int, seed: int) -> pd.DataFrame:
+@dataclass(frozen=True)
+class Simulations:
+    """A dataset, and what is simulated to compare it with.
+
+    Attributes:
+        dataset: The dataset.
+        design: Its sample sizes, loci and sampling times.
+        prior: The prior of Ne.
+        simulator: Settings of the simulator.
+    """
+
+    dataset: Dataset
+    design: SamplingDesign
+    prior: LogUniformPrior
+    simulator: SimulatorConfig
+
+
+def _as_trained(dataset: Dataset, model: NeModel) -> Simulations:
+    """A dataset with the simulations that a model learned from.
+
+    The missing rate is the model's too: whether it suits the data is part of the question.
+
+    Args:
+        dataset: The dataset, filtered as the model's simulations were.
+        model: The model.
+
+    Returns:
+        What to compare.
+    """
+    simulator = {
+        name: tuple(value) if isinstance(value, list) else value
+        for name, value in model.meta["simulator"].items()
+    }
+    design = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
+    prior = LogUniformPrior(**model.meta["prior"])
+    return Simulations(dataset, design, prior, SimulatorConfig(**simulator))
+
+
+def _check(what: Simulations, n: int, seed: int) -> pd.DataFrame:
     """Compare one dataset with simulations.
 
     Args:
-        dataset: The dataset.
-        settings: The choices about the simulations.
+        what: The dataset, and what to simulate.
         n: Datasets to simulate.
         seed: Seed of the simulations.
 
     Returns:
         A row for each statistic, as `check_data` describes.
     """
-    plan = plan_model(dataset, settings)
+    dataset = what.dataset
     samples = [sample[:, dataset.seen] for sample in dataset.samples]
+    # Of the data's own sizes, even for a model that also covers smaller samples.
+    simulator = replace(what.simulator, min_sample_size=0)
     with about(dataset.label, dataset.population):
-        table = prior_predictive_check(
-            samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
-        )
+        table = prior_predictive_check(samples, what.design, what.prior, simulator, n=n, seed=seed)
     return table.rename(columns={"percentile": "fraction_below"})  # a percentile is out of 100
 
 
 def _check_each(
-    chosen: Sequence[tuple[Dataset, ModelSettings]], seed: int, progress: Listener | None
-) -> list[pd.DataFrame]:
+    each: Sequence[Simulations], seed: int, progress: Listener | None, wanted: bool
+) -> list[pd.DataFrame] | list[None]:
     """Compare each dataset with simulations, for `estimate_ne`.
 
     Args:
-        chosen: The datasets, each with the choices about its simulations.
+        each: The datasets, and what to simulate for them.
         seed: Seed of the simulations.
         progress: Called as each starts, or None.
+        wanted: Whether to do it at all.
 
     Returns:
-        A table for each dataset.
+        A table for each dataset, or None for each.
     """
+    if not wanted:
+        return [None] * len(each)
     tables = []
-    for i, (dataset, settings) in enumerate(chosen, start=1):
+    for i, what in enumerate(each, start=1):
+        dataset = what.dataset
         if progress:
             progress(Progress(dataset.label, "checking", 0, population=dataset.population,
-                              number=i, count=len(chosen)))  # fmt: skip
-        # Sizes and numbers for training don't matter here, and are left as `check_data` has them.
-        exact = replace(settings, min_sample_size="exact", max_sims="auto")
-        tables.append(_check(dataset, exact, CHECK_DATASETS, seed))
+                              number=i, count=len(each)))  # fmt: skip
+        tables.append(_check(what, CHECK_DATASETS, seed))
     return tables
-
-
-def _settings_of(model: NeModel) -> ModelSettings:
-    """The choices about its simulations that a model was trained with.
-
-    Args:
-        model: The model.
-
-    Returns:
-        The choices, as `estimate_ne` takes them.
-    """
-    asked = model.settings
-    return ModelSettings(
-        asked["sampling"] or "unknown", asked["missing_range"], asked["linkage"], asked["prior"],
-        founders=asked["founders"],
-    )  # fmt: skip
 
 
 # FIXME_AI
@@ -719,7 +743,7 @@ def _levels(ci: float | Sequence[float]) -> tuple[float, ...]:
 
 def _train_each(
     datasets: Sequence[Dataset],
-    settings: ModelSettings,
+    plans: Sequence[ModelPlan],
     run: RunSettings,
     use: Callable[[Dataset, NeModel], T],
 ) -> list[T]:
@@ -727,15 +751,14 @@ def _train_each(
 
     Args:
         datasets: The datasets.
-        settings: The user's choices about the simulations.
+        plans: The model to train for each. All are made before any training, so that a mistake in
+            the last file shows up at once.
         run: How to train, and where models are kept.
         use: What to do with a dataset and its model, before the next one is trained.
 
     Returns:
         What `use` gives, for each dataset.
     """
-    # Every plan is made before any training: a mistake in the last file shows up at once.
-    plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
     out = []
     for i, (dataset, plan) in enumerate(zip(datasets, plans, strict=True), start=1):
         with about(dataset.label, dataset.population, (i, len(datasets))):
