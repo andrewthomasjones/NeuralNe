@@ -1,0 +1,5 @@
+[submodule "paper"]
+	path = paper
+	url = https://github.com/andrewthomasjones/NeuralNe-Paper-I.git
+	branch = main
+	ignore = all
