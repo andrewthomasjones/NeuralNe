@@ -175,9 +175,16 @@ def _write_genepop(
 
     Returns:
         The path.
+
+    Raises:
+        ValueError: If the samples can't be written.
     """
+    try:
+        arrays = tuple(np.array(sample) for sample in genotypes)
+    except ValueError as error:  # NumPy's own words would mean little to the caller
+        raise ValueError("each individual must have two alleles at every locus") from error
     samples = neuralne.PopSamples(
-        genotypes=tuple(np.array(sample) for sample in genotypes),
+        genotypes=arrays,
         individuals=tuple(tuple(names) for names in individuals),
         loci=tuple(loci),
         markers=markers,

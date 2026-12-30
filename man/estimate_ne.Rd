@@ -25,6 +25,7 @@ estimate_ne(
   cache = TRUE,
   cache_dir = NULL,
   model = NULL,
+  check = FALSE,
   verbose = getOption("NeuralNe.verbose", TRUE)
 )
 }
@@ -102,6 +103,10 @@ are in. Give one for everything, or one
 for each estimate. Settings that describe training are then checked, but
 not used.}
 
+\item{check}{Compare the data with simulations too, as \code{\link[=check_data]{check_data()}} does,
+before any training? It takes from a second to a few minutes, more with
+more loci. If \code{model} is given, the simulations have that model's settings.}
+
 \item{verbose}{Show progress?}
 }
 \value{
@@ -124,6 +129,8 @@ mixture of normal distributions, with a row for the \code{weight}, \code{mean} a
 \code{individuals} and \code{loci} were used, and its \code{generation}. The
 \code{missing_rate} is that of the genotypes used in all samples of the
 estimate together, and the \code{missing_cutoff} the one that was applied.
+\item \code{checks}: if \code{check} was \code{TRUE}, the data frame that \code{check_data()} gives.
+Else \code{NULL}.
 \item \code{dropped}: two data frames, the \code{individuals} and the \code{loci} left out.
 \item \code{models}: for each estimate, the model that made it: its \code{directory},
 whether it was \code{reused}, the \code{settings} it was trained for, its

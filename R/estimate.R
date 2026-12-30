@@ -65,6 +65,9 @@
 #'   are in. Give one for everything, or one
 #'   for each estimate. Settings that describe training are then checked, but
 #'   not used.
+#' @param check Compare the data with simulations too, as [check_data()] does,
+#'   before any training? It takes from a second to a few minutes, more with
+#'   more loci. If `model` is given, the simulations have that model's settings.
 #' @param verbose Show progress?
 #' @return A list of class `ne_estimates`, with one estimate for each population
 #'   or, if `generations` is given, one in all:
@@ -84,6 +87,8 @@
 #'     `individuals` and `loci` were used, and its `generation`. The
 #'     `missing_rate` is that of the genotypes used in all samples of the
 #'     estimate together, and the `missing_cutoff` the one that was applied.
+#'   - `checks`: if `check` was `TRUE`, the data frame that `check_data()` gives.
+#'     Else `NULL`.
 #'   - `dropped`: two data frames, the `individuals` and the `loci` left out.
 #'   - `models`: for each estimate, the model that made it: its `directory`,
 #'     whether it was `reused`, the `settings` it was trained for, its
@@ -103,7 +108,8 @@ estimate_ne <- function(
   files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", ci = 0.95, sampling = "unknown",
   missing_cutoff = 0.5, missing_range = NULL, linkage = "unlinked", maf = NULL, min_sample_size = "exact",
   max_sims = "auto", founders = NULL, max_time = 3600.0, cores = 2L, seed = 0L, training = train_control(),
-  cache = TRUE, cache_dir = NULL, model = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
+  cache = TRUE, cache_dir = NULL, model = NULL, check = FALSE,
+  verbose = getOption("NeuralNe.verbose", TRUE)
 ) {
   arguments <- as_arguments(mget(names(formals())))
   if (verbose && is.null(model)) {
@@ -191,6 +197,14 @@ print.ne_train_control <- function(x, ...) {
 as_arguments <- function(given, call = rlang::caller_env()) {
   if ("verbose" %in% names(given) && !rlang::is_bool(given$verbose)) {
     abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.", call)
+  }
+  if ("check" %in% names(given)) {
+    if (!rlang::is_bool(given$check)) {
+      abort_neuralne("invalid_input", "{.arg check} must be `TRUE` or `FALSE`.", call)
+    }
+    if (!given$check) {
+      given$check <- NULL # neuralne 0.1.0a1 does not know it
+    }
   }
   convert <- list(
     files = function(value) as_files(value, "files", call), training = function(value) as_training(value, call),

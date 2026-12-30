@@ -66,7 +66,8 @@ class Progress:
         population: The population's number in its file, from 1; None for samples over time.
         number: Which of the models that the call needs this is, from 1.
         count: How many models the call needs, with any that are already trained.
-        stage: "simulating" (before training), "training" or "trained".
+        stage: "checking" (the data, if asked for), "simulating" (before training), "training" or
+            "trained".
         done: Batches simulated so far, or training steps. Before training, the datasets that
             test the model are simulated, in two sets, and for some data then those it learns from:
             each set is counted from the start.
@@ -79,7 +80,7 @@ class Progress:
     """
 
     label: str
-    stage: Literal["simulating", "training", "trained"]
+    stage: Literal["checking", "simulating", "training", "trained"]
     done: int
     total: int | None = None
     elapsed: float | None = None

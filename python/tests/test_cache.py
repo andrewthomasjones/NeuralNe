@@ -464,6 +464,10 @@ def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypat
     monkeypatch.setattr("neuralne.reuse.COMPATIBILITY", neuralne.COMPATIBILITY + 1)
     with pytest.raises(ValueError, match="made by a version of this package whose"):
         neuralne.estimate_ne(simulated.path, model=model, cores=1)
+    seen = []
+    with pytest.raises(ValueError, match="made by a version of this package whose"):
+        neuralne.estimate_ne(simulated.path, model=model, check=True, progress=seen.append)
+    assert seen == []  # refused before the check, which can take minutes
 
 
 def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch):

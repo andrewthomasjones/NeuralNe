@@ -39,7 +39,11 @@ check_data <- function(
   seed = 0L
 ) {
   arguments <- as_arguments(mget(names(formals()))) # before Python is looked for, as R would not by itself
-  value <- call_python("check_data", arguments)
+  return(as_check_table(call_python("check_data", arguments)))
+}
+
+# The table as Python sends it, by column. `estimate_ne()` gets it without the dataset and population.
+as_check_table <- function(value) {
   kinds <- list(
     dataset = character(1L), population = integer(1L), statistic = character(1L), outside = logical(1L)
   )

@@ -8,5 +8,6 @@
 * `ne_cache_models()`, `ne_cache_size()` and `ne_cache_clear()` show and clear what is kept.
 * `summary()` and `plot()` show the result of `estimate_ne()`, which now also holds the whole posterior and the names of
   the files. `diagnostics()` shows how well its models were trained, and `plot()` of a model the course of its training.
+* `estimate_ne(check = TRUE)` also compares the data with the simulations, as `check_data()` does.
 * `neuralne_sitrep()` shows which Python and which versions are used.
 * R 4.2 or later is needed, as by the packages that NeuralNe uses.
