@@ -103,3 +103,25 @@ test_that("the real Python package is recognised", {
   expect_true(found$works)
   expect_named(found$versions, c("python", "neuralne", "torch"))
 })
+
+test_that("a package that works but is old is said to need an update", {
+  python_in(fake_install(local_home(), "ne-1", current = TRUE))
+  local_mocked_bindings(python_release = "0.1.0a2")
+  shown <- function(version) {
+    local_python(
+      said(paste0("python 3.13.1\nneuralne ", version, "\ntorch 2.9.1\n")), said("1 (message format 1)\n"),
+      frame = parent.frame()
+    )
+    return(report())
+  }
+  old <- shown("0.1.0a1")
+  expect_true(old$found$works)
+  expect_match(old$said, "older than the one.*install_neuralne")
+  own <- withr::local_tempfile()
+  file.create(own)
+  withr::with_options(list(NeuralNe.python = own), {
+    expect_match(shown("0.1.0a1")$said, "older than the one.*pip install --upgrade")
+  })
+  expect_no_match(shown("0.1.0a2")$said, "than the one")
+  expect_no_match(shown("0.1.0")$said, "than the one")
+})

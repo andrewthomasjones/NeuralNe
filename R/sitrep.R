@@ -3,8 +3,8 @@
 #'
 #' **AI-written draft, awaiting review.**
 #' Shows the versions of NeuralNe and of its 'Python' package, which 'Python' is
-#' used and whether it works, and where models are kept. Nothing is installed or
-#' changed. Include what it shows when you report a problem.
+#' used, whether it works and whether it should be updated, and where models are
+#' kept. Nothing is installed or changed. Include what it shows when you report a problem.
 #'
 #' @return A list, invisibly: `version` of NeuralNe, `python` (its path, or
 #'   `NULL`), whether that is one of your `own`, `versions` of 'Python' and its
@@ -60,7 +60,12 @@ show_sitrep <- function(found) {
     "Models are kept in {.path {found$cache_dir}}"
   )
   verdict <- if (found$works) {
-    c(v = "The Python package works.")
+    c(
+      v = "The Python package works.",
+      "!" = if (is_older(found$versions[["neuralne"]], python_release)) {
+        paste("But it is older than the one NeuralNe is made for, so some things won't work.", update_hint())
+      }
+    )
   } else {
     c(
       x = paste0("The Python package can't be used: ", as_text(found$problem), "."),

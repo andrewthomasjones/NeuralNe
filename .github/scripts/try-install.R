@@ -14,10 +14,11 @@ setwd(tempdir())
 data <- list(ne = 100L, sample_size = 10L, n_loci = 40L, path = "small.gen")
 invisible(NeuralNe:::call_python("simulate_pop", data))
 result <- estimate_ne(
-  "small.gen", max_time = 600L, training = train_control(network = "small", max_steps = 200L), cache_dir = "models"
+  "small.gen", max_time = 600L, training = train_control(network = "small", max_steps = 200L), cache_dir = "models",
+  check = TRUE
 )
 print(result)
 # That there is an estimate, not that it is a good one: any would be within the prior's limits.
 estimate <- result$estimates$estimate
-stopifnot(length(estimate) == 1L, is.finite(estimate))
+stopifnot(length(estimate) == 1L, is.finite(estimate), nrow(result$checks) > 0L)
 message("try-install: NeuralNe installs its Python and estimates")
