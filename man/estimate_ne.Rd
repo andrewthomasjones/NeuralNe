@@ -115,10 +115,15 @@ and \code{above_prior}, the shares of the posterior cut off at the limits of
 the prior.
 \item \code{posteriors}: a data frame of the posterior of Ne in steps of half a
 percent, with columns \code{dataset}, \code{population}, \code{probability} and \code{ne}.
+\item \code{mixtures}: a data frame of the posterior as the network gives it, for
+log10 Ne and before it is cut off at the limits of the prior. It is a
+mixture of normal distributions, with a row for the \code{weight}, \code{mean} and
+\code{sd} of each.
+\item \code{files}: a data frame of the genepop files the data came from.
 \item \code{samples}: a data frame with a row for each sample: how many
 \code{individuals} and \code{loci} were used, and its \code{generation}. The
 \code{missing_rate} is that of the genotypes used in all samples of the
-estimate together.
+estimate together, and the \code{missing_cutoff} the one that was applied.
 \item \code{dropped}: two data frames, the \code{individuals} and the \code{loci} left out.
 \item \code{models}: for each estimate, the model that made it: its \code{directory},
 whether it was \code{reused}, the \code{settings} it was trained for, its
@@ -149,5 +154,7 @@ estimate_ne("my_samples.gen", max_time = 600)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=train_control]{train_control()}} for more training options.
+\link[=summary.ne_estimates]{summary()} and
+\link[=plot.ne_estimates]{plot()} for the result, \code{\link[=diagnostics]{diagnostics()}} for how well
+its models were trained, and \code{\link[=train_control]{train_control()}} for more training options.
 }

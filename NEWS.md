@@ -6,3 +6,6 @@
 * `train_ne_model()` trains the model that an estimate would use, `check_data()` compares the data with the simulations,
   `read_genepop()` reads a genepop file and `simulate_pop()` makes one to try.
 * `ne_cache_models()`, `ne_cache_size()` and `ne_cache_clear()` show and clear what is kept.
+* `summary()` and `plot()` show the result of `estimate_ne()`, which now also holds the whole posterior and the names of
+  the files. `diagnostics()` shows how well its models were trained, and `plot()` of a model the course of its training.
+* `neuralne_sitrep()` shows which Python and which versions are used.

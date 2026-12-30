@@ -19,6 +19,7 @@ SystemRequirements: the Python package 'neuralne', which
     install_neuralne() installs with a Python of its own
 Imports: 
     cli,
+    graphics,
     jsonlite,
     processx,
     ps,

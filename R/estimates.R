@@ -5,6 +5,8 @@ new_ne_estimates <- function(value, call) {
   result <- list(
     estimates = bind(value, one_estimate),
     posteriors = bind(value, one_posterior),
+    mixtures = bind(value, one_mixture),
+    files = bind(value, estimate_files),
     samples = bind(value, estimate_samples),
     dropped = list(individuals = bind(value, dropped_individuals), loci = bind(value, dropped_loci)),
     models = lapply(value, function(each) new_ne_model(each$model)),
@@ -45,12 +47,23 @@ one_posterior <- function(each) {
   ))
 }
 
+# The posterior as the network gives it, of log10 Ne and not yet cut off at the prior's limits.
+one_mixture <- function(each) {
+  parts <- c(weight = "weights", mean = "means", sd = "sds")
+  return(as.data.frame(lapply(parts, function(part) as_numbers(each$posterior[[part]]))))
+}
+
+estimate_files <- function(each) {
+  return(data.frame(file = as.character(unlist(each$files))))
+}
+
 estimate_samples <- function(each) {
   sizes <- as_numbers(each$sample_sizes, integer(1L))
   times <- as_numbers(each$generations, integer(1L))
   return(data.frame(
     sample = seq_along(sizes), generation = if (length(times)) times else NA_integer_, individuals = sizes,
-    loci = each$n_loci, missing_rate = as_numbers(each$missing_rate)
+    loci = each$n_loci, missing_rate = as_numbers(each$missing_rate),
+    missing_cutoff = as_numbers(each$missing_cutoff)
   ))
 }
 
@@ -81,6 +94,11 @@ as_numbers <- function(values, kind = numeric(1L)) {
 # A share of the posterior beyond the prior that is worth a word. Python warns from the same share.
 visible_tail <- 0.001
 
+# Which estimates have a posterior that the prior visibly cut off.
+cut_off <- function(estimates) {
+  return(pmax(estimates$below_prior, estimates$above_prior) >= visible_tail)
+}
+
 #FIXME_AI
 #' Show or extract estimates of effective population size
 #'
@@ -100,7 +118,7 @@ NULL
 #' @export
 print.ne_estimates <- function(x, digits = 3L, ...) {
   found <- x$estimates
-  beyond <- pmax(found$below_prior, found$above_prior) >= visible_tail
+  beyond <- cut_off(found)
   shown <- found[setdiff(names(found), c("population", "below_prior", "above_prior"))] # `dataset` says which
   numbers <- vapply(shown, is.double, logical(1L))
   shown[numbers] <- lapply(shown[numbers], function(value) {

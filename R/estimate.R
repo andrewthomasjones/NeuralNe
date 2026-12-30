@@ -75,10 +75,15 @@
 #'     the prior.
 #'   - `posteriors`: a data frame of the posterior of Ne in steps of half a
 #'     percent, with columns `dataset`, `population`, `probability` and `ne`.
+#'   - `mixtures`: a data frame of the posterior as the network gives it, for
+#'     log10 Ne and before it is cut off at the limits of the prior. It is a
+#'     mixture of normal distributions, with a row for the `weight`, `mean` and
+#'     `sd` of each.
+#'   - `files`: a data frame of the genepop files the data came from.
 #'   - `samples`: a data frame with a row for each sample: how many
 #'     `individuals` and `loci` were used, and its `generation`. The
 #'     `missing_rate` is that of the genotypes used in all samples of the
-#'     estimate together.
+#'     estimate together, and the `missing_cutoff` the one that was applied.
 #'   - `dropped`: two data frames, the `individuals` and the `loci` left out.
 #'   - `models`: for each estimate, the model that made it: its `directory`,
 #'     whether it was `reused`, the `settings` it was trained for, its
@@ -87,7 +92,9 @@
 #'     `history`, not the last one; differences of 0.001 or less may not count.
 #'     The progress shows `exp(loss)`.
 #'   - `call`: the call.
-#' @seealso [train_control()] for more training options.
+#' @seealso [summary()][summary.ne_estimates()] and
+#'   [plot()][plot.ne_estimates()] for the result, [diagnostics()] for how well
+#'   its models were trained, and [train_control()] for more training options.
 #' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
 #' # Training takes a few minutes or more
 #' estimate_ne("my_samples.gen", max_time = 600)

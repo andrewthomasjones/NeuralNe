@@ -1,0 +1,156 @@
+# What there is to say about an estimate and its model beyond the numbers that print() shows.
+
+#FIXME_AI
+#' Summarise estimates of effective population size
+#'
+#' **AI-written draft, awaiting review.**
+#' Puts what an estimate rests on beside it: the data used and left out, how
+#' much of the posterior the prior cut off, and the model.
+#'
+#' @param object A result of [estimate_ne()].
+#' @param x A result of `summary()`.
+#' @param digits Significant digits to show.
+#' @param ... Not used.
+#' @return `summary()` returns a data frame of class `summary.ne_estimates`,
+#'   with a row for each estimate. It has the columns of `object$estimates`,
+#'   and:
+#'   - `individuals` and `generations`: for each sample, as text with commas
+#'     between them
+#'   - `loci`, `missing_rate`: the loci used, and the share of their genotypes
+#'     that is missing
+#'   - `individuals_dropped`, `loci_dropped`: how many were left out
+#'   - `stop_reason`, `rmse`, `coverage_95`: of the model, as in [diagnostics()]
+#'
+#'   `print()` returns `x`, invisibly.
+#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
+#' summary(estimate_ne("my_samples.gen", max_time = 600))
+#' @export
+summary.ne_estimates <- function(object, ...) {
+  found <- object$estimates
+  rows <- lapply(seq_len(nrow(found)), function(i) {
+    of_this <- function(table) table[same_estimate(table, found[i, ]), ]
+    samples <- of_this(object$samples)
+    return(data.frame(
+      individuals = toString(samples$individuals),
+      generations = if (anyNA(samples$generation)) NA_character_ else toString(samples$generation),
+      loci = samples$loci[1L], missing_rate = samples$missing_rate[1L],
+      individuals_dropped = nrow(of_this(object$dropped$individuals)),
+      loci_dropped = nrow(of_this(object$dropped$loci))
+    ))
+  })
+  models <- diagnostics(object)[c("stop_reason", "rmse", "coverage_95")]
+  result <- cbind(found, do.call(rbind, rows), models)
+  class(result) <- c("summary.ne_estimates", "data.frame")
+  return(result)
+}
+
+# Which rows of a table of a result are of this estimate. The population is NA for samples over time.
+same_estimate <- function(table, estimate) {
+  return(table$dataset == estimate$dataset & table$population %in% estimate$population)
+}
+
+# A number of the scale of Ne, to a few digits.
+as_shown <- function(value, digits = 3L) {
+  return(as_plain(signif(value, digits), big.mark = ","))
+}
+
+as_percent <- function(share) {
+  if (!is.na(share) && share > 0.0 && share < 0.001) {
+    return("under 0.1 %")
+  }
+  return(paste(as_plain(signif(100.0 * share, 2L)), "%"))
+}
+
+#' @rdname summary.ne_estimates
+#' @export
+print.summary.ne_estimates <- function(x, digits = 3L, ...) {
+  cat("Contemporary effective population size (Ne)\n")
+  for (i in seq_len(nrow(x))) {
+    each <- as.list(x[i, ])
+    shown <- c("posterior median" = as_shown(each$estimate, digits))
+    for (level in interval_levels(each)) {
+      ends <- vapply(interval_ends(each, level), as_shown, character(1L), digits = digits)
+      shown[paste(level, "% interval")] <- paste(ends, collapse = " to ")
+    }
+    if (cut_off(each)) {
+      shown["cut off by the prior"] <- paste(
+        as_percent(each$below_prior), "below,", as_percent(each$above_prior), "above"
+      )
+    }
+    shown["individuals"] <- paste0(each$individuals, " (", each$individuals_dropped, " left out)")
+    if (!is.na(each$generations)) {
+      shown["generations"] <- each$generations
+    }
+    shown["loci"] <- paste0(as_plain(each$loci), " (", each$loci_dropped, " left out)")
+    shown["missing genotypes"] <- as_percent(each$missing_rate)
+    shown["model"] <- paste0(
+      "95 % intervals held the true Ne in ", as_percent(each$coverage_95), " of simulated data"
+    )
+    shown["training ended by"] <- each$stop_reason
+    cat("\n", each$dataset, "\n", sep = "")
+    cat(paste0("  ", format(paste0(names(shown), ":")), " ", shown), sep = "\n")
+  }
+  return(invisible(x))
+}
+
+#FIXME_AI
+#' How well models were trained
+#'
+#' **AI-written draft, awaiting review.**
+#' Shows how the training of a model ended, and how accurate it is on simulated
+#' data that it never trained on. This says how good the model is for data like
+#' its simulations. Whether yours are like them is for [check_data()].
+#'
+#' @param x A result of [estimate_ne()], a model, or a list of models from
+#'   [train_ne_model()].
+#' @return A data frame with a row for each model:
+#'   - `dataset`, `population`: the estimate it was used for, if `x` is a result
+#'     of `estimate_ne()`
+#'   - `stop_reason`: `"plateau"` (it no longer improved), `"max_time"` or
+#'     `"max_steps"`. If it is not `"plateau"`, longer training may help.
+#'   - `steps`, `minutes`: how long it trained
+#'   - `lowest_loss`: the lowest `exp(loss)` on the validation data
+#'   - `datasets`: how many were simulated to measure what follows
+#'   - `rmse`, `bias`: of the estimate, on the scale of log10 Ne
+#'   - `relative_bias`: harmonic mean of estimate / true Ne, minus 1
+#'   - `coverage_90`, `coverage_95`, `coverage_99`: share of these intervals
+#'     that hold the true Ne
+#'   - `coverage_gap`: largest difference between the coverage and the level of
+#'     an interval, over all levels, below 0 if intervals are too narrow
+#'   - `coverage_gap_noise`: a scale to judge `coverage_gap` by, not a test. It
+#'     is how large a gap at one level, chosen beforehand, stays by chance alone
+#'     95 times in 100. The largest of all gaps goes beyond it more often, even
+#'     for a sound model.
+#'   - `directory`: the model's folder
+#' @seealso [plot()][plot.ne_model()] of a model for its course of training.
+#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
+#' result <- estimate_ne("my_samples.gen", max_time = 600)
+#' diagnostics(result)
+#' plot(result$models[[1]])
+#' @export
+diagnostics <- function(x) {
+  models <- if (inherits(x, "ne_estimates")) x$models else if (inherits(x, "ne_model")) list(x) else x
+  are_models <- is.list(models) && all(vapply(models, inherits, logical(1L), what = "ne_model"))
+  if (!are_models || length(models) == 0L) {
+    abort_neuralne(
+      "invalid_input", "{.arg x} must be a result of {.fn estimate_ne} or {.fn train_ne_model}, or one of its models."
+    )
+  }
+  out <- do.call(rbind, lapply(models, one_diagnosis))
+  if (inherits(x, "ne_estimates")) {
+    out <- cbind(x$estimates[c("dataset", "population")], out)
+  }
+  rownames(out) <- NULL
+  return(out)
+}
+
+one_diagnosis <- function(model) {
+  checks <- model$history
+  trained <- nrow(checks) > 0L
+  return(data.frame(
+    stop_reason = model$stop_reason, steps = if (trained) max(checks$step) else 0.0,
+    minutes = if (trained) max(checks$elapsed) / 60.0 else 0.0,
+    lowest_loss = if (any(is.finite(checks$loss))) exp(min(checks$loss, na.rm = TRUE)) else NA_real_,
+    as.list(model$calibration), directory = model$directory
+  ))
+}
