@@ -96,8 +96,9 @@ the data? \code{FALSE} trains again.}
 \item{cache_dir}{Folder for models and simulations: by default
 \code{\link[=ne_cache_dir]{ne_cache_dir()}}.}
 
-\item{model}{Trained models to use in place of training: the \code{models} of an
-earlier result, or the folders they are in. Give one for everything, or one
+\item{model}{Trained models to use in place of training: those of
+\code{\link[=train_ne_model]{train_ne_model()}}, the \code{models} of an earlier result, or the folders they
+are in. Give one for everything, or one
 for each estimate. Settings that describe training are then checked, but
 not used.}
 

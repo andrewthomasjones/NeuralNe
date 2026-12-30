@@ -16,3 +16,8 @@ as_text <- function(words) {
 as_lines <- function(words) {
   return(stats::setNames(as_text(words), rep(" ", length(words))))
 }
+
+# A number as people write it, never as 1e+05. Text is left as it is.
+as_plain <- function(value, ...) {
+  return(if (is.numeric(value)) format(value, scientific = FALSE, digits = 15L, ...) else as.character(value))
+}

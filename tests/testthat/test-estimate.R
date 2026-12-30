@@ -40,6 +40,11 @@ test_that("the defaults are those of the Python package", {
   defaults <- function(file, from, to) {
     code <- readLines(file.path(folder, file), encoding = "UTF-8")
     code <- code[seq(grep(from, code, fixed = TRUE)[1L], length(code))]
+    if (grepl(to, code[1L], fixed = TRUE)) {
+      # All on one line, where no default has a comma in it.
+      inside <- sub("\\) -> .*$", "", sub("^[^(]*\\(", "", code[1L]))
+      code <- c(paste0("    ", strsplit(inside, ", ", fixed = TRUE)[[1L]]), to)
+    }
     code <- grep("^    \\w+: .* = ", code[seq_len(grep(to, code, fixed = TRUE)[1L])], value = TRUE)
     return(stats::setNames(sub(",?$", "", sub("^.* = ", "", code)), sub("^ *(\\w+):.*$", "\\1", code)))
   }
@@ -50,6 +55,17 @@ test_that("the defaults are those of the Python package", {
   expect_identical(names(formals(estimate_ne))[1L:3L], c("files", "generations", "prior"))
   ours <- vapply(formals(estimate_ne)[same], function(value) in_python(eval(value)), "")
   expect_identical(ours, python[same])
+
+  for (name in c("train_ne_model", "check_data", "simulate_pop", "read_genepop")) {
+    python <- defaults("api.py", paste0("def ", name, "("), ") -> ")
+    python <- python[!names(python) %in% c("training", "progress")]
+    python[] <- sub("^([0-9]+)[.]0$", "\\1", python)
+    expect_gt(length(python), 0L)
+    function_here <- get(name)
+    expect_contains(names(formals(function_here)), names(python))
+    ours <- vapply(formals(function_here)[names(python)], function(value) in_python(eval(value)), "")
+    expect_identical(ours, python, label = name)
+  }
 
   python <- defaults("settings.py", "class TrainingOptions", "def __post_init__")
   ours <- vapply(train_control(), in_python, "")

@@ -60,8 +60,9 @@
 #'   the data? `FALSE` trains again.
 #' @param cache_dir Folder for models and simulations: by default
 #'   [ne_cache_dir()].
-#' @param model Trained models to use in place of training: the `models` of an
-#'   earlier result, or the folders they are in. Give one for everything, or one
+#' @param model Trained models to use in place of training: those of
+#'   [train_ne_model()], the `models` of an earlier result, or the folders they
+#'   are in. Give one for everything, or one
 #'   for each estimate. Settings that describe training are then checked, but
 #'   not used.
 #' @param verbose Show progress?
@@ -97,22 +98,9 @@ estimate_ne <- function(
   max_sims = "auto", founders = NULL, max_time = 3600.0, cores = 2L, seed = 0L, training = train_control(),
   cache = TRUE, cache_dir = NULL, model = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
 ) {
-  if (!rlang::is_bool(verbose)) {
-    abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.")
-  }
-  arguments <- list(
-    files = as_files(files, "files"), generations = generations, markers = markers, ci = ci, sampling = sampling,
-    missing_cutoff = missing_cutoff, missing_range = missing_range,
-    linkage = if (is.character(linkage)) path.expand(linkage) else linkage, prior = prior, maf = maf,
-    min_sample_size = min_sample_size, max_sims = max_sims, founders = founders, max_time = max_time,
-    cores = cores, seed = seed, training = as_training(training), cache = cache,
-    cache_dir = as_cache_dir(cache_dir), model = model_folders(model)
-  )
-  if (verbose && is.null(model) && length(generations) > 1L && identical(sampling, "unknown")) {
-    cli::cli_inform(c(
-      i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
-           see {.help NeuralNe::estimate_ne}."
-    ))
+  arguments <- as_arguments(mget(names(formals())))
+  if (verbose && is.null(model)) {
+    advise_on_sampling(generations, sampling)
   }
   progress <- if (verbose) show_progress(max_time)
   value <- call_python("estimate_ne", arguments, on_progress = progress$event, on_wait = progress$wait)
@@ -121,6 +109,17 @@ estimate_ne <- function(
     say_reused(result)
   }
   return(result)
+}
+
+# Before training for samples over time, as the plan decides which network is trained.
+advise_on_sampling <- function(generations, sampling) {
+  if (length(generations) > 1L && identical(sampling, "unknown")) {
+    cli::cli_inform(c(
+      i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
+           see {.help NeuralNe::estimate_ne}."
+    ))
+  }
+  return(invisible(NULL))
 }
 
 # Say which estimates came from a model that was there, since they then come at once.
@@ -136,7 +135,8 @@ say_reused <- function(result) {
 #' Options for training a model
 #'
 #' **AI-written draft, awaiting review.**
-#' How the network is trained, for the `training` argument of [estimate_ne()].
+#' How the network is trained, for the `training` argument of [estimate_ne()]
+#' and [train_ne_model()].
 #' The defaults suit most data.
 #'
 #' @param network Network size: `"small"`, `"default"` or `"large"`.
@@ -179,6 +179,22 @@ print.ne_train_control <- function(x, ...) {
 }
 
 # Arguments as Python takes them. Python checks their values, so that both packages have one set of rules.
+
+# given: an exported function's arguments by name, some of which mean something in R only.
+as_arguments <- function(given, call = rlang::caller_env()) {
+  if ("verbose" %in% names(given) && !rlang::is_bool(given$verbose)) {
+    abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.", call)
+  }
+  convert <- list(
+    files = function(value) as_files(value, "files", call), training = function(value) as_training(value, call),
+    cache_dir = function(value) as_cache_dir(value, call), model = function(value) model_folders(value, call),
+    linkage = function(value) if (is.character(value)) path.expand(value) else value
+  )
+  for (name in intersect(names(convert), names(given))) {
+    given[name] <- list(convert[[name]](given[[name]])) # in a list, or a NULL would remove it
+  }
+  return(given[names(given) != "verbose"])
+}
 
 as_files <- function(files, name, call = rlang::caller_env()) {
   if (!is.character(files) || length(files) == 0L || anyNA(files)) {

@@ -74,3 +74,15 @@ test_that("without Python, a person is offered the install", {
   local_mocked_bindings(check_system = function(...) stop("no PyTorch here", call. = FALSE))
   expect_no_message(expect_error(require_python(), "no PyTorch here"))
 })
+
+test_that("a wrong argument is refused before Python is looked for", {
+  local_home()
+  wrong <- list(
+    quote(check_data(5L)), quote(read_genepop(c("a", "b"))), quote(simulate_pop(9L, 5L, 5L, path = 1L)),
+    quote(train_ne_model(5L)), quote(estimate_ne(5L)), quote(ne_cache_models(1L)), quote(ne_cache_size(1L)),
+    quote(ne_cache_clear(1L))
+  )
+  for (call in wrong) {
+    expect_error(eval(call), class = "NeuralNe_error_invalid_input")
+  }
+})

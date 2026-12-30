@@ -1,0 +1,57 @@
+#FIXME_AI
+#' Train the model that an estimate would use
+#'
+#' **AI-written draft, awaiting review.**
+#' `train_ne_model()` trains the model that [estimate_ne()] would use for these
+#' data, without estimating. The model is kept, so a later `estimate_ne()` with
+#' the same settings uses it at once. It can also be given to `estimate_ne()`
+#' as `model`.
+#'
+#' @inheritParams estimate_ne
+#' @return A list of trained models, one for each population or, if
+#'   `generations` is given, one in all. Each is a list of class `ne_model`: its
+#'   `directory`, whether it was `reused`, the `settings` it was trained for,
+#'   its `calibration` on simulated data, the `history` of its training, and the
+#'   `stop_reason`.
+#' @seealso [check_data()] to compare the data with the simulations first.
+#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
+#' # Training takes a few minutes or more
+#' models <- train_ne_model("my_samples.gen", max_time = 600)
+#' estimate_ne("my_samples.gen", model = models)
+#' @export
+train_ne_model <- function(
+  files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", sampling = "unknown",
+  missing_cutoff = 0.5, missing_range = NULL, linkage = "unlinked", maf = NULL, min_sample_size = "exact",
+  max_sims = "auto", founders = NULL, max_time = 3600.0, cores = 2L, seed = 0L, training = train_control(),
+  cache = TRUE, cache_dir = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
+) {
+  arguments <- as_arguments(mget(names(formals())))
+  if (verbose) {
+    advise_on_sampling(generations, sampling)
+  }
+  progress <- if (verbose) show_progress(max_time)
+  value <- call_python("train_ne_model", arguments, on_progress = progress$event, on_wait = progress$wait)
+  models <- lapply(value, new_ne_model)
+  reused <- sum(vapply(models, function(each) isTRUE(each$reused), logical(1L)))
+  if (verbose && reused > 0L) {
+    cli::cli_inform(c(i = "{reused} of {length(models)} model{?s} {cli::qty(reused)}{?was/were} already trained."))
+  }
+  return(models)
+}
+
+#' @export
+print.ne_model <- function(x, ...) {
+  asked <- x$settings
+  sizes <- toString(asked$sample_sizes)
+  # How long it trained, which can be longer than it took to reach the network that was kept.
+  steps <- if (nrow(x$history)) max(x$history$step) else 0L
+  cat("A model trained to estimate Ne\n")
+  shown <- c(
+    markers = paste(asked$n_loci, as_marker_name(asked$markers)), "sample sizes" = sizes,
+    generations = if (length(asked$generations)) toString(asked$generations),
+    prior = paste(vapply(asked$prior, as_plain, character(1L), big.mark = ","), collapse = " to "),
+    training = paste0(steps, " steps, ended by ", x$stop_reason), folder = x$directory
+  )
+  cat(paste0("  ", format(paste0(names(shown), ":")), " ", shown), sep = "\n")
+  return(invisible(x))
+}
