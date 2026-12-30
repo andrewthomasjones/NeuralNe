@@ -82,7 +82,9 @@
 #'   - `models`: for each estimate, the model that made it: its `directory`,
 #'     whether it was `reused`, the `settings` it was trained for, its
 #'     `calibration` on simulated data, the `history` of its training, and the
-#'     `stop_reason`.
+#'     `stop_reason`. The network kept is the one with the best `loss` in the
+#'     `history`, not the last one; differences of 0.001 or less may not count.
+#'     The progress shows `exp(loss)`.
 #'   - `call`: the call.
 #' @seealso [train_control()] for more training options.
 #' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()

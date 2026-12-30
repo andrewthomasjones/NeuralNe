@@ -43,7 +43,7 @@ test_that("nothing is installed after a no", {
 })
 
 test_that("versions and paths are told apart, and mistakes refused", {
-  expect_error(what_to_install(), "not been released", class = "NeuralNe_error_install")
+  expect_identical(what_to_install()$neuralne, "neuralne==0.1.0a1")
   expect_identical(what_to_install("1.0.0rc1")$neuralne, "neuralne==1.0.0rc1")
   folder <- withr::local_tempdir()
   expect_identical(what_to_install(folder)$neuralne, normalizePath(folder, winslash = "/"))

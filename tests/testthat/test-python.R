@@ -55,7 +55,7 @@ test_that("without Python, a person is offered the install", {
   rlang::local_interactive(TRUE)
   answer <- FALSE
   local_mocked_bindings(
-    ask_to_install = function(gpu) answer, what_to_install = function(...) "this", python_release = "1.0.0",
+    ask_to_install = function(gpu) answer, what_to_install = function(...) "this",
     install = function(wanted, call) {
       fake_install(home, "ne-1", current = TRUE)
       return("the same, written otherwise")
@@ -73,8 +73,4 @@ test_that("without Python, a person is offered the install", {
   # Refused before the question, not after a yes.
   local_mocked_bindings(check_system = function(...) stop("no PyTorch here", call. = FALSE))
   expect_no_message(expect_error(require_python(), "no PyTorch here"))
-
-  # Nothing to offer yet: the same error as in a script, which says what else can be done.
-  local_mocked_bindings(python_release = NULL)
-  expect_no_message(expect_error(require_python(), "If your own Python", class = "NeuralNe_error_no_python"))
 })
