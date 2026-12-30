@@ -10,6 +10,7 @@ Each rule lives only here; agent specs and other files point to these sections.
 workflows. The maintainer's process files (`plan.md`, `decisions.md`, `TODO.md`, `.claude/`,
 `dev/`, `literature/`) are kept in a private companion repository that shares the maintainer's
 working folder; they are never committed here (`dev/hooks/HOOKS.md`, "Two repositories").
+The paper is a public repository of its own, `NeuralNe-Paper-I`, and a submodule here in `paper/`.
 Outside contributors need only §3 and `CONTRIBUTING.md`; the rest describes how the
 maintainer and their agents work.
 
@@ -22,7 +23,7 @@ maintainer and their agents work.
 | `decisions.md` | the decisions log: every strategic decision, `D-NN` | the PR that makes or carries out the decision |
 | `TODO.md` | the job queue: `T-NN`, plan link, estimate, needs, blocked, branch/PR, status | the PR that does the work (its only owner) |
 | the main checkout's `.cache/inbox.jsonl` (not tracked) | the request inbox: every message from Andrew, `I-NN`, until resolved (§2) | `dev/hooks/inbox.sh` (hooks log; Claude resolves) |
-| `literature/references.bib` | every reference file held in `literature/` | the PR that adds a file |
+| `paper/references.bib` | the one bibliography, for the paper and the packages; lists every file held in `literature/` | straight on the paper repository's `main` (§7) |
 | `dev/reviews/` | review reports | the session that ran the review |
 
 **TODO.md is kept chronological where possible**: the Queue lists jobs in the order they will be
@@ -210,14 +211,14 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 
 ## 4. Ways of working
 
-1. **Never commit or push to `main`.** Git hooks in `dev/hooks/` guard it locally (why: D-05; how:
-   `dev/hooks/HOOKS.md`), and a Claude Code hook blocks skipping them. `tidy.sh` sets
-   `core.hooksPath` when unset; changing it is for a person.
+1. **Never commit or push to `main`** (except the paper's, for `references.bib` alone: §7). Git
+   hooks in `dev/hooks/` guard it locally (why: D-05; how: `dev/hooks/HOOKS.md`), and a Claude Code
+   hook blocks skipping them. `tidy.sh` sets `core.hooksPath` when unset; changing it is for a person.
 2. **Andrew works in the main checkout on `main`.** Agents work in one git worktree per job
    (under `.claude/worktrees/` or `.cache/wt-<job>/`), never moving the main checkout's HEAD. Anything
    on an unmerged branch isn't there for Andrew yet: say so, or give commands that work from `main`.
-   Git-ignored state (secrets, untracked data, `literature/` PDFs, caches, results stores) lives in
-   the main checkout only; worktrees read it from there and never copy secrets. A new worktree first
+   Git-ignored state (secrets, untracked data, `literature/` PDFs, caches, results stores) and the
+   paper (`paper/`) live in the main checkout only; worktrees read it from there and never copy secrets. A new worktree first
    runs §8's setup command (`renv::restore()`, `uv sync`); if that fails, stop rather than install
    anything outside the project. A worktree is removed once its branch is merged (item 11).
 3. **One TODO job per branch**, from an up-to-date `main`, named by the kind of work:
@@ -327,10 +328,16 @@ except those §4.7 requires on a PR.
 
 ## 7. Literature
 
-- Papers and reference material live in `literature/` (git-ignored by default, except the
-  bibliography). `literature/references.bib` lists every file there in a `file` field, with full
-  reference details and a `note` on the version held. Check it before searching for a paper.
-- Every new file in `literature/` gets an entry in the same PR (`dev/hooks/check-docs.sh` checks).
+- Papers and reference material live in `literature/` (git-ignored by default). The bibliography is
+  `paper/references.bib`, shared with the paper: it lists every file held in a `file` field, with full
+  reference details and the version in `held` (never `note`, which prints in the paper). Check it
+  before searching for a paper.
+- Every new file in `literature/` gets an entry with the PR that adds it (`dev/hooks/check-docs.sh`
+  checks).
+- **The paper is its author's.** Agents change only `references.bib` there, committed straight to that
+  repository's `main`, and only when `paper/` holds no unsaved changes and no unpushed commits, since
+  their push would publish those; otherwise they stop and ask. It is public, so its fields hold
+  nothing private (steps: `dev/hooks/HOOKS.md`, "The paper").
 - **A paper is read before it is cited**, and checked against what it is cited for; its details, its
   abstract or another paper's summary are not enough. It is saved in `literature/`, and its entry's
   `read` field says when it was read and what it was found to say, and `citedfor` what each file cites
