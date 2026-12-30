@@ -14,6 +14,8 @@ test_that("the models that Python trained are returned, with what was asked for"
   expect_identical(basename(model_folders(models[2L])), "m2")
   expect_identical(models[[2L]]$history, data.frame(step = c(10.0, 20.0), loss = c(1.5, 1.25)))
   expect_no_message(train_ne_model("a.gen", verbose = FALSE))
+  said <- testthat::capture_messages(train_ne_model("a.gen", generations = c(0L, 4L)))
+  expect_match(said, "`sampling` is \"unknown\"", fixed = TRUE, all = FALSE)
   expect_error(train_ne_model("a.gen", verbose = "no"), "verbose", class = "NeuralNe_error_invalid_input")
 })
 
@@ -22,7 +24,7 @@ test_that("a model prints as a few lines", {
     directory = "m1", reused = FALSE, stop_reason = "max_time", calibration = list(rmse = 0.5),
     settings = list(
       sample_sizes = list(30L, 25L), generations = list(0L, 4L), n_loci = 500L, markers = "snps",
-      prior = list(10L, 20000L)
+      prior = list(10L, 100000L)
     ),
     history = list(step = list(100L, 146L), loss = list(1.5, 1.25))
   ))

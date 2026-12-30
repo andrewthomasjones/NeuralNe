@@ -20,7 +20,7 @@
     "directory": ["/c/one", "/c/two"], "created": ["2026-12-30T03:35:48+00:00", "2026-12-31T00:00:01+00:00"],
     "sample_sizes": [[30], [20, 25]], "min_sample_size": ["exact", 12], "n_loci": [500, 40],
     "markers": ["snps", "snps"], "generations": [[], [0, 4]], "sampling": [null, "II"],
-    "linkage": ["unlinked", [18, 24]], "prior": [[10, 2000], [10, 5000]], "missing_rate": [0.0, 0.125],
+    "linkage": ["unlinked", [18, 24]], "prior": [[10, 2000], [10, 100000]], "missing_rate": [0.0, 0.125],
     "missing_range": [null, [0.1, 0.2]], "seed": [0, 7], "stop_reason": ["plateau", "max_time"],
     "bytes": [180737, 5000000000]
   },

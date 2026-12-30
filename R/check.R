@@ -37,7 +37,8 @@ check_data <- function(
   missing_cutoff = 0.5, missing_range = NULL, linkage = "unlinked", maf = NULL, founders = NULL, n = 200L,
   seed = 0L
 ) {
-  value <- call_python("check_data", as_arguments(mget(names(formals()))))
+  arguments <- as_arguments(mget(names(formals()))) # before Python is looked for, as R would not by itself
+  value <- call_python("check_data", arguments)
   kinds <- list(
     dataset = character(1L), population = integer(1L), statistic = character(1L), outside = logical(1L)
   )

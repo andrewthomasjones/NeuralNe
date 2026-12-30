@@ -98,11 +98,8 @@ estimate_ne <- function(
   cache = TRUE, cache_dir = NULL, model = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
 ) {
   arguments <- as_arguments(mget(names(formals())))
-  if (verbose && is.null(model) && length(generations) > 1L && identical(sampling, "unknown")) {
-    cli::cli_inform(c(
-      i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
-           see {.help NeuralNe::estimate_ne}."
-    ))
+  if (verbose && is.null(model)) {
+    advise_on_sampling(generations, sampling)
   }
   progress <- if (verbose) show_progress(max_time)
   value <- call_python("estimate_ne", arguments, on_progress = progress$event, on_wait = progress$wait)
@@ -111,6 +108,17 @@ estimate_ne <- function(
     say_reused(result)
   }
   return(result)
+}
+
+# Before training for samples over time, as the plan decides which network is trained.
+advise_on_sampling <- function(generations, sampling) {
+  if (length(generations) > 1L && identical(sampling, "unknown")) {
+    cli::cli_inform(c(
+      i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
+           see {.help NeuralNe::estimate_ne}."
+    ))
+  }
+  return(invisible(NULL))
 }
 
 # Say which estimates came from a model that was there, since they then come at once.

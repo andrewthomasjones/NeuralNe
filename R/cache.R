@@ -23,7 +23,9 @@ ne_cache_dir <- function() {
 #' **AI-written draft, awaiting review.**
 #' Trained models are kept to be used again. So are, for a while, simulations
 #' and the state of unfinished training, which only save time if a run is
-#' repeated: those not used for 30 days are deleted when a model is trained.
+#' repeated. Whenever [estimate_ne()] or [train_ne_model()] looks for a model,
+#' those not used for 30 days are deleted, and with them everything of that age
+#' that another version of NeuralNe left and this one can't use.
 #'
 #' `ne_cache_models()` lists the trained models. Those made by a version of
 #' NeuralNe whose simulations or networks differ are left out, as they are not
@@ -50,7 +52,8 @@ NULL
 #' @rdname ne_cache
 #' @export
 ne_cache_models <- function(cache_dir = NULL) {
-  value <- call_python("cached_models", list(cache_dir = as_cache_dir(cache_dir)))
+  folder <- as_cache_dir(cache_dir)
+  value <- call_python("cached_models", list(cache_dir = folder))
   numbers <- c("n_loci", "missing_rate", "seed", "bytes")
   columns <- lapply(stats::setNames(nm = names(value)), function(name) {
     return(if (name %in% numbers) as_numbers(value[[name]]) else vapply(value[[name]], as_one_text, character(1L)))
@@ -61,13 +64,14 @@ ne_cache_models <- function(cache_dir = NULL) {
 
 # A setting as text: several values with commas between them, and NA for one that doesn't apply.
 as_one_text <- function(value) {
-  return(if (length(value)) toString(unlist(value)) else NA_character_)
+  return(if (length(value)) toString(vapply(value, as_plain, character(1L))) else NA_character_)
 }
 
 #' @rdname ne_cache
 #' @export
 ne_cache_size <- function(cache_dir = NULL) {
-  value <- call_python("cache_size", list(cache_dir = as_cache_dir(cache_dir)))
+  folder <- as_cache_dir(cache_dir)
+  value <- call_python("cache_size", list(cache_dir = folder))
   return(vapply(value, as.numeric, numeric(1L)))
 }
 
@@ -77,6 +81,7 @@ ne_cache_clear <- function(cache_dir = NULL, what = c("models", "simulations", "
   if (!is.character(what) || length(what) == 0L || anyNA(what)) {
     abort_neuralne("invalid_input", "{.arg what} must be the kinds of files to delete.")
   }
-  freed <- as.numeric(call_python("clear_cache", list(cache_dir = as_cache_dir(cache_dir), what = what)))
+  folder <- as_cache_dir(cache_dir)
+  freed <- as.numeric(call_python("clear_cache", list(cache_dir = folder, what = what)))
   return(invisible(freed))
 }

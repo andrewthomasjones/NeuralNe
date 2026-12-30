@@ -14,7 +14,7 @@
         markers:      500 SNPs
         sample sizes: 30, 25
         generations:  0, 4
-        prior:        10 to 20,000
+        prior:        10 to 100,000
         training:     146 steps, ended by max_time
         folder:       m1
 

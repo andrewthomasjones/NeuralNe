@@ -20,7 +20,8 @@
 #' read_genepop("my_samples.gen")
 #' @export
 read_genepop <- function(path, markers = "auto") {
-  value <- call_python("read_genepop", list(path = as_path(path), markers = markers))
+  path <- as_path(path)
+  value <- call_python("read_genepop", list(path = path, markers = markers))
   return(new_ne_samples(value))
 }
 
@@ -62,6 +63,10 @@ simulate_pop <- function(
   ne, sample_size, n_loci, path = NULL, generations = NULL, sampling = "I", markers = "snps",
   missing_rate = 0.0, linkage = "unlinked", maf = NULL, seed = 0L
 ) {
+  absent <- c(ne = missing(ne), sample_size = missing(sample_size), n_loci = missing(n_loci))
+  if (any(absent)) {
+    abort_neuralne("invalid_input", "{.arg {names(absent)[absent]}} must be given.")
+  }
   arguments <- mget(names(formals()))
   arguments["path"] <- list(if (!is.null(path)) as_path(path))
   return(new_ne_samples(call_python("simulate_pop", arguments)))
@@ -116,7 +121,8 @@ print.ne_samples <- function(x, ...) {
     cat("Generations: ", toString(x$generations), "\n", sep = "")
   }
   if (!is.null(x$realized_ne)) {
-    cat("Simulated: Ne ", format(x$ne), ", realized as ", format(round(x$realized_ne, 1L)), "\n", sep = "")
+    sizes <- vapply(c(x$ne, round(x$realized_ne, 1L)), as_plain, character(1L), big.mark = ",")
+    cat("Simulated: Ne ", sizes[1L], ", realized as ", sizes[2L], "\n", sep = "")
   }
   if (!is.null(x$path)) {
     cat("File: ", x$path, "\n", sep = "")

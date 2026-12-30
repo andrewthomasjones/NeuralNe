@@ -49,3 +49,14 @@ test_that("the real Python package writes what it reads", {
   expect_identical(written$realized_ne, simulated$realized_ne)
   expect_identical(lapply(read_genepop(file)$genotypes, unname), lapply(simulated$genotypes, unname))
 })
+
+test_that("a simulation without its size, sample or loci is refused", {
+  local_mocked_bindings(call_python = function(...) stop("started", call. = FALSE))
+  expect_error(simulate_pop(100L), "`sample_size` and `n_loci` must be given", class = "NeuralNe_error_invalid_input")
+  expect_error(simulate_pop(, 9L, 5L), "`ne` must be given", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("a large size is written out", {
+  large <- new_ne_samples(list(ne = 100000L, realized_ne = 99999.96, markers = "snps"))
+  expect_output(print(large), "Ne 100,000, realized as 100,000")
+})

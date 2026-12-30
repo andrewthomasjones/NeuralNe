@@ -26,6 +26,9 @@ train_ne_model <- function(
   cache = TRUE, cache_dir = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
 ) {
   arguments <- as_arguments(mget(names(formals())))
+  if (verbose) {
+    advise_on_sampling(generations, sampling)
+  }
   progress <- if (verbose) show_progress(max_time)
   value <- call_python("train_ne_model", arguments, on_progress = progress$event, on_wait = progress$wait)
   models <- lapply(value, new_ne_model)
@@ -46,7 +49,7 @@ print.ne_model <- function(x, ...) {
   shown <- c(
     markers = paste(asked$n_loci, as_marker_name(asked$markers)), "sample sizes" = sizes,
     generations = if (length(asked$generations)) toString(asked$generations),
-    prior = paste(format(asked$prior, big.mark = ",", trim = TRUE), collapse = " to "),
+    prior = paste(vapply(asked$prior, as_plain, character(1L), big.mark = ","), collapse = " to "),
     training = paste0(steps, " steps, ended by ", x$stop_reason), folder = x$directory
   )
   cat(paste0("  ", format(paste0(names(shown), ":")), " ", shown), sep = "\n")

@@ -14,6 +14,7 @@ test_that("kept models are a data frame, with several values as text", {
   expect_identical(models$generations, c(NA, "0, 4"))
   expect_identical(models$sampling, c(NA, "II"))
   expect_identical(models$min_sample_size, c("exact", "12"))
+  expect_identical(models$prior, c("10, 2000", "10, 100000"))
   expect_identical(models$missing_range, c(NA, "0.1, 0.2"))
   expect_identical(models$bytes, c(180737.0, 5e9)) # more than an integer holds
   expect_identical(models$created, as.POSIXct(c("2026-12-30 03:35:48", "2026-12-31 00:00:01"), tz = "UTC"))

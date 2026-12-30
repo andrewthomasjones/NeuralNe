@@ -35,7 +35,9 @@ vector. \code{ne_cache_clear()} returns the bytes freed, invisibly.
 \strong{AI-written draft, awaiting review.}
 Trained models are kept to be used again. So are, for a while, simulations
 and the state of unfinished training, which only save time if a run is
-repeated: those not used for 30 days are deleted when a model is trained.
+repeated. Whenever \code{\link[=estimate_ne]{estimate_ne()}} or \code{\link[=train_ne_model]{train_ne_model()}} looks for a model,
+those not used for 30 days are deleted, and with them everything of that age
+that another version of NeuralNe left and this one can't use.
 }
 \details{
 \code{ne_cache_models()} lists the trained models. Those made by a version of
