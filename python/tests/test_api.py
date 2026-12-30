@@ -19,7 +19,7 @@ from neuralne.estimators import NPEEstimator
 from neuralne.events import WorkerStoppedError
 from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
-from neuralne.settings import check_seed
+from neuralne.settings import ModelSettings, check_seed
 from neuralne.train import CoreBudget
 from neuralne.train.data import VALIDATION_SEED
 from neuralne.train.fit import CALIBRATION_SEED
@@ -563,9 +563,10 @@ def test_check_data_compares_with_matching_simulations(simulated):
     assert not table["outside"].all()
 
 
-def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path):
-    asked = {"prior": (20, 900), "missing_range": (0.0, 0.1), "linkage": 3, "seed": 4}
-    alone = neuralne.check_data(simulated.path, **asked)
+def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
+    asked = {"prior": (20, 900), "missing_range": (0.0, 0.1), "seed": 4}
+    alone = neuralne.check_data(simulated.path, **asked, n=10)
     alone = alone.drop(columns=["dataset", "population"])
     seen = []
     (trained,) = neuralne.estimate_ne(
@@ -585,6 +586,18 @@ def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path):
     assert without == given
 
 
+def test_the_check_takes_its_settings_from_a_given_model(estimated):
+    model = estimated[0].model
+    simulator = {**model.meta["simulator"], "chromosome_range": [18, 24],
+                 "missing_range": [0.1, 0.2], "founders": "coalescent"}  # fmt: skip
+    changed = replace(
+        model, meta={**model.meta, "simulator": simulator, "prior": {"low": 20, "high": 900}}
+    )
+    assert api._settings_of(changed) == ModelSettings(
+        "unknown", (0.1, 0.2), (18, 24), (20, 900), founders="coalescent"
+    )
+
+
 def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):
     counts = np.random.default_rng(2).integers(0, 3, (2, 8, 20)).astype(np.int8)
     path = write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(list(counts)))
@@ -594,6 +607,7 @@ def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):
         raise RuntimeError("training starts")
 
     monkeypatch.setattr(api, "_train", stop)
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
     with pytest.raises(RuntimeError, match="training starts"):
         neuralne.estimate_ne(path, check=True, cache_dir=tmp_path, cores=1, progress=seen.append)
     assert [(p.stage, p.population, p.number, p.count) for p in seen] == [

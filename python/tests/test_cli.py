@@ -46,7 +46,8 @@ def ask(folder, capsys, function, **arguments):
     return status, json.loads(result.read_text()), sent
 
 
-def test_an_estimate_by_request(folder, capsys):
+def test_an_estimate_by_request(folder, capsys, monkeypatch):
+    monkeypatch.setattr("neuralne.api.CHECK_DATASETS", 10)
     status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
                                ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1, check=True,
                                cache_dir=str(folder / "cache"))  # fmt: skip
