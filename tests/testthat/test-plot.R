@@ -30,11 +30,31 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(vapply(of("segments"), function(each) each$lwd, 0.0), c(2.0, 4.0, 2.0, 4.0))
 })
 
-test_that("an estimate is drawn although all of its posterior is beyond the prior", {
+test_that("an estimate is drawn without a curve if all of its posterior is beyond the prior", {
   withr::local_pdf(NULL)
+  drawn <- new.env()
+  note <- function(kind) {
+    return(function(...) drawn$kinds <- c(drawn$kinds, kind))
+  }
+  local_mocked_bindings(
+    polygon = note("curve"), lines = note("curve"), points = note("median"), text = note("name"), .package = "graphics"
+  )
   result <- estimates()
-  result$mixtures$mean <- 40.0
-  expect_no_error(plot(result))
+  result$mixtures$mean[1L:2L] <- 60.0
+  plot(result)
+  expect_identical(drawn$kinds, c("median", "name", "curve", "curve", "median", "name"))
+})
+
+test_that("each curve ends at the limits of its own model's prior", {
+  withr::local_pdf(NULL)
+  drawn <- new.env()
+  local_mocked_bindings(
+    polygon = function(x, ...) drawn$ends <- c(drawn$ends, list(range(x))), .package = "graphics"
+  )
+  result <- estimates()
+  result$models[[2L]]$settings$prior <- c(20.0, 500.0)
+  plot(result)
+  expect_equal(drawn$ends, list(c(10.0, 2000.0), c(20.0, 500.0)), tolerance = 1e-12)
 })
 
 test_that("a model's losses are drawn as the progress shows them", {

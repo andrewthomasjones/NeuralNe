@@ -10,6 +10,12 @@ test_that("a summary puts the data and the model beside each estimate", {
   expect_snapshot(print(result))
 })
 
+test_that("some columns of a summary print as a data frame", {
+  some <- summary(estimates())[c("dataset", "estimate")]
+  expect_output(print(some), "125.55", fixed = TRUE)
+  expect_no_match(capture.output(print(some)), "posterior median")
+})
+
 test_that("a share too small to matter is not written out", {
   expect_identical(vapply(c(0.0, 0.00002, 0.0013, 0.04, 1.0), as_percent, ""), c(
     "0 %", "under 0.1 %", "0.13 %", "4 %", "100 %"

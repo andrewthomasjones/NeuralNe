@@ -277,10 +277,12 @@ check_space <- function(home, needed, call) {
   return(invisible(NULL))
 }
 
+# Python code that fails if the packages with compiled parts can't be loaded, whatever is installed.
+python_sums <- "import torch, msprime; assert float((torch.eye(3) @ torch.eye(3)).sum()) == 3"
+
 # Check that the new Python works, and that it and this package understand each other.
 test_install <- function(python, call) {
-  sums <- "import torch, msprime; assert float((torch.eye(3) @ torch.eye(3)).sum()) == 3"
-  for (arguments in list(c("-c", sums), c("-m", "neuralne", "--version"))) {
+  for (arguments in list(c("-c", python_sums), c("-m", "neuralne", "--version"))) {
     out <- run_python(python, arguments, ours = TRUE)
     if (!identical(out$status, 0L)) {
       said <- last_line(out$stderr)

@@ -44,6 +44,12 @@ summary.ne_estimates <- function(object, ...) {
   return(result)
 }
 
+# What summary() adds to the table of estimates.
+summary_columns <- c(
+  "individuals", "generations", "loci", "missing_rate", "individuals_dropped", "loci_dropped", "stop_reason", "rmse",
+  "coverage_95"
+)
+
 # Which rows of a table of a result are of this estimate. The population is NA for samples over time.
 same_estimate <- function(table, estimate) {
   return(table$dataset == estimate$dataset & table$population %in% estimate$population)
@@ -64,6 +70,9 @@ as_percent <- function(share) {
 #' @rdname summary.ne_estimates
 #' @export
 print.summary.ne_estimates <- function(x, digits = 3L, ...) {
+  if (!all(c("dataset", "estimate", "below_prior", "above_prior", summary_columns) %in% names(x))) {
+    return(NextMethod()) # some of its columns, which are a data frame like any other
+  }
   cat("Contemporary effective population size (Ne)\n")
   for (i in seq_len(nrow(x))) {
     each <- as.list(x[i, ])
@@ -100,6 +109,10 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #' Shows how the training of a model ended, and how accurate it is on simulated
 #' data that it never trained on. This says how good the model is for data like
 #' its simulations. Whether yours are like them is for [check_data()].
+#'
+#' The accuracy is measured on posteriors before they are cut off at the limits
+#' of the prior, with the median put at the limit it lies beyond. So for an Ne
+#' near a limit it differs from what estimates give.
 #'
 #' @param x A result of [estimate_ne()], a model, or a list of models from
 #'   [train_ne_model()].

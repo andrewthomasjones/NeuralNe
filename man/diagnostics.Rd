@@ -39,6 +39,11 @@ Shows how the training of a model ended, and how accurate it is on simulated
 data that it never trained on. This says how good the model is for data like
 its simulations. Whether yours are like them is for \code{\link[=check_data]{check_data()}}.
 }
+\details{
+The accuracy is measured on posteriors before they are cut off at the limits
+of the prior, with the median put at the limit it lies beyond. So for an Ne
+near a limit it differs from what estimates give.
+}
 \examples{
 \dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
 result <- estimate_ne("my_samples.gen", max_time = 600)

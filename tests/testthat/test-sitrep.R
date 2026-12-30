@@ -1,10 +1,14 @@
-# Answers of a Python, by what it is asked.
-local_python <- function(versions, format, frame = parent.frame()) {
+# Answers of a Python, by what it is asked: its versions, whether its packages load, and its message format.
+local_python <- function(versions, format, sums = said(""), frame = parent.frame()) {
   testthat::local_mocked_bindings(run_python = function(python, arguments, ...) {
-    return(if (arguments[1L] == "-c") versions else format)
+    if (arguments[1L] != "-c") {
+      return(format)
+    }
+    return(if (identical(arguments[2L], python_sums)) sums else versions)
   }, .env = frame)
   return(invisible(NULL))
 }
+
 # What the report says and returns.
 report <- function() {
   said <- testthat::capture_messages({
@@ -57,6 +61,31 @@ test_that("what is wrong is said, and is not an error", {
   found <- got$found
   expect_match(got$said, "neuralne 9.0.0 does not work", fixed = TRUE)
   expect_false(found$works)
+})
+
+test_that("a package that is there but can't be loaded is a problem", {
+  python_in(fake_install(local_home(), "ne-1", current = TRUE))
+  local_python(
+    said("python 3.13.1\nneuralne 9.9.9\ntorch 2.9.1\n"), said("9.9.9 (message format 1)\n"),
+    sums = said("", 1L, "Traceback\nImportError: DLL load failed\n")
+  )
+  got <- report()
+  expect_false(got$found$works)
+  expect_identical(got$found$problem, "ImportError: DLL load failed")
+  expect_identical(got$found$versions[["torch"]], "2.9.1")
+})
+
+test_that("only our own Python is run without the user's settings", {
+  ours <- python_in(fake_install(local_home(), "ne-1", current = TRUE))
+  asked <- new.env()
+  local_mocked_bindings(run = function(command, args, ...) {
+    asked$last <- args
+    return(said(""))
+  }, .package = "processx")
+  run_python(ours, "--version")
+  expect_identical(asked$last, c("-I", "-X", "utf8", "--version"))
+  run_python("python3", "--version")
+  expect_identical(asked$last, c("-X", "utf8", "--version"))
 })
 
 test_that("a file that is not a program is a problem, not an error", {

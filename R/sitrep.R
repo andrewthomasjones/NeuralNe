@@ -41,7 +41,8 @@ look_at_python <- function(python) {
   packages <- run_python(python, c("-c", ask))
   said <- strsplit(packages$stdout, "\r?\n")[[1L]]
   versions <- stats::setNames(sub("^[^ ]* ", "", said), sub(" .*$", "", said))
-  started <- if (packages$status == 0L) run_python(python, c("-m", "neuralne", "--version")) else packages
+  sums <- if (packages$status == 0L) run_python(python, c("-c", python_sums)) else packages
+  started <- if (sums$status == 0L) run_python(python, c("-m", "neuralne", "--version")) else sums
   problem <- if (started$status != 0L) {
     last_line(started$stderr)
   } else if (!speaks_our_format(started$stdout)) {
