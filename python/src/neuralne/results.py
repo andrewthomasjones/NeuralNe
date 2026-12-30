@@ -61,6 +61,14 @@ class NeModel:
     meta: dict[str, Any]
     reused: bool = False
 
+    def __repr__(self) -> str:
+        """Without `meta`, which fills several screens.
+
+        Returns:
+            One line.
+        """
+        return f"<NeModel in {self.directory}>"
+
     def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: not `meta`, as nothing should depend on its layout.
 
@@ -252,6 +260,16 @@ class NeEstimate:
         default=None, compare=False
     )  # tables have no one answer to ==
 
+    def __repr__(self) -> str:
+        """The estimate and its intervals, as the rest is long.
+
+        Returns:
+            One line.
+        """
+        intervals = ", ".join(f"{100 * each.level:g}% interval {each.lower:.1f} to {each.upper:.1f}"
+                              for each in self.intervals)  # fmt: skip
+        return f"<NeEstimate for {self.label}: Ne {self.estimate:.1f}, {intervals}>"
+
     def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: also the percentiles, to plot the posterior from.
 
@@ -321,6 +339,16 @@ class PopSamples:
     markers: str
     generations: tuple[int, ...] = ()
     path: Path | None = None
+
+    def __repr__(self) -> str:
+        """The size of the data, without the genotypes and names.
+
+        Returns:
+            One line.
+        """
+        sizes = " + ".join(str(len(sample)) for sample in self.genotypes)
+        return (f"<{type(self).__name__}: {sizes} individuals, {len(self.loci)} loci "
+                f"({self.markers})>")  # fmt: skip
 
     # FIXME_AI
     def write_genepop(self, path: str | Path) -> Path:
@@ -412,6 +440,14 @@ class SimulatedPop(PopSamples):
 
     ne: float
     realized_ne: float
+
+    def __repr__(self) -> str:
+        """As for other samples, with the Ne they came from.
+
+        Returns:
+            One line.
+        """
+        return f"{super().__repr__()[:-1]}, realized Ne {self.realized_ne:.1f}>"
 
     def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: no genotypes, which can be many, if a file has them.

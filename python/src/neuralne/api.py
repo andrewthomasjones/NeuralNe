@@ -493,7 +493,9 @@ def simulate_pop(
         sampling: "I" if those sampled can be among the next generation's parents, "II" if not.
         markers: What to simulate: "snps", or "microsatellites", whose number of alleles is left
             to chance.
-        missing_rate: Chance that a genotype is missing.
+        missing_rate: Chance that a genotype is missing. A SNP missing in more than half of a
+            sample is replaced by another, so with high rates the simulated data miss somewhat
+            less than this.
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
         seed: Seed of the simulation, a whole number from 0 to 2147483647.

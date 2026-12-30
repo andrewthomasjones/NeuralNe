@@ -865,6 +865,24 @@ def test_the_settings_of_a_model(tmp_path, monkeypatch):
     assert settings["missing_range"] is None
 
 
+def test_results_print_as_one_short_line(simulated, estimated):
+    intervals = (neuralne.NeInterval(0.5, 80.04, 120.0), neuralne.NeInterval(0.95, 60.0, 1234.56))
+    assert repr(replace(estimated[0], estimate=99.96, intervals=intervals)) == (
+        "<NeEstimate for one.gen: Ne 100.0, 50% interval 80.0 to 120.0, "
+        "95% interval 60.0 to 1234.6>"
+    )
+    model = estimated[0].model
+    assert repr(model) == f"<NeModel in {model.directory}>"
+    assert repr(neuralne.read_genepop(simulated.path)) == (
+        "<PopSamples: 12 individuals, 40 loci (snps)>"
+    )
+    two = neuralne.simulate_pop(50, (5, 6), 7, generations=(0, 2), markers="microsatellites")
+    assert repr(two) == (
+        "<SimulatedPop: 5 + 6 individuals, 7 loci (microsatellites), "
+        f"realized Ne {two.realized_ne:.1f}>"
+    )
+
+
 def test_nothing_copied_is_public():
     own = {
         "neuralne.api",

@@ -55,6 +55,20 @@ def cache_root(cache_dir: str | Path | None = None) -> Path:
     return Path(platformdirs.user_cache_dir("neuralne", appauthor=False))
 
 
+# FIXME_AI
+def cache_dir() -> Path:
+    """Where trained models are kept, unless a `cache_dir` is given.
+
+    **AI-written draft, awaiting review.**
+
+    The R package has a folder of its own.
+
+    Returns:
+        The folder, which may not exist yet.
+    """
+    return cache_root()
+
+
 def current_cache(root: Path) -> Path:
     """The part of the cache that this version of the package uses.
 

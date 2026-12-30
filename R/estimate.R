@@ -168,7 +168,9 @@ say_reused <- function(result) {
 #'   it is: `"flip"`, `"permute"`, both or none.
 #' @param device `"cpu"`, `"cuda"` (an NVIDIA graphics card) or `"mps"` (one of
 #'   Apple's).
-#' @param resume Continue an interrupted run that had the same settings?
+#' @param resume Continue an interrupted run that had the same settings? If
+#'   `FALSE`, training starts afresh, and nothing is kept to continue it from if
+#'   it is interrupted.
 #' @return A list of class `ne_train_control`. The options are checked when they
 #'   are used.
 #' @examples

@@ -18,8 +18,8 @@
 # doubt (a force push, a failed or missing run, no answer) the code steps run. `code` and `todo`
 # always describe the whole diff from BASE.
 # Also r=true|false and python=true|false: which half's steps run, when `tests` is true. Files
-# under python/ are the Python package; CI itself and DESCRIPTION count as both; all other code is
-# the R package.
+# under python/ are the Python package; CI itself, DESCRIPTION and the Python files that R's tests
+# read count as both; all other code is the R package.
 set -euo pipefail
 base="${1:-}"
 head="${2:-HEAD}"
@@ -77,7 +77,9 @@ python=true
 if [[ "$code" == true && "$todo" != unknown ]]; then
   changed="$(grep -E "$CODE_RE" <<<"$files" || grep -Ev "$DOCS_RE" <<<"$files")"
   if ! grep -Eq "$CODE_RE" <<<"$changed"; then
-    grep -Evq '^python/' <<<"$changed" || r=false
+    # R tests compare the defaults and codes in these three files with R's own.
+    grep -Evq '^python/' <<<"$changed" ||
+      grep -Eq '^python/src/neuralne/(api|codes|settings)\.py$' <<<"$changed" || r=false
     # A Python test compares the version in DESCRIPTION with its own.
     grep -Eq '^(python/|DESCRIPTION$)' <<<"$changed" || python=false
   fi

@@ -26,6 +26,8 @@ check() {
 check "r=true python=false" R/a.R
 check "r=false python=true" python/src/a.py
 check "r=true python=true" R/a.R python/src/a.py
+check "r=true python=true" python/src/neuralne/codes.py
+check "r=false python=true" python/src/neuralne/codes.py.txt python/tests/api.py
 check "r=false python=true" python/src/é.py
 check "r=false python=false" é.md
 check "r=false python=true" python/src/a.py README.md

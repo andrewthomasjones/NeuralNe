@@ -51,7 +51,9 @@ it is: \code{"flip"}, \code{"permute"}, both or none.}
 \item{device}{\code{"cpu"}, \code{"cuda"} (an NVIDIA graphics card) or \code{"mps"} (one of
 Apple's).}
 
-\item{resume}{Continue an interrupted run that had the same settings?}
+\item{resume}{Continue an interrupted run that had the same settings? If
+\code{FALSE}, training starts afresh, and nothing is kept to continue it from if
+it is interrupted.}
 }
 \value{
 A list of class \code{ne_train_control}. The options are checked when they

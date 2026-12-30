@@ -83,7 +83,8 @@ class TrainingOptions:
         n_calibration: Simulated datasets kept back to measure accuracy and coverage.
         augment: Changes to replayed simulations that leave Ne as it is: "flip", "permute".
         device: "cpu", "cuda" or "mps".
-        resume: Continue an interrupted run that had the same settings.
+        resume: Continue an interrupted run that had the same settings. If False, training starts
+            afresh, and nothing is kept to continue it from if it is interrupted.
     """
 
     network: str = "default"
