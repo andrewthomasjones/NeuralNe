@@ -62,13 +62,16 @@ def test_missing_genotypes_do_not_count():
 
 
 @pytest.mark.parametrize(
-    ("markers", "n_loci", "linkage"),
-    [("snps", 300, "unlinked"), ("snps", 300, 5), ("microsatellites", 13, "unlinked")],
+    ("markers", "n_loci", "linkage", "most"),
+    # Few chromosomes are inherited in few pieces, so by chance a rare individual is unusual.
+    [("snps", 300, "unlinked", 0), ("snps", 1000, 5, 4), ("microsatellites", 13, "unlinked", 0)],
 )
-def test_individuals_of_a_small_population_are_not_unusual(markers, n_loci, linkage):
-    for seed in range(5):
+def test_individuals_of_a_small_population_are_rarely_unusual(markers, n_loci, linkage, most):
+    found = []
+    for seed in range(10):
         sample = population(markers, n_loci, ne=40, seed=seed, linkage=linkage)
-        assert unusual_individuals(sample, names(sample)) == []
+        found += unusual_individuals(sample, names(sample))
+    assert len(found) <= most  # of 400
 
 
 def test_individuals_without_genotypes_and_loci_without_variation_are_harmless():

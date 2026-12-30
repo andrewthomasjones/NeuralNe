@@ -6,11 +6,11 @@ from dataclasses import dataclass
 import numpy as np
 
 # An individual is unusual if both its ratio of heterozygosity to that expected and its distance
-# from it are beyond these. In simulated populations of 10 to 1000 on 5 chromosomes or more, or
-# with unlinked loci, none was: with SNPs the ratios were 0.57 to 1.58, the highest of them only 4
-# standard deviations away, and with 13 microsatellites, whose ratios say little (0.45 to 1.66), no
-# distance was over 3. On 1 to 4 chromosomes some individuals of small populations are beyond both,
-# as they inherit so few separate pieces.
+# from it are beyond these. In simulated populations none was with unlinked loci or 1,000 SNPs on 20
+# chromosomes. The ratio alone would name some with few loci: with 13 microsatellites it was 0.45 to
+# 1.66, but at most 3 standard deviations away. On fewer chromosomes an individual inherits few
+# separate pieces, and some of small populations are beyond both by chance: on 5 chromosomes 0.9%
+# where Ne is 10 and 0.05% where it is 40, and more on 1 to 4.
 _RATIOS = (0.5, 1.5)
 _FEWEST_DEVIATIONS = 5.0
 
