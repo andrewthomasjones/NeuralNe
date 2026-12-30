@@ -37,7 +37,9 @@ read_genepop <- function(path, markers = "auto") {
 #' each, so that data can be read, changed and then given to [estimate_ne()].
 #'
 #' To leave out individuals or loci, take them out of `genotypes`, and their
-#' names out of `individuals` or `loci`. When you subset an array of genotypes,
+#' names out of `individuals` or `loci`. The arrays carry these names too, as
+#' their `dimnames`, and samples in which the two differ are refused. So to
+#' rename or reorder, change both. When you subset an array of genotypes,
 #' add `drop = FALSE`, so that it stays one if a single individual or locus is
 #' left.
 #'
@@ -65,25 +67,44 @@ write_genepop <- function(x, path) {
       "{.arg x} has no genotypes, as they were written to a file.", i = "Read them with {.code read_genepop(x$path)}."
     ))
   }
+  individuals <- unname(lapply(x$individuals, as.character))
+  loci <- as.character(x$loci)
+  if (anyNA(c(loci, unlist(individuals)))) {
+    abort_neuralne("invalid_input", "The names in {.code x$individuals} and {.code x$loci} can't be {.code NA}.")
+  }
+  if (length(x$genotypes) != length(individuals)) {
+    abort_neuralne("invalid_input", "{.code x$genotypes} and {.code x$individuals} must have as many samples.")
+  }
   arguments <- list(
-    path = path, genotypes = unname(lapply(x$genotypes, as_codes)),
+    path = path, genotypes = unname(Map(as_codes, x$genotypes, individuals, MoreArgs = list(loci = loci))),
     # I() keeps a single name a list in JSON.
-    individuals = unname(lapply(x$individuals, function(names) I(as.character(names)))),
-    loci = I(as.character(x$loci)), markers = x$markers
+    individuals = lapply(individuals, I), loci = I(loci), markers = x$markers
   )
   return(invisible(call_python("write_genepop", arguments)))
 }
 
 # The way back from as_genotypes(): in JSON an array is nested by its first dimension, as Python has it.
-as_codes <- function(sample, call = rlang::caller_env(2L)) {
+as_codes <- function(sample, individuals, loci, call = rlang::caller_env(3L)) {
   if (!is.numeric(sample) || length(dim(sample)) != 3L || dim(sample)[3L] != 2L) {
     abort_neuralne("invalid_input", c(
       "Each of {.code x$genotypes} must be an array of numbers by individual, locus and copy.",
       i = "Subset one with {.code drop = FALSE} to keep it an array."
     ), call)
   }
+  # Names are not sent with the genotypes, so if these were out of step the data would be saved under wrong ones.
+  if (!fits_names(rownames(sample), individuals) || !fits_names(colnames(sample), loci)) {
+    abort_neuralne("invalid_input", c(
+      "The names in {.code x$genotypes} must be those in {.code x$individuals} and {.code x$loci}, in the same order.",
+      i = "What is left out, reordered or renamed in one must be in the other too."
+    ), call)
+  }
   sample[is.na(sample)] <- 0L
   return(unname(sample))
+}
+
+# An array made by the user may have no names.
+fits_names <- function(own, wanted) {
+  return(is.null(own) || identical(own, wanted))
 }
 
 #FIXME_AI

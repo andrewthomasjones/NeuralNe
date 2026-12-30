@@ -58,6 +58,38 @@ test_that("what holds no genotypes that can be written is refused", {
   expect_identical(as.character(error$call[[1L]]), "write_genepop")
 })
 
+test_that("genotypes whose names are out of step with the samples' are refused", {
+  local_stand_in()
+  samples <- read_genepop("a.gen")
+  refused <- function(x, words = "in the same order") {
+    error <- expect_error(write_genepop(x, "new.gen"), words, class = "NeuralNe_error_invalid_input")
+    expect_identical(as.character(error$call[[1L]]), "write_genepop")
+    return(invisible(NULL))
+  }
+  change <- function(what, value) {
+    samples[[what]] <- value
+    return(samples)
+  }
+  reordered <- change("genotypes", lapply(samples$genotypes, function(each) each[, 3L:1L, , drop = FALSE]))
+  refused(reordered)
+  refused(change("individuals", list(c("i2", "i1"), "i3")))
+  refused(change("loci", c("x", "y", "other")))
+  fewer <- change("genotypes", lapply(samples$genotypes, function(each) each[, -1L, , drop = FALSE]))
+  fewer$loci <- c("x", "y")
+  refused(fewer)
+  refused(change("individuals", list(c("i1", NA), "i3")), "NA")
+  refused(change("loci", c("x", NA, "z")), "NA")
+  refused(change("individuals", samples$individuals[1L]), "as many samples")
+
+  # Changed in both, or without names in the arrays.
+  reordered$loci <- rev(samples$loci)
+  expect_identical(request_of(write_genepop(reordered, "new.gen"))$loci, list("z", "y", "x"))
+  unnamed <- change("genotypes", lapply(samples$genotypes, unname))
+  expect_identical(
+    request_of(write_genepop(unnamed, "new.gen")), request_of(write_genepop(samples, "new.gen"))
+  )
+})
+
 test_that("a simulation gives the size asked for and the realized one", {
   local_stand_in()
   made <- simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen", generations = c(0L, 4L))

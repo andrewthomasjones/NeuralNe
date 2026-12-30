@@ -22,7 +22,9 @@ each, so that data can be read, changed and then given to \code{\link[=estimate_
 }
 \details{
 To leave out individuals or loci, take them out of \code{genotypes}, and their
-names out of \code{individuals} or \code{loci}. When you subset an array of genotypes,
+names out of \code{individuals} or \code{loci}. The arrays carry these names too, as
+their \code{dimnames}, and samples in which the two differ are refused. So to
+rename or reorder, change both. When you subset an array of genotypes,
 add \code{drop = FALSE}, so that it stays one if a single individual or locus is
 left.
 }
