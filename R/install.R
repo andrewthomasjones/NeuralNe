@@ -1,5 +1,5 @@
-# The release of the Python package this version of NeuralNe was tested with. NULL until there is one.
-python_release <- NULL
+# The release of the Python package on PyPI that this version of NeuralNe was tested with.
+python_release <- "0.1.0a1"
 
 python_version <- "3.13"
 uv_release <- "uv==0.14.0"
@@ -91,12 +91,6 @@ install_neuralne <- function(
 what_to_install <- function(version = NULL, packages = NULL, call = rlang::caller_env()) {
   if (is.null(version)) {
     version <- python_release
-  }
-  if (is.null(version)) {
-    abort_neuralne("install", c(
-      "The Python package {.pkg neuralne} has not been released yet.",
-      i = "Give {.arg version} the path of a copy: the {.path python} folder of NeuralNe's repository."
-    ), call = call)
   }
   if (!rlang::is_string(version) || !nzchar(version)) {
     abort_neuralne("invalid_input", "{.arg version} must be one version number or path.", call = call)

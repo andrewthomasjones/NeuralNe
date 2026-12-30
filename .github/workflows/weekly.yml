@@ -1,6 +1,6 @@
 # Weekly uncached safety net for both packages (AGENTS.md §5): the full OS/R and OS/Python matrices,
-# always installing fresh (no caches), plus the repo checks. macOS and Windows runners are slow
-# to start, which is why they run here and not on every PR.
+# always installing fresh (no caches), install_neuralne() for real from PyPI, plus the repo checks.
+# macOS and Windows runners are slow to start, which is why they run here and not on every PR.
 # Derived from https://github.com/r-lib/actions/tree/v2/examples (check-standard).
 name: weekly
 
@@ -119,12 +119,15 @@ jobs:
       - name: Build the Python package, install it afresh and use it
         run: .github/scripts/check-wheel.sh "$RUNNER_TEMP/wheel"
 
+  try-install:
+    uses: ./.github/workflows/try-install.yml
+
   report:
-    needs: [checks, R-CMD-check, python, wheel]
+    needs: [checks, R-CMD-check, python, wheel, try-install]
     # Whatever kept a job from succeeding. failure() misses jobs that GitHub cancels, and conditions
     # on what cancelled them were skipped when one never got a runner (run 52463875669, cause not
     # known). So a run that a person cancels is reported too.
-    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success' || needs.wheel.result != 'success') }}
+    if: ${{ always() && (needs.checks.result != 'success' || needs.R-CMD-check.result != 'success' || needs.python.result != 'success' || needs.wheel.result != 'success' || needs.try-install.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
