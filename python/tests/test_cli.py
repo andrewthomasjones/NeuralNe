@@ -383,7 +383,10 @@ def test_a_stopped_process_is_an_error_not_a_traceback(folder, capsys, monkeypat
 
 def test_help_says_what_the_defaults_are(capsys):
     for command, said in (
-        ("estimate", ("10 2000", "0.95", "3600", "default: default", "exact", "64", "--resume")),
+        (
+            "estimate",
+            ("10 2000", "0.95", "3600", "default: default", "exact", "64", "default: --resume"),
+        ),
         ("check", ("200", "10 2000")),
         ("simulate", ("unlinked", "snps")),
     ):

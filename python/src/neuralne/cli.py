@@ -368,8 +368,8 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     )
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
     train.add_argument("--resume", action=argparse.BooleanOptionalAction,
-                       help="whether to continue an interrupted run that had the same settings "
-                       "(default: --resume)")  # fmt: skip
+                       help="continue an interrupted run that had the same settings, or start "
+                       "afresh and keep nothing to continue from (default: --resume)")  # fmt: skip
     train.add_argument("--no-cache", dest="cache", action="store_false",
                        help="train even if a model that suits the data is saved")  # fmt: skip
     train.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where models are kept")

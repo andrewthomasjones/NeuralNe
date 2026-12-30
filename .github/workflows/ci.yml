@@ -206,6 +206,26 @@ jobs:
           }
         shell: Rscript {0}
 
+      # The built package has no python/, so the tests that compare the two halves are skipped in
+      # the check and in coverage: run the files that have one here, where the source is.
+      - name: R agrees with the Python source
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        env:
+          NOT_CRAN: "true"
+        run: |
+          .libPaths(c(normalizePath(Sys.glob("check/*.Rcheck")), .libPaths()))
+          pkg <- unname(read.dcf("DESCRIPTION", "Package")[1L, 1L])
+          reason <- "the Python source is not here"
+          files <- list.files("tests/testthat", "^test.*[.]R$", full.names = TRUE)
+          files <- files[vapply(files, function(f) any(grepl(reason, readLines(f, warn = FALSE), fixed = TRUE)), logical(1L))]
+          stopifnot(length(files) > 0L)
+          for (f in files) {
+            done <- testthat::test_file(f, package = pkg, load_package = "installed", stop_on_failure = TRUE)
+            said <- unlist(lapply(done, function(test) vapply(test$results, conditionMessage, "")))
+            if (any(grepl(reason, said, fixed = TRUE))) stop("A comparison in ", f, " was skipped.")
+          }
+        shell: Rscript {0}
+
       # Lint and coverage still run when check fails, so one run reports everything.
       - name: Lint
         if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
