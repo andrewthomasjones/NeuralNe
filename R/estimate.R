@@ -75,8 +75,9 @@
 #'   - `posteriors`: a data frame of the posterior of Ne in steps of half a
 #'     percent, with columns `dataset`, `population`, `probability` and `ne`.
 #'   - `samples`: a data frame with a row for each sample: how many
-#'     `individuals` and `loci` were used, its `generation`, and the
-#'     `missing_rate` of the genotypes used.
+#'     `individuals` and `loci` were used, and its `generation`. The
+#'     `missing_rate` is that of the genotypes used in all samples of the
+#'     estimate together.
 #'   - `dropped`: two data frames, the `individuals` and the `loci` left out.
 #'   - `models`: for each estimate, the model that made it: its `directory`,
 #'     whether it was `reused`, the `settings` it was trained for, its
@@ -84,7 +85,7 @@
 #'     `stop_reason`.
 #'   - `call`: the call.
 #' @seealso [train_control()] for more training options.
-#' @examplesIf interactive() && NeuralNe:::has_neuralne()
+#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
 #' # Training takes a few minutes or more
 #' estimate_ne("my_samples.gen", max_time = 600)
 #' @export
@@ -105,7 +106,7 @@ estimate_ne <- function(
     cores = cores, seed = seed, training = as_training(training), cache = cache,
     cache_dir = as_cache_dir(cache_dir), model = model_folders(model)
   )
-  if (verbose && length(generations) > 1L && identical(sampling, "unknown")) {
+  if (verbose && is.null(model) && length(generations) > 1L && identical(sampling, "unknown")) {
     cli::cli_inform(c(
       i = "{.arg sampling} is {.val unknown}. If you know how the samples were taken, {.val I} or {.val II} is better:
            see {.help NeuralNe::estimate_ne}."

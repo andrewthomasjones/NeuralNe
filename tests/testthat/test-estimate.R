@@ -69,6 +69,15 @@ test_that("arguments that can't be sent are refused before Python starts", {
   refused("a.gen", verbose = NA)
 })
 
+test_that("a folder may start with ~", {
+  place <- file.path("~", "place")
+  expect_identical(as_cache_dir(place), path.expand(place))
+  local_stand_in()
+  result <- estimate_ne("a.gen", linkage = place, verbose = FALSE)
+  sent <- jsonlite::fromJSON(result$models[[1L]]$directory)$arguments
+  expect_identical(sent$linkage, path.expand(place))
+})
+
 test_that("models are given as folders, models or both", {
   one <- list(directory = "m1", stop_reason = "plateau")
   class(one) <- "ne_model"
@@ -83,6 +92,8 @@ test_that("a log shows each stage, a model used again, and advice on the samplin
   withr::local_options(cli.dynamic = FALSE)
   expect_snapshot(invisible(estimate_ne(c("a.gen", "b.gen"), generations = c(0L, 4L))))
   expect_no_message(estimate_ne("a.gen", verbose = FALSE))
+  # A model that is given has its own plan, so there is no advice on the plan.
+  expect_no_message(estimate_ne("a.gen", generations = c(0L, 4L), model = "m"), message = "sampling")
 })
 
 test_that("training options print one to a line", {

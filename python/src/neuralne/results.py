@@ -233,9 +233,13 @@ class NeEstimate:
         """What another program is sent: also the percentiles, to plot the posterior from."""
         return (*(field.name for field in fields(self)), "percentiles")
 
+    # FIXME_AI
     @property
     def percentiles(self) -> dict[str, list[float]]:
-        """The posterior in steps of half a percent: each `probability`, and the `ne` there."""
+        """The posterior in steps of half a percent: each `probability`, and the `ne` there.
+
+        **AI-written draft, awaiting review.**
+        """
         steps = [step / 200 for step in range(1, 200)]
         return {"probability": steps, "ne": self.quantiles(steps)}
 

@@ -103,7 +103,9 @@ print.ne_estimates <- function(x, digits = 3L, ...) {
   beyond <- pmax(found$below_prior, found$above_prior) >= visible_tail
   shown <- found[setdiff(names(found), c("population", "below_prior", "above_prior"))] # `dataset` says which
   numbers <- vapply(shown, is.double, logical(1L))
-  shown[numbers] <- lapply(shown[numbers], function(value) format(signif(value, digits), big.mark = ","))
+  shown[numbers] <- lapply(shown[numbers], function(value) {
+    return(format(signif(value, digits), big.mark = ",", scientific = FALSE))
+  })
   cat("Contemporary effective population size (Ne): posterior median and credible interval\n\n")
   print(shown, row.names = FALSE)
   if (any(beyond)) {

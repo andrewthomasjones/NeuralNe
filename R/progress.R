@@ -27,6 +27,9 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
       state$since <- Sys.time()
       say_stage(event, dynamic)
     }
+    if (!is.null(event$elapsed)) {
+      state$since <- Sys.time() - as.numeric(event$elapsed) # with the time before an interruption
+    }
     state$event <- event
     return(wait())
   }
@@ -48,10 +51,10 @@ say_stage <- function(event, dynamic) {
   return(invisible(NULL))
 }
 
-# What the bar says now.
+# What the bar says now. The name comes last, as a long one is cut off at the edge of the screen.
 as_progress <- function(state, max_time) {
   event <- state$event
-  place <- if (event$count > 1L) paste0(" (", event$number, " of ", event$count, ")")
+  place <- if (event$count > 1L) paste0(" ", event$number, " of ", event$count)
   spent <- as.numeric(difftime(Sys.time(), state$since, units = "secs"))
   detail <- switch(
     event$stage,
@@ -64,7 +67,7 @@ as_progress <- function(state, max_time) {
     trained = ", testing the model"
   )
   doing <- if (event$stage == "simulating") "simulating" else "training"
-  return(paste0(event$label, place, ": ", doing, detail))
+  return(paste0(doing, place, detail, ": ", event$label))
 }
 
 # Seconds as text, such as "1 h 5 min".

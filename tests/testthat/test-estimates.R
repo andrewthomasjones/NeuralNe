@@ -49,3 +49,9 @@ test_that("a result is the same after it is saved", {
 test_that("printing shows the estimates and names those that were cut off", {
   expect_snapshot(print(estimates()))
 })
+
+test_that("large estimates are written out", {
+  result <- estimates()
+  result$estimates$estimate[1L] <- 100000.0
+  expect_output(print(result), "100,000", fixed = TRUE)
+})

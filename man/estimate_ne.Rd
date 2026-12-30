@@ -115,8 +115,9 @@ the prior.
 \item \code{posteriors}: a data frame of the posterior of Ne in steps of half a
 percent, with columns \code{dataset}, \code{population}, \code{probability} and \code{ne}.
 \item \code{samples}: a data frame with a row for each sample: how many
-\code{individuals} and \code{loci} were used, its \code{generation}, and the
-\code{missing_rate} of the genotypes used.
+\code{individuals} and \code{loci} were used, and its \code{generation}. The
+\code{missing_rate} is that of the genotypes used in all samples of the
+estimate together.
 \item \code{dropped}: two data frames, the \code{individuals} and the \code{loci} left out.
 \item \code{models}: for each estimate, the model that made it: its \code{directory},
 whether it was \code{reused}, the \code{settings} it was trained for, its
@@ -139,7 +140,7 @@ same call continues it.
 The computing is done in 'Python': run \code{\link[=install_neuralne]{install_neuralne()}} once first.
 }
 \examples{
-\dontshow{if (interactive() && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
 # Training takes a few minutes or more
 estimate_ne("my_samples.gen", max_time = 600)
 \dontshow{\}) # examplesIf}

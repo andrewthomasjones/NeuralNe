@@ -166,11 +166,12 @@ abort_from_python <- function(error, log, call) {
   return(abort_neuralne(error$code, c(as_text(as_r_words(error$message)), hint), call))
 }
 
-# Python's words for values as R has them, but not where they are part of a name or a path.
+# Python's words for values as R has them. Only after a word that brings in a value, and not where they
+# begin a file's name, as the message may hold the user's own words too.
 as_r_words <- function(message) {
-  words <- c(None = "NULL", True = "TRUE", False = "FALSE")
+  words <- c(None = "NULL", True = "TRUE", False = "FALSE", inf = "Inf", "-inf" = "-Inf", nan = "NaN")
   for (word in names(words)) {
-    alone <- paste0("(?<![\\w/\\\\.'\"-])", word, "(?![\\w/\\\\'\"-]|\\.\\w)")
+    alone <- paste0("(?<= or | to | be | got | and )", word, "(?=[ ,;:)]|\\.?$|\\. )")
     message <- gsub(alone, words[[word]], message, perl = TRUE)
   }
   return(message)

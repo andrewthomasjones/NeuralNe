@@ -167,11 +167,14 @@ test_that("the real Python package answers", {
   expect_error(call_python("check_data", list(files = "none.gen")), class = "NeuralNe_error_file_not_found")
 })
 
-test_that("Python's words for values become R's, but not in names and paths", {
+test_that("Python's words for values become R's, but not in the user's own names", {
+  expect_identical(as_r_words("a must be True or False, got None"), "a must be TRUE or FALSE, got NULL")
   expect_identical(
-    as_r_words("a must be True or False, got None: see /None/True.gen, 'None' and None."),
-    "a must be TRUE or FALSE, got NULL: see /None/True.gen, 'None' and NULL."
+    as_r_words("max_time must be above 0, or None for no limit, got -inf"),
+    "max_time must be above 0, or NULL for no limit, got -Inf"
   )
+  written <- "there is no file my None file.gen or 'a True b' or None.gen"
+  expect_identical(as_r_words(written), written)
 })
 
 test_that("waiting is called on whether or not there is news", {
