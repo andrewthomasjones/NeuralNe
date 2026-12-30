@@ -94,6 +94,20 @@ test_that("how many models are trained is said when training starts, not at a da
   expect_no_match(second, "estimates")
 })
 
+test_that("why no trained model fits is said, in a log and beside the bar", {
+  local_mocked_bindings(
+    cli_progress_bar = function(...) "bar", cli_progress_update = function(...) NULL, .package = "cli"
+  )
+  event <- list(label = "a.gen", stage = "simulating", done = 0L, number = 1L, count = 1L)
+  for (dynamic in c(TRUE, FALSE)) {
+    progress <- show_progress(60L, dynamic = dynamic)
+    said <- capture_messages(progress$event(c(event, differs = "prior, {maf}")))
+    expect_match(said, "a.gen: no trained model fits. The closest differs in: prior, {maf}.", fixed = TRUE, all = FALSE)
+    expect_length(said, if (dynamic) 1L else 2L)
+    expect_no_message(progress$event(event))
+  }
+})
+
 test_that("a log has one line for each stage", {
   progress <- show_progress(60L, dynamic = FALSE)
   event <- function(stage, done, ...) list(label = "a.gen", stage = stage, done = done, number = 1L, count = 1L, ...)

@@ -40,5 +40,6 @@ read_genepop("my_samples.gen")
 \dontshow{\}) # examplesIf}
 }
 \seealso{
+\code{\link[=write_genepop]{write_genepop()}} to save samples that you changed, and
 \code{\link[=simulate_pop]{simulate_pop()}} to make a file to try.
 }

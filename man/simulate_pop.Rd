@@ -69,3 +69,6 @@ population whose effective size is known.
 simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
 \dontshow{\}) # examplesIf}
 }
+\seealso{
+\code{\link[=write_genepop]{write_genepop()}} to save the samples later.
+}

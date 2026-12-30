@@ -98,8 +98,9 @@ the data? \code{FALSE} trains again.}
 A list of trained models, one for each population or, if
 \code{generations} is given, one in all. Each is a list of class \code{ne_model}: its
 \code{directory}, whether it was \code{reused}, the \code{settings} it was trained for,
-its \code{calibration} on simulated data, the \code{history} of its training, and the
-\code{stop_reason}.
+its \code{calibration} on simulated data, the \code{history} of its training, the
+\code{kept_step}, whose network was kept as the best on the validation data, and
+the \code{stop_reason}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
@@ -116,5 +117,6 @@ estimate_ne("my_samples.gen", model = models)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=check_data]{check_data()}} to compare the data with the simulations first.
+\code{\link[=load_ne_model]{load_ne_model()}} to get a model again later, and \code{\link[=check_data]{check_data()}} to
+compare the data with the simulations first.
 }

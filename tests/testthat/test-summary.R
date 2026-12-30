@@ -37,6 +37,7 @@ test_that("diagnostics have a row for each model, whatever they are given as", {
   expect_identical(found$stop_reason, c("plateau", "max_time"))
   expect_identical(found$steps, c(20.0, 20.0))
   expect_identical(found$minutes, c(1.5, 1.5))
+  expect_identical(found$kept_step, c(NA_real_, NA_real_)) # not sent by version 0.1.0a1
   expect_identical(found$lowest_loss, exp(c(1.25, 1.0)))
   expect_identical(found$rmse, c(0.5, 0.25))
   expect_identical(basename(found$directory), c("m1", "m2"))

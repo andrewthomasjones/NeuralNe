@@ -18,7 +18,8 @@
 #'   - `generations`: when each sample was taken. Always empty here, as a
 #'     genepop file does not say; [simulate_pop()] fills it.
 #'   - `path`: the file.
-#' @seealso [simulate_pop()] to make a file to try.
+#' @seealso [write_genepop()] to save samples that you changed, and
+#'   [simulate_pop()] to make a file to try.
 #' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
 #' read_genepop("my_samples.gen")
 #' @export
@@ -26,6 +27,63 @@ read_genepop <- function(path, markers = "auto") {
   path <- as_path(path)
   value <- call_python("read_genepop", list(path = path, markers = markers))
   return(new_ne_samples(value))
+}
+
+#FIXME_AI
+#' Write samples to a genepop file
+#'
+#' **AI-written draft, awaiting review.**
+#' `write_genepop()` saves samples as a genepop file, with a population for
+#' each, so that data can be read, changed and then given to [estimate_ne()].
+#'
+#' To leave out individuals or loci, take them out of `genotypes`, and their
+#' names out of `individuals` or `loci`. When you subset an array of genotypes,
+#' add `drop = FALSE`, so that it stays one if a single individual or locus is
+#' left.
+#'
+#' @param x Samples, from [read_genepop()] or [simulate_pop()], changed or not.
+#' @param path File to write. One that exists is replaced.
+#' @return The path, invisibly. A genepop file does not say when samples were
+#'   taken, so `x$generations` is not saved.
+#' @examplesIf NeuralNe:::has_neuralne()
+#' samples <- simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
+#'
+#' # Without the first individual
+#' samples$genotypes[[1]] <- samples$genotypes[[1]][-1, , , drop = FALSE]
+#' samples$individuals[[1]] <- samples$individuals[[1]][-1]
+#' file <- tempfile(fileext = ".gen")
+#' write_genepop(samples, file)
+#' read_genepop(file)
+#' @export
+write_genepop <- function(x, path) {
+  path <- as_path(path)
+  if (!inherits(x, "ne_samples")) {
+    abort_neuralne("invalid_input", "{.arg x} must come from {.fn read_genepop} or {.fn simulate_pop}.")
+  }
+  if (is.null(x$genotypes)) {
+    abort_neuralne("invalid_input", c(
+      "{.arg x} has no genotypes, as they were written to a file.", i = "Read them with {.code read_genepop(x$path)}."
+    ))
+  }
+  arguments <- list(
+    path = path, genotypes = unname(lapply(x$genotypes, as_codes)),
+    # I() keeps a single name a list in JSON.
+    individuals = unname(lapply(x$individuals, function(names) I(as.character(names)))),
+    loci = I(as.character(x$loci)), markers = x$markers
+  )
+  return(invisible(call_python("write_genepop", arguments)))
+}
+
+# The way back from as_genotypes(): in JSON an array is nested by its first dimension, as Python has it.
+as_codes <- function(sample, call = rlang::caller_env(2L)) {
+  if (!is.numeric(sample) || length(dim(sample)) != 3L || dim(sample)[3L] != 2L) {
+    abort_neuralne("invalid_input", c(
+      "Each of {.code x$genotypes} must be an array of numbers by individual, locus and copy.",
+      i = "Subset one with {.code drop = FALSE} to keep it an array."
+    ), call)
+  }
+  sample[is.na(sample)] <- 0L
+  return(unname(sample))
 }
 
 #FIXME_AI
@@ -62,6 +120,7 @@ read_genepop <- function(path, markers = "auto") {
 #'   also `ne`, the size asked for, and `realized_ne`, the Ne of the population
 #'   that was simulated, which is what an estimate should recover. If a file is
 #'   written, `genotypes` is left out: `read_genepop()` reads it.
+#' @seealso [write_genepop()] to save the samples later.
 #' @examplesIf NeuralNe:::has_neuralne()
 #' simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
 #' @export

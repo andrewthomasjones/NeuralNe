@@ -69,6 +69,19 @@ test_that("a model's losses are drawn as the progress shows them", {
   expect_error(plot(model), "no record", class = "NeuralNe_error_invalid_input")
 })
 
+test_that("a ring marks the model that was kept, if Python says which", {
+  model <- estimates()$models[[1L]]
+  expect_no_match(plot(model)$labels$subtitle, "ring")
+  expect_no_error(ggplot2::ggplot_build(plot(model)))
+  model$kept_step <- 10L
+  drawn <- plot(model)
+  expect_match(drawn$labels$subtitle, "ring")
+  ring <- ggplot2::layer_data(drawn, 3L)
+  expect_identical(ring$x, 10.0)
+  expect_equal(10.0^ring$y, exp(1.5), tolerance = 1e-12)
+  expect_identical(ring$colour, colours[["main"]])
+})
+
 test_that("bars of many intervals stay within a range of widths", {
   result <- estimates()
   for (level in c("10", "20", "30", "40")) {
