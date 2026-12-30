@@ -16,9 +16,9 @@ test_that("some columns of a summary print as a data frame", {
   expect_no_match(capture.output(print(some)), "posterior median")
 })
 
-test_that("a share too small to matter is not written out", {
-  expect_identical(vapply(c(0.0, 0.00002, 0.0013, 0.04, 1.0), as_percent, ""), c(
-    "0 %", "under 0.1 %", "0.13 %", "4 %", "100 %"
+test_that("shares near none and near all are not shown as either", {
+  expect_identical(vapply(c(0.0, 0.00002, 0.0013, 0.04, 0.9949, 0.9951, 0.99999, 1.0), as_percent, ""), c(
+    "0 %", "under 0.1 %", "0.13 %", "4 %", "99 %", "99.5 %", "99.9 %", "100 %"
   ))
 })
 

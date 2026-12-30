@@ -33,9 +33,10 @@ plot.ne_estimates <- function(x, ...) {
   rows <- x$estimates
   rows$row <- rev(seq_len(nrow(rows))) # the first on top
   curves <- posterior_curves(x, rows, shown[1L])
+  widths <- seq(1.4, 3.2, length.out = length(shown))
   intervals <- do.call(rbind, lapply(seq_along(shown), function(k) {
     ends <- interval_ends(rows, shown[k])
-    return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = 0.7 * 2.0^k))
+    return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = widths[k]))
   }))
   widest <- interval_ends(rows, shown[1L])
   numbers <- paste0(
@@ -86,15 +87,18 @@ draw_curves <- function(curves) {
   ))
 }
 
+# With less of the posterior than this inside the prior, Python puts the whole estimate at a limit.
+nothing_inside <- 1e-9
+
 # The curve of every estimate, each standing on the line of its row, and whether it is inside the interval.
 posterior_curves <- function(x, rows, level) {
   return(do.call(rbind, lapply(seq_len(nrow(rows)), function(i) {
     found <- rows[i, ]
+    if (1.0 - found$below_prior - found$above_prior < nothing_inside) {
+      return(NULL)
+    }
     shape <- posterior_curve(x$mixtures[same_estimate(x$mixtures, found), ], x$models[[i]]$settings$prior)
     highest <- max(shape$density)
-    if (highest <= 0.0) {
-      return(NULL) # with nearly none of the posterior inside the prior there is no curve to speak of
-    }
     ends <- interval_ends(found, level)
     shape$row <- found$row
     shape$top <- found$row + 0.7 * shape$density / highest
@@ -124,9 +128,20 @@ interval_ends <- function(estimates, level) {
   return(list(estimates[[paste0("lower_", level)]], estimates[[paste0("upper_", level)]]))
 }
 
-# Long names over several lines, so that they leave room for the plot.
-wrapped <- function(names) {
-  return(vapply(names, function(name) paste(strwrap(name, 24L), collapse = "\n"), character(1L), USE.NAMES = FALSE))
+# Long names over several lines, so that they leave room for the plot. A file's name may have no spaces.
+wrapped <- function(names, width = 24L) {
+  return(vapply(names, function(name) {
+    rows <- ""
+    for (part in regmatches(name, gregexpr("[^ _.-]*[ _.-]+|[^ _.-]+$", name))[[1L]]) {
+      last <- length(rows)
+      if (nzchar(rows[last]) && nchar(trimws(paste0(rows[last], part))) > width) {
+        rows <- c(rows, part)
+      } else {
+        rows[last] <- paste0(rows[last], part)
+      }
+    }
+    return(paste(trimws(rows), collapse = "\n"))
+  }, character(1L), USE.NAMES = FALSE))
 }
 
 as_shown_each <- function(values) {
@@ -189,9 +204,10 @@ plot.ne_model <- function(x, ...) {
     kind = factor(rep(kinds, each = nrow(checks)), kinds)
   )
   losses <- losses[is.finite(losses$loss), ]
+  joined <- losses[losses$kind %in% names(which(table(losses$kind) > 1L)), ] # one check makes no line
   return(
     ggplot2::ggplot(losses, ggplot2::aes(.data$step, .data$loss, colour = .data$kind)) +
-      ggplot2::geom_line(linewidth = 0.9) +
+      ggplot2::geom_line(data = joined, linewidth = 0.9) +
       ggplot2::geom_point(size = 1.8) +
       ggplot2::scale_x_continuous(labels = as_plain_each) +
       ggplot2::scale_y_log10(breaks = log_breaks, labels = as_plain_each) +

@@ -64,7 +64,11 @@ as_percent <- function(share) {
   if (!is.na(share) && share > 0.0 && share < 0.001) {
     return("under 0.1 %")
   }
-  return(paste(as_plain(signif(100.0 * share, 2L)), "%"))
+  shown <- signif(100.0 * share, 2L)
+  if (isTRUE(share < 1.0 && shown >= 100.0)) {
+    shown <- floor(1000.0 * share) / 10.0 # nearly all is not all
+  }
+  return(paste(as_plain(shown), "%"))
 }
 
 #' @rdname summary.ne_estimates
