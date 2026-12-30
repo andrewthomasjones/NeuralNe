@@ -58,7 +58,7 @@ test_that("Python's errors become classed errors, from the function the user cal
 
 test_that("a Python package of another message format is refused, saying which side to update", {
   local_stand_in()
-  expect_error(call_python("old"), "install_neuralne", class = "NeuralNe_error_version_mismatch")
+  expect_error(call_python("old"), "pip install --upgrade", class = "NeuralNe_error_version_mismatch")
   expect_error(call_python("new"), "Update the R package", class = "NeuralNe_error_version_mismatch")
 })
 
@@ -226,13 +226,20 @@ test_that("an error for lack of a function or an argument says which package to 
     old <- ask("0.1.0a1", message)
     expect_s3_class(old, "NeuralNe_error_version_mismatch")
     expect_match(conditionMessage(old), "0.1.0a1 is too old", fixed = TRUE)
-    expect_match(conditionMessage(old), "install_neuralne()", fixed = TRUE)
+    expect_match(conditionMessage(old), "in the Python that you named", fixed = TRUE)
     expect_match(gsub("\\s+", " ", conditionMessage(old)), message, fixed = TRUE)
   }
   new <- ask("0.1.0", unknown[1L])
   expect_s3_class(new, "NeuralNe_error_version_mismatch")
   expect_match(conditionMessage(new), "0.1.0 is too new", fixed = TRUE)
   expect_match(conditionMessage(new), "Update the R package", fixed = TRUE)
+
+  # Our own Python is updated by installing it again.
+  withr::with_options(list(NeuralNe.python = NULL), expect_match(update_hint(), "install_neuralne()", fixed = TRUE))
+
+  # The user's own words are not taken for Python's.
+  echoed <- ask("0.1.0a1", "markers must be auto or snps, got \"unexpected keyword argument '\"")
+  expect_s3_class(echoed, "NeuralNe_error_invalid_input")
 
   # Any other error is as it was, and so is this one where the versions fit or can't be compared.
   expect_s3_class(ask("0.1.0a1", "ne must be above 1"), "NeuralNe_error_invalid_input")

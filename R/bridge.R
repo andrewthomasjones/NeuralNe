@@ -169,7 +169,13 @@ stop_python <- function(process) {
   return(invisible(NULL))
 }
 
-update_hint <- "Run {.run NeuralNe::install_neuralne()}, or update {.pkg neuralne} in a Python of your own."
+# How to update the Python package: install_neuralne() changes nothing for users who name their own Python.
+update_hint <- function() {
+  if (is.null(getOption("NeuralNe.python"))) {
+    return("Run {.run NeuralNe::install_neuralne()} to update it.")
+  }
+  return("Update it in the Python that you named, with {.code pip install --upgrade neuralne}.")
+}
 
 check_format <- function(answer, call) {
   if (identical(as.numeric(answer$format), as.numeric(message_format))) {
@@ -178,7 +184,7 @@ check_format <- function(answer, call) {
   if (isTRUE(answer$format > message_format)) {
     remedy <- "Update the R package NeuralNe."
   } else {
-    remedy <- update_hint
+    remedy <- update_hint()
   }
   versions <- "NeuralNe {utils::packageVersion('NeuralNe')} and the Python package {.pkg neuralne} {answer$version}"
   return(abort_neuralne("version_mismatch", c(paste(versions, "can't work together."), i = remedy), call))
@@ -186,13 +192,13 @@ check_format <- function(answer, call) {
 
 # An error because the Python package is too old to have a function or an argument, or too new.
 check_version <- function(answer, call) {
-  unknown <- "^no function '|unexpected keyword argument '|^missing a required argument"
+  unknown <- "^no function '|unexpected keyword argument '[^']*' [(]from |^missing a required argument"
   if (!identical(answer$error$code, "invalid_input") || !grepl(unknown, answer$error$message)) {
     return(invisible(NULL))
   }
   if (is_older(answer$version, python_release)) {
     problem <- "too old"
-    remedy <- update_hint
+    remedy <- update_hint()
   } else if (is_older(python_release, answer$version)) {
     problem <- "too new"
     remedy <- "Update the R package NeuralNe."

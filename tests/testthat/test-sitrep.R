@@ -117,6 +117,11 @@ test_that("a package that works but is old is said to need an update", {
   old <- shown("0.1.0a1")
   expect_true(old$found$works)
   expect_match(old$said, "older than the one.*install_neuralne")
+  own <- withr::local_tempfile()
+  file.create(own)
+  withr::with_options(list(NeuralNe.python = own), {
+    expect_match(shown("0.1.0a1")$said, "older than the one.*pip install --upgrade")
+  })
   expect_no_match(shown("0.1.0a2")$said, "than the one")
   expect_no_match(shown("0.1.0")$said, "than the one")
 })

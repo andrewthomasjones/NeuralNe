@@ -63,7 +63,7 @@ show_sitrep <- function(found) {
     c(
       v = "The Python package works.",
       "!" = if (is_older(found$versions[["neuralne"]], python_release)) {
-        paste("But it is older than the one NeuralNe is made for, so some things won't work.", update_hint)
+        paste("But it is older than the one NeuralNe is made for, so some things won't work.", update_hint())
       }
     )
   } else {
