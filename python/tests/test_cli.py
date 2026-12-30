@@ -536,6 +536,14 @@ def test_a_genepop_file_is_written_by_request(folder, capsys):
     assert {name: back[name] for name in samples} == samples
 
 
+def test_uneven_genotypes_are_refused_in_plain_words(folder, capsys):
+    status, answer, _ = ask(folder, capsys, "write_genepop", path=str(folder / "uneven.gen"),
+                            genotypes=[[[[1, 1], [1]]]], individuals=[["i"]], loci=["x", "y"],
+                            markers="snps")  # fmt: skip
+    assert (status, answer["error"]["code"]) == (1, "invalid_input")
+    assert answer["error"]["message"] == "each individual must have two alleles at every locus"
+
+
 def test_a_model_is_loaded_by_request(folder, capsys, tmp_path):
     (trained,) = ask(folder, capsys, "train_ne_model", files=[str(folder / "a.gen")], cores=1,
                      training=QUICK, cache_dir=str(tmp_path))[1]["value"]  # fmt: skip

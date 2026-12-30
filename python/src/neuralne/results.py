@@ -358,6 +358,11 @@ class PopSamples:
             raise ValueError("there must be a locus and a sample, and individuals in each sample")
         if len(self.genotypes) != len(self.individuals):
             raise ValueError("there must be names of individuals for each sample of genotypes")
+        names = [*self.loci, *(name for sample in self.individuals for name in sample)]
+        if not all(isinstance(name, str) for name in names):
+            raise ValueError("the names of loci and individuals must be text")
+        if not all(isinstance(sample, np.ndarray) for sample in self.genotypes):
+            raise ValueError("the genotypes of each sample must be a NumPy array")
         for name in self.loci:
             if not name or not _reads_back(name, name):
                 raise ValueError(f"a locus can't be named {name!r} in a genepop file")
