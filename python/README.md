@@ -7,4 +7,38 @@ Neural posterior estimation of contemporary effective population size (Ne) from 
 This is the Python package behind the [NeuralNe](https://github.com/andrewthomasjones/NeuralNe)
 R package. It can also be used on its own from Python.
 
-**Status:** early development. Nothing here is ready to use yet.
+**Status:** an early pre-release, for trying out. Results and names can still change, so don't rely
+on it for published work yet.
+
+## Install
+
+```bash
+pip install --pre neuralne
+```
+
+It needs Python 3.11 or later, and brings PyTorch with it.
+
+## Use
+
+```python
+import neuralne
+
+# Simulated data to try: 30 individuals from a population of 100, at 500 SNPs
+neuralne.simulate_pop(ne=100, sample_size=30, n_loci=500, path="example.gen")
+
+# Trains a model that suits the data, for at most 10 minutes, then estimates Ne
+(result,) = neuralne.estimate_ne("example.gen", max_time=600)
+print(result.estimate, result.intervals)
+```
+
+This works as it is in a Python session or a notebook. In a script, put the calls under
+`if __name__ == "__main__":`, as the simulations run in processes of their own.
+
+The same from the command line:
+
+```bash
+neuralne estimate example.gen --max-time 600
+```
+
+A trained model is kept, and used again for data and settings that it suits. `help(neuralne.estimate_ne)`
+describes every setting.
