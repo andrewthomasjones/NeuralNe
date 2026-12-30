@@ -71,7 +71,7 @@ T = TypeVar("T")
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
-CHECK_DATASETS = 200
+CHECK_DATASETS = 200  # in estimate_ne; the default of check_data, which says it as a number
 CHECK_THREADS = 2  # PyTorch's, in check_data, which has no `cores`: CRAN allows two in its checks
 
 # A mixture of normals always has some probability beyond the prior's limits. Any that would show
@@ -286,7 +286,7 @@ def check_data(
     prior: tuple[float, float] = (10, 2000),
     maf: float | None = None,
     founders: str | None = None,
-    n: int = CHECK_DATASETS,
+    n: int = 200,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Compare the data with the simulations a model would be trained on.

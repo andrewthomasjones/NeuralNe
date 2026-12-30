@@ -79,6 +79,7 @@ as_progress <- function(state, max_time) {
   spent <- as.numeric(difftime(Sys.time(), state$since, units = "secs"))
   detail <- switch(
     event$stage,
+    checking = "",
     simulating = if (is.null(event$total)) "" else paste0(", batch ", event$done, " of ", event$total),
     training = paste0(
       ", step ", event$done, ", ", as_duration(spent),
@@ -87,7 +88,7 @@ as_progress <- function(state, max_time) {
     ),
     trained = ", testing the model"
   )
-  doing <- if (event$stage == "simulating") "simulating" else "training"
+  doing <- if (event$stage %in% c("checking", "simulating")) event$stage else "training"
   return(paste0(doing, place, detail, ": ", event$label))
 }
 

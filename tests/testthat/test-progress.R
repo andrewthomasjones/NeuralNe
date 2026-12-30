@@ -4,6 +4,7 @@ state_of <- function(..., seconds = 0L, lowest = Inf) {
 }
 
 test_that("the bar says what is being done and counts the time itself", {
+  expect_identical(as_progress(state_of(stage = "checking", done = 0L), 3600L), "checking: a.gen")
   expect_identical(
     as_progress(state_of(stage = "simulating", done = 0L), 3600L), "simulating: a.gen"
   )

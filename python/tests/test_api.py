@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import replace
+from inspect import signature
 from pathlib import Path
 
 import numpy as np
@@ -615,6 +616,10 @@ def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):
         neuralne.estimate_ne(path, check=True, cache_dir=tmp_path, cores=1, progress=seen.append)
     assert [(p.stage, p.population, p.number, p.count) for p in seen] == [
         ("checking", 1, 1, 2), ("checking", 2, 2, 2)]  # fmt: skip
+
+
+def test_an_estimate_is_checked_with_as_many_simulations_as_by_itself():
+    assert signature(neuralne.check_data).parameters["n"].default == api.CHECK_DATASETS
 
 
 def test_check_must_be_true_or_false():
