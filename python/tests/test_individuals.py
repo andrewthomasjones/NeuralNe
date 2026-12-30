@@ -89,7 +89,7 @@ def test_the_warning_names_the_individual_and_its_sample_and_keeps_it(tmp_path):
         (dataset,) = load_datasets(path, generations=[0, 5])
     odd = [w.message for w in found if isinstance(w.message, NeWarning)]
     (message,) = [str(w) for w in odd if w.code == "unusual_heterozygosity"]
-    assert "in sample 2: late2 (0% of genotypes, " in message
+    assert "in sample 2: late2 (0% of genotypes heterozygous, " in message
     assert "fish" not in message
     assert [len(s) for s in dataset.samples] == [40, 40]
 
@@ -102,3 +102,25 @@ def test_the_warning_counts_those_that_it_does_not_name(tmp_path):
     write_genepop(path, from_alleles([sample], names=[names(sample)], title="[SNPs]"))
     with pytest.warns(NeWarning, match=r"fish10 \([^)]*\), and 2 more\. "):
         load_datasets(path)
+
+
+def test_the_expected_heterozygosity_allows_for_the_size_of_the_sample():
+    """Two individuals with 3 copies of one allele and 1 of the other: 1 - 10/16, times 4/3."""
+    sample = np.tile([[[1, 1]], [[1, 2]]], (1, 100, 1))
+    found = unusual_individuals(sample, names(sample))
+    assert [one.expected for one in found] == pytest.approx([0.5, 0.5])
+    assert [one.observed for one in found] == [0.0, 1.0]
+
+
+def test_individuals_left_out_for_missing_genotypes_are_not_named(tmp_path):
+    sample = all_homozygous(all_homozygous(population(), 1), 5)
+    sample[1, 60:] = -1
+    path = tmp_path / "a.gen"
+    write_genepop(path, from_alleles([sample], names=[names(sample)], title="[SNPs]"))
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        load_datasets(path)
+    said = {w.message.code: str(w.message) for w in found if isinstance(w.message, NeWarning)}
+    assert "fish2" in said["individuals_dropped"]
+    assert "fish6 (" in said["unusual_heterozygosity"]
+    assert "fish2" not in said["unusual_heterozygosity"]

@@ -568,7 +568,7 @@ def _warn_of_unusual(unusual: Sequence[UnusualIndividual], sample: int | None) -
     if not unusual:
         return
     each = [
-        f"{one.name} ({one.observed:.0%} of genotypes, {one.expected:.0%} expected)"
+        f"{one.name} ({one.observed:.0%} of genotypes heterozygous, {one.expected:.0%} expected)"
         for one in unusual[:_MOST_NAMED]
     ]
     if len(unusual) > _MOST_NAMED:
