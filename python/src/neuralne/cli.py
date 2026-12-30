@@ -212,6 +212,10 @@ def _show_progress(progress: neuralne.Progress) -> None:
         progress: The progress.
     """
     if not sys.stderr.isatty():
+        if progress.differs:
+            print(f"neuralne: {progress.label}: no trained model fits, the closest differs in: "
+                  f"{progress.differs}", file=sys.stderr, flush=True)  # fmt: skip
+            return
         first = not progress.done and progress.total is None
         if progress.stage == "trained" or first:
             print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)

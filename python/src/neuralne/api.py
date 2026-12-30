@@ -71,7 +71,7 @@ T = TypeVar("T")
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
-CHECK_THREADS = 2  # check_data has no `cores`, and CRAN allows two in what its checks run
+CHECK_THREADS = 2  # PyTorch's, in check_data, which has no `cores`: CRAN allows two in its checks
 
 # A mixture of normals always has some probability beyond the prior's limits. Any that would show
 # in the percentage given is worth a warning.

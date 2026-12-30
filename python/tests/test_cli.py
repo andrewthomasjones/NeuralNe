@@ -510,6 +510,18 @@ def test_read_genepop_by_request(folder, capsys):
                                     "path"}  # fmt: skip
 
 
+def test_a_log_says_once_why_no_trained_model_fits(capsys):
+    for event in (
+        neuralne.Progress("a.gen", "simulating", 0, differs="prior, linkage"),
+        neuralne.Progress("a.gen", "simulating", 0),
+    ):
+        cli._show_progress(event)
+    assert capsys.readouterr().err.splitlines() == [
+        "neuralne: a.gen: no trained model fits, the closest differs in: prior, linkage",
+        "neuralne: a.gen: simulating",
+    ]
+
+
 def test_a_genepop_file_is_written_by_request(folder, capsys):
     path = str(folder / "written.gen")
     samples = {"genotypes": [[[[1, 2], [0, 0]], [[3, 120], [7, 7]]], [[[2, 2], [1, 3]]]],

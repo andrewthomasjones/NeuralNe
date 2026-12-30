@@ -11,6 +11,7 @@ import numpy as np
 from neuralne.checks import as_path
 from neuralne.datasets import TAGS
 from neuralne.io import GenepopData, write_genepop
+from neuralne.io.genepop import _POP
 
 if TYPE_CHECKING:
     from neuralne.nets.mixture import Mixture
@@ -167,8 +168,8 @@ class NeModel:
     def kept_step(self) -> int:
         """The training step whose network was kept: the best on the validation data.
 
-        A later one must be better by more than 0.001 to replace it, except the last, so this may
-        not be the lowest loss in `history`.
+        A later one must be better by more than 0.001 to replace it, except at a check made because
+        training stopped between two others. So this may not have the lowest loss in `history`.
         """
         return self.meta["result"]["best_step"]
 
@@ -278,6 +279,20 @@ class NeEstimate:
         return posterior_quantiles(self.posterior, probabilities, self.model.prior)
 
 
+def _reads_back(name: str, line: str) -> bool:
+    """Whether a name written to a genepop file is read as the same name.
+
+    Args:
+        name: Of a locus or an individual.
+        line: How its line in the file begins.
+
+    Returns:
+        False if it has spaces around it, a comma or a line break, or would start a population.
+    """
+    one_line = len(name.splitlines()) <= 1
+    return one_line and name == name.strip() and "," not in name and not _POP.match(line)
+
+
 # FIXME_AI
 @dataclass(frozen=True, kw_only=True, eq=False)  # arrays have no single answer to ==
 class PopSamples:
@@ -333,16 +348,32 @@ class PopSamples:
         """
         if self.markers not in TAGS:
             raise ValueError(f"markers must be one of {', '.join(TAGS)}, got {self.markers!r}")
-        if not self.genotypes or len(self.genotypes) != len(self.individuals):
+        if not self.loci or not self.genotypes or any(not len(each) for each in self.genotypes):
+            raise ValueError("there must be a locus and a sample, and individuals in each sample")
+        if len(self.genotypes) != len(self.individuals):
             raise ValueError("there must be names of individuals for each sample of genotypes")
         for name in self.loci:
-            if not name.strip() or name.strip().lower() == "pop" or any(c in name for c in ",\r\n"):
+            if not name or not _reads_back(name, name):
                 raise ValueError(f"a locus can't be named {name!r} in a genepop file")
+        for name in (name for sample in self.individuals for name in sample):
+            if not _reads_back(name, f"{name} ,"):
+                raise ValueError(f"an individual can't be named {name!r} in a genepop file")
         for sample in self.genotypes:
             whole = np.issubdtype(sample.dtype, np.integer)
             if not whole or (sample.size and not 0 <= sample.min() <= sample.max() <= MAX_ALLELE):
                 raise ValueError(f"alleles must be whole numbers from 1 to {MAX_ALLELE}, "
                                  "or 0 where missing")  # fmt: skip
+            if sample.shape[1:] != (len(self.loci), 2):
+                raise ValueError("the genotypes do not match the loci")
+            if ((sample == 0).sum(axis=2) == 1).any():
+                raise ValueError("a genotype must have both of its alleles or neither")
+        if self.markers == "snps":
+            codes = np.concatenate(self.genotypes).transpose(1, 0, 2).reshape(len(self.loci), -1)
+            codes = np.sort(codes, axis=1)  # each change along a row is then another allele
+            alleles = (codes[:, 0] > 0) + (np.diff(codes, axis=1) > 0).sum(axis=1)
+            if (alleles > 2).any():
+                name = self.loci[int(alleles.argmax())]
+                raise ValueError(f"locus {name!r} has more than two alleles, so it is no SNP")
 
     def _title(self) -> str:
         """The start of the title line of a file they are written to.
