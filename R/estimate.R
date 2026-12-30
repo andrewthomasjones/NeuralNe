@@ -17,6 +17,10 @@
 #'   whole generations, in the order of the files and the populations in them.
 #'   Convert from years yourself. Without it, every population is estimated
 #'   separately.
+#' @param prior Smallest and largest population size to simulate, from 2 to
+#'   100000. The posterior of Ne is cut off there, with a warning if a visible
+#'   part of it lay outside. Set the limits well beyond the values you think
+#'   likely. A larger upper limit takes more time and memory.
 #' @param markers What the loci are: `"microsatellites"`, `"snps"` or `"auto"`.
 #'   `"auto"` goes by a tag in the file's title line, `[microsatellites]` or
 #'   `[SNPs]`, and without one by the alleles. If they leave it unclear, an
@@ -34,10 +38,6 @@
 #'   over. By default the model is trained at the data's own rate.
 #' @param linkage `"unlinked"`, the number of chromosomes, the lowest and
 #'   highest number it may be, or a file with columns `locus` and `chromosome`.
-#' @param prior Smallest and largest population size to simulate, from 2 to
-#'   100000. The posterior of Ne is cut off there, with a warning if a visible
-#'   part of it lay outside. Set the limits well beyond the values you think
-#'   likely. A larger upper limit takes more time and memory.
 #' @param maf Leave out loci with a rarer allele below this frequency: by
 #'   default 0.05 for SNPs, and no filter for microsatellites.
 #' @param min_sample_size Smallest sample size that the model should also cover,
@@ -90,8 +90,8 @@
 #' estimate_ne("my_samples.gen", max_time = 600)
 #' @export
 estimate_ne <- function(
-  files, generations = NULL, markers = "auto", ci = 0.95, sampling = "unknown", missing_cutoff = 0.5,
-  missing_range = NULL, linkage = "unlinked", prior = c(10.0, 2000.0), maf = NULL, min_sample_size = "exact",
+  files, generations = NULL, prior = c(10.0, 2000.0), markers = "auto", ci = 0.95, sampling = "unknown",
+  missing_cutoff = 0.5, missing_range = NULL, linkage = "unlinked", maf = NULL, min_sample_size = "exact",
   max_sims = "auto", founders = NULL, max_time = 3600.0, cores = 2L, seed = 0L, training = train_control(),
   cache = TRUE, cache_dir = NULL, model = NULL, verbose = getOption("NeuralNe.verbose", TRUE)
 ) {

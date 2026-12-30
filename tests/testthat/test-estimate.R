@@ -46,6 +46,8 @@ test_that("the defaults are those of the Python package", {
   python <- defaults("api.py", "def estimate_ne(", ") -> ")
   same <- setdiff(names(python), c("training", "progress"))
   expect_setequal(c("files", same, "training", "verbose"), names(formals(estimate_ne)))
+  # Those that people give without their names.
+  expect_identical(names(formals(estimate_ne))[1L:3L], c("files", "generations", "prior"))
   ours <- vapply(formals(estimate_ne)[same], function(value) in_python(eval(value)), "")
   expect_identical(ours, python[same])
 

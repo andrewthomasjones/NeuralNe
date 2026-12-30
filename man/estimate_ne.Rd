@@ -7,13 +7,13 @@
 estimate_ne(
   files,
   generations = NULL,
+  prior = c(10, 2000),
   markers = "auto",
   ci = 0.95,
   sampling = "unknown",
   missing_cutoff = 0.5,
   missing_range = NULL,
   linkage = "unlinked",
-  prior = c(10, 2000),
   maf = NULL,
   min_sample_size = "exact",
   max_sims = "auto",
@@ -35,6 +35,11 @@ estimate_ne(
 whole generations, in the order of the files and the populations in them.
 Convert from years yourself. Without it, every population is estimated
 separately.}
+
+\item{prior}{Smallest and largest population size to simulate, from 2 to
+100000. The posterior of Ne is cut off there, with a warning if a visible
+part of it lay outside. Set the limits well beyond the values you think
+likely. A larger upper limit takes more time and memory.}
 
 \item{markers}{What the loci are: \code{"microsatellites"}, \code{"snps"} or \code{"auto"}.
 \code{"auto"} goes by a tag in the file's title line, \verb{[microsatellites]} or
@@ -58,11 +63,6 @@ over. By default the model is trained at the data's own rate.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, the lowest and
 highest number it may be, or a file with columns \code{locus} and \code{chromosome}.}
-
-\item{prior}{Smallest and largest population size to simulate, from 2 to
-100000. The posterior of Ne is cut off there, with a warning if a visible
-part of it lay outside. Set the limits well beyond the values you think
-likely. A larger upper limit takes more time and memory.}
 
 \item{maf}{Leave out loci with a rarer allele below this frequency: by
 default 0.05 for SNPs, and no filter for microsatellites.}
