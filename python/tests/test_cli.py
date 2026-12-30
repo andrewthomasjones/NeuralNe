@@ -48,7 +48,7 @@ def ask(folder, capsys, function, **arguments):
 
 def test_an_estimate_by_request(folder, capsys):
     status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
-                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1,
+                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1, check=True,
                                cache_dir=str(folder / "cache"))  # fmt: skip
     assert (status, answer["ok"]) == (0, True)
     (estimate,) = answer["value"]
@@ -64,6 +64,8 @@ def test_an_estimate_by_request(folder, capsys):
     assert model["kept_step"] in model["history"]["step"]
     assert model["settings"]["prior"] == [10.0, 1000.0]
     assert estimate["files"] == [str(folder / "a.gen")]
+    assert estimate["checks"]["statistic"][0] == "he[1]"
+    assert len(estimate["checks"]["observed"]) == len(estimate["checks"]["statistic"])
     steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
     assert steps == [0, 2, 4]
     codes = {e["code"]: e for e in sent if e["event"] == "warning"}

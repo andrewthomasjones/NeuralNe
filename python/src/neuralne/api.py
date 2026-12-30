@@ -32,7 +32,7 @@ from neuralne.datasets import (
 from neuralne.design import SamplingDesign
 from neuralne.estimators import NPEEstimator
 from neuralne.estimators.npe import sizes_in_range
-from neuralne.events import Listener, WorkerStoppedError, about, listening, warn
+from neuralne.events import Listener, Progress, WorkerStoppedError, about, listening, warn
 from neuralne.io import from_alleles, from_counts, is_microsat
 from neuralne.io.describe import describe
 from neuralne.results import (
@@ -71,6 +71,7 @@ T = TypeVar("T")
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
+CHECK_DATASETS = 200
 CHECK_THREADS = 2  # PyTorch's, in check_data, which has no `cores`: CRAN allows two in its checks
 
 # A mixture of normals always has some probability beyond the prior's limits. Any that would show
@@ -101,6 +102,7 @@ def estimate_ne(
     cache: bool = True,
     cache_dir: str | Path | None = None,
     model: Model | Sequence[Model] | None = None,
+    check: bool = False,
     progress: Listener | None = None,
 ) -> list[NeEstimate]:
     """Estimate contemporary effective population size (Ne) from genepop files.
@@ -159,6 +161,9 @@ def estimate_ne(
         model: Models from `train_ne_model`, or their folders, to use in place of training: one
             for everything, or one for each estimate. Settings that describe training are then
             checked, but not used.
+        check: Compare the data with simulations too, as `check_data` does, before any training.
+            The table is each estimate's `checks`. It takes from a second to a few minutes, more
+            with more loci. If `model` is given, the simulations have that model's settings.
         progress: A function to call with a `Progress` as simulation and training go on.
 
     Returns:
@@ -178,15 +183,26 @@ def estimate_ne(
         sampling, missing_range, linkage, prior, min_sample_size, max_sims, founders
     )
     run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
+    if not isinstance(check, bool):
+        raise ValueError(f"check must be True or False, got {check!r}")
     with listening(progress), _threads(run.cores):
         if model is not None:
             if maf is not None:
                 check_maf(maf)
-            return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
-        datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
-        return _train_each(
-            datasets, settings, run, lambda dataset, model: _estimate(dataset, model, levels)
-        )
+            ready = _matched(model, files, generations, markers, missing_cutoff)
+            chosen = [(dataset, _settings_of(trained)) for dataset, trained in ready]
+        else:
+            datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
+            chosen = [(dataset, settings) for dataset in datasets]
+        # Before training, so that data which can't be simulated show up at once.
+        tables = _check_each(chosen, run.seed, progress) if check else [None] * len(chosen)
+        if model is not None:
+            estimates = _estimate_with(ready, levels)
+        else:
+            estimates = _train_each(
+                datasets, settings, run, lambda dataset, model: _estimate(dataset, model, levels)
+            )
+    return [replace(each, checks=table) for each, table in zip(estimates, tables, strict=True)]
 
 
 # FIXME_AI
@@ -270,7 +286,7 @@ def check_data(
     prior: tuple[float, float] = (10, 2000),
     maf: float | None = None,
     founders: str | None = None,
-    n: int = 200,
+    n: int = CHECK_DATASETS,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Compare the data with the simulations a model would be trained on.
@@ -321,21 +337,75 @@ def check_data(
     tables = []
     with listening(), _threads(CHECK_THREADS):
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
-            plan = plan_model(dataset, settings)
-            seen = dataset.seen
-            samples = [sample[:, seen] for sample in dataset.samples]
-            with about(dataset.label, dataset.population):
-                table = prior_predictive_check(
-                    samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
-                )
+            table = _check(dataset, settings, n, seed)
             table.insert(0, "dataset", dataset.label)
             # As objects, so that a missing number is None and the others stay whole.
             table.insert(
                 1, "population", pd.Series([dataset.population] * len(table), dtype=object)
             )
             tables.append(table)
-    # Renamed as a percentile is out of 100.
-    return pd.concat(tables, ignore_index=True).rename(columns={"percentile": "fraction_below"})
+    return pd.concat(tables, ignore_index=True)
+
+
+def _check(dataset: Dataset, settings: ModelSettings, n: int, seed: int) -> pd.DataFrame:
+    """Compare one dataset with simulations.
+
+    Args:
+        dataset: The dataset.
+        settings: The choices about the simulations.
+        n: Datasets to simulate.
+        seed: Seed of the simulations.
+
+    Returns:
+        A row for each statistic, as `check_data` describes.
+    """
+    plan = plan_model(dataset, settings)
+    samples = [sample[:, dataset.seen] for sample in dataset.samples]
+    with about(dataset.label, dataset.population):
+        table = prior_predictive_check(
+            samples, plan.design, plan.prior, plan.simulator, n=n, seed=seed
+        )
+    return table.rename(columns={"percentile": "fraction_below"})  # a percentile is out of 100
+
+
+def _check_each(
+    chosen: Sequence[tuple[Dataset, ModelSettings]], seed: int, progress: Listener | None
+) -> list[pd.DataFrame]:
+    """Compare each dataset with simulations, for `estimate_ne`.
+
+    Args:
+        chosen: The datasets, each with the choices about its simulations.
+        seed: Seed of the simulations.
+        progress: Called as each starts, or None.
+
+    Returns:
+        A table for each dataset.
+    """
+    tables = []
+    for i, (dataset, settings) in enumerate(chosen, start=1):
+        if progress:
+            progress(Progress(dataset.label, "checking", 0, population=dataset.population,
+                              number=i, count=len(chosen)))  # fmt: skip
+        # Sizes and numbers for training don't matter here, and are left as `check_data` has them.
+        exact = replace(settings, min_sample_size="exact", max_sims="auto")
+        tables.append(_check(dataset, exact, CHECK_DATASETS, seed))
+    return tables
+
+
+def _settings_of(model: NeModel) -> ModelSettings:
+    """The choices about its simulations that a model was trained with.
+
+    Args:
+        model: The model.
+
+    Returns:
+        The choices, as `estimate_ne` takes them.
+    """
+    asked = model.settings
+    return ModelSettings(
+        asked["sampling"] or "unknown", asked["missing_range"], asked["linkage"], asked["prior"],
+        founders=asked["founders"],
+    )  # fmt: skip
 
 
 # FIXME_AI
@@ -486,15 +556,14 @@ def _threads(cores: int) -> Iterator[None]:
         torch.set_num_threads(before)
 
 
-def _estimate_with(
+def _matched(
     model: Model | Sequence[Model],
     files: Files,
     generations: Sequence[int] | None,
     markers: Markers,
     missing_cutoff: float,
-    levels: tuple[float, ...],
-) -> list[NeEstimate]:
-    """Estimate Ne with models already trained.
+) -> list[tuple[Dataset, NeModel]]:
+    """Read data for models already trained, and check that they suit them.
 
     Args:
         model: One model or folder, or one for each dataset.
@@ -502,10 +571,9 @@ def _estimate_with(
         generations: When each sample was taken, or None.
         markers: What the loci are, or "auto".
         missing_cutoff: Largest missing fraction kept.
-        levels: Interval levels.
 
     Returns:
-        One estimate for each dataset.
+        Each dataset with its model.
     """
     datasets = read_datasets(files, generations, markers)
     ready = []
@@ -515,6 +583,21 @@ def _estimate_with(
         kept = filter_dataset(dataset, trained.meta["simulator"]["maf"], missing_cutoff)
         _same_design(kept, trained)
         ready.append((kept, trained))
+    return ready
+
+
+def _estimate_with(
+    ready: Sequence[tuple[Dataset, NeModel]], levels: tuple[float, ...]
+) -> list[NeEstimate]:
+    """Estimate Ne with models already trained.
+
+    Args:
+        ready: Each dataset with its model.
+        levels: Interval levels.
+
+    Returns:
+        One estimate for each dataset.
+    """
     out = []
     for dataset, trained in ready:
         with about(dataset.label, dataset.population):

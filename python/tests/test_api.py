@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from scipy.stats import norm, truncnorm
@@ -560,6 +561,48 @@ def test_check_data_compares_with_matching_simulations(simulated):
     assert row["observed"] == pytest.approx((counts < 0).mean())
     assert row["q01"] < 0.02 < row["q99"]
     assert not table["outside"].all()
+
+
+def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path):
+    asked = {"prior": (20, 900), "missing_range": (0.0, 0.1), "linkage": 3, "seed": 4}
+    alone = neuralne.check_data(simulated.path, **asked)
+    alone = alone.drop(columns=["dataset", "population"])
+    seen = []
+    (trained,) = neuralne.estimate_ne(
+        simulated.path, **asked, check=True, training=options, cores=1, cache_dir=tmp_path,
+        progress=seen.append,
+    )  # fmt: skip
+    pd.testing.assert_frame_equal(trained.checks, alone)
+    assert seen[0].stage == "checking"
+    assert [p.stage for p in seen].count("checking") == 1
+    # With a model that is given, what it was trained for counts and not the arguments.
+    (given,) = neuralne.estimate_ne(
+        simulated.path, model=trained.model, seed=4, check=True, cores=1
+    )
+    pd.testing.assert_frame_equal(given.checks, alone)
+    (without,) = neuralne.estimate_ne(simulated.path, model=trained.model, cores=1)
+    assert without.checks is None
+    assert without == given
+
+
+def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):
+    counts = np.random.default_rng(2).integers(0, 3, (2, 8, 20)).astype(np.int8)
+    path = write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(list(counts)))
+    seen = []
+
+    def stop(*_):
+        raise RuntimeError("training starts")
+
+    monkeypatch.setattr(api, "_train", stop)
+    with pytest.raises(RuntimeError, match="training starts"):
+        neuralne.estimate_ne(path, check=True, cache_dir=tmp_path, cores=1, progress=seen.append)
+    assert [(p.stage, p.population, p.number, p.count) for p in seen] == [
+        ("checking", 1, 1, 2), ("checking", 2, 2, 2)]  # fmt: skip
+
+
+def test_check_must_be_true_or_false():
+    with pytest.raises(ValueError, match="check must be True or False"):
+        neuralne.estimate_ne("unread.gen", check="yes")
 
 
 def test_check_data_flags_data_unlike_the_simulations(tmp_path):

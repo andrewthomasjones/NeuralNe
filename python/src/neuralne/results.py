@@ -1,12 +1,13 @@
 """What the public functions return: estimates, trained models and simulated data."""
 
 import json
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 
 from neuralne.checks import as_path
 from neuralne.datasets import TAGS
@@ -228,6 +229,8 @@ class NeEstimate:
         dropped_loci: The names of loci left out: they do not vary, or have a rarer allele below
             the frequency filter.
         model: The model that made the estimate.
+        checks: How the data compare with simulations, if `check` was asked for: a table as
+            `check_data` gives, without its `dataset` and `population`.
     """
 
     label: str
@@ -245,6 +248,9 @@ class NeEstimate:
     dropped: tuple[tuple[str, ...], ...]
     dropped_loci: tuple[str, ...]
     model: NeModel
+    checks: pd.DataFrame | None = field(
+        default=None, compare=False
+    )  # tables have no one answer to ==
 
     def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: also the percentiles, to plot the posterior from.
