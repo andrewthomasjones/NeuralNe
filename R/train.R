@@ -62,7 +62,9 @@ load_ne_model <- function(directory) {
   if (!rlang::is_string(directory) || !nzchar(directory)) {
     abort_neuralne("invalid_input", "{.arg directory} must be the path of one folder.")
   }
-  return(new_ne_model(call_python("load_model", list(directory = path.expand(directory)))))
+  # In full, so that the model is still found if the working directory changes.
+  folder <- normalizePath(path.expand(directory), mustWork = FALSE)
+  return(new_ne_model(call_python("load_model", list(directory = folder))))
 }
 
 #' @export

@@ -39,7 +39,8 @@ read_genepop <- function(path, markers = "auto") {
 #' To leave out individuals or loci, take them out of `genotypes`, and their
 #' names out of `individuals` or `loci`. The arrays carry these names too, as
 #' their `dimnames`, and samples in which the two differ are refused. So to
-#' rename or reorder, change both. When you subset an array of genotypes,
+#' rename or reorder, change both. An array without `dimnames` is taken to be in
+#' the order of `individuals` and `loci`. When you subset an array of genotypes,
 #' add `drop = FALSE`, so that it stays one if a single individual or locus is
 #' left.
 #'
@@ -76,7 +77,10 @@ write_genepop <- function(x, path) {
     abort_neuralne("invalid_input", "{.code x$genotypes} and {.code x$individuals} must have as many samples.")
   }
   arguments <- list(
-    path = path, genotypes = unname(Map(as_codes, x$genotypes, individuals, MoreArgs = list(loci = loci))),
+    path = path,
+    genotypes = unname(
+      Map(as_codes, x$genotypes, individuals, MoreArgs = list(loci = loci, call = rlang::current_env()))
+    ),
     # I() keeps a single name a list in JSON.
     individuals = lapply(individuals, I), loci = I(loci), markers = x$markers
   )
@@ -84,7 +88,7 @@ write_genepop <- function(x, path) {
 }
 
 # The way back from as_genotypes(): in JSON an array is nested by its first dimension, as Python has it.
-as_codes <- function(sample, individuals, loci, call = rlang::caller_env(3L)) {
+as_codes <- function(sample, individuals, loci, call) {
   if (!is.numeric(sample) || length(dim(sample)) != 3L || dim(sample)[3L] != 2L) {
     abort_neuralne("invalid_input", c(
       "Each of {.code x$genotypes} must be an array of numbers by individual, locus and copy.",
