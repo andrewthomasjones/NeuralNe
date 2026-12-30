@@ -98,6 +98,8 @@ test_that("the real Python package writes what it reads", {
 test_that("the real Python package writes samples that were changed", {
   skip_on_cran()
   skip_if_not(has_neuralne(), "neuralne is not installed")
+  installed <- run_python(find_python(), c("-c", "from importlib.metadata import version; print(version('neuralne'))"))
+  skip_if(trimws(installed$stdout) == "0.1.0a1", "neuralne 0.1.0a1 can't write samples from R")
   samples <- simulate_pop(100L, c(4L, 3L), 5L, generations = c(0L, 2L), missing_rate = 0.3, seed = 3L)
   samples$genotypes[[2L]] <- samples$genotypes[[2L]][2L, , , drop = FALSE]
   samples$individuals[[2L]] <- samples$individuals[[2L]][2L]
