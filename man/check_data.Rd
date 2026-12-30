@@ -97,7 +97,8 @@ even when nothing is wrong. Many outside, or one far outside, suggest that
 the data don't suit the model's assumptions, or that a setting is wrong.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-check_data("my_samples.gen")
+\dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+check_data(file)
 \dontshow{\}) # examplesIf}
 }

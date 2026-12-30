@@ -102,6 +102,10 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv(), r_home = R
     # this for ours. The option -P would too, but stops a Python older than 3.11 with an obscure error.
     kept["PYTHONSAFEPATH"] <- "1"
   }
+  if (!"TORCHINDUCTOR_CACHE_DIR" %in% names(kept)) {
+    # PyTorch would make a folder beside R's own temporary one, and leave it there.
+    kept["TORCHINDUCTOR_CACHE_DIR"] <- file.path(tempdir(), "torchinductor")
+  }
   for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
     folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
     folders <- folders[!ours & nzchar(folders) & !startsWith(folders, r_home)]

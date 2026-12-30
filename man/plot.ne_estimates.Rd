@@ -29,9 +29,9 @@ stops short at an end of its prior was cut off there.
 With many estimates, use a taller plot.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-plot(estimate_ne("my_samples.gen", max_time = 600))
-\dontshow{\}) # examplesIf}
+# A result that comes with the package
+result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+plot(result)
 }
 \seealso{
 \code{x$posteriors} and \code{x$mixtures}, described in \code{\link[=estimate_ne]{estimate_ne()}}, to

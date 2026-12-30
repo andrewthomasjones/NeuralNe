@@ -47,11 +47,10 @@ of the prior, with the median put at the limit it lies beyond. So for an Ne
 near a limit it differs from what estimates give.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-result <- estimate_ne("my_samples.gen", max_time = 600)
+# A result that comes with the package
+result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
 diagnostics(result)
 plot(result$models[[1]])
-\dontshow{\}) # examplesIf}
 }
 \seealso{
 \link[=plot.ne_model]{plot()} of a model for its course of training.

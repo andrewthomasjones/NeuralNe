@@ -110,10 +110,13 @@ the same settings uses it at once. It can also be given to \code{estimate_ne()}
 as \code{model}.
 }
 \examples{
-\dontshow{if (file.exists("my_samples.gen") && NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-# Training takes a few minutes or more
-models <- train_ne_model("my_samples.gen", max_time = 600)
-estimate_ne("my_samples.gen", model = models)
+\dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+\donttest{
+# Far too short a training for real data, which takes some minutes or more
+models <- train_ne_model(file, max_time = 5, cores = 1, cache_dir = tempfile())
+estimate_ne(file, model = models)
+}
 \dontshow{\}) # examplesIf}
 }
 \seealso{

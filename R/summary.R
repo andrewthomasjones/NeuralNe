@@ -22,8 +22,10 @@
 #'   - `stop_reason`, `rmse`, `coverage_95`: of the model, as in [diagnostics()]
 #'
 #'   `print()` returns `x`, invisibly.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' summary(estimate_ne("my_samples.gen", max_time = 600))
+#' @examples
+#' # A result that comes with the package
+#' result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
+#' summary(result)
 #' @export
 summary.ne_estimates <- function(object, ...) {
   found <- object$estimates
@@ -142,8 +144,9 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #'     for a sound model.
 #'   - `directory`: the model's folder
 #' @seealso [plot()][plot.ne_model()] of a model for its course of training.
-#' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
-#' result <- estimate_ne("my_samples.gen", max_time = 600)
+#' @examples
+#' # A result that comes with the package
+#' result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
 #' diagnostics(result)
 #' plot(result$models[[1]])
 #' @export

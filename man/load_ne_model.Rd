@@ -21,8 +21,9 @@ always marked as \code{reused}.
 \code{\link[=estimate_ne]{estimate_ne()}}.
 }
 \examples{
-\dontshow{if (NeuralNe:::has_neuralne() && nrow(ne_cache_models()) > 0) withAutoprint(\{ # examplesIf}
-model <- load_ne_model(ne_cache_models()$directory[1])
+\dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
+# A small model that comes with the package, for its example data only
+model <- load_ne_model(system.file("extdata", "model", package = "NeuralNe"))
 model
 diagnostics(model)
 \dontshow{\}) # examplesIf}

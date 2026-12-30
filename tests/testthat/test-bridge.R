@@ -141,11 +141,13 @@ test_that("Python does not see R's thread limits or library folders, but a user'
     PATH = "/bin", LD_LIBRARY_PATH = "/r/lib:/mine", DYLD_FALLBACK_LIBRARY_PATH = file.path("/r", "lib"),
     OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1", MY_OMP_X = "kept"
   )
-  expect_identical(python_environment(TRUE, inherited, r_home = "/r"), c(PATH = "/bin", MY_OMP_X = "kept"))
+  inductor <- c(TORCHINDUCTOR_CACHE_DIR = file.path(tempdir(), "torchinductor"))
+  expect_identical(python_environment(TRUE, inherited, r_home = "/r"), c(PATH = "/bin", MY_OMP_X = "kept", inductor))
   expect_identical(
     python_environment(FALSE, inherited, r_home = "/r"),
-    c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept", PYTHONSAFEPATH = "1")
+    c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept", PYTHONSAFEPATH = "1", inductor)
   )
+  expect_identical(python_environment(TRUE, c(TORCHINDUCTOR_CACHE_DIR = "/own")), c(TORCHINDUCTOR_CACHE_DIR = "/own"))
 })
 
 test_that("only our own Python ignores the user's Python settings", {
