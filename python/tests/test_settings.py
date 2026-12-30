@@ -8,7 +8,6 @@ import torch
 from neuralne.datasets import Dataset
 from neuralne.io import from_alleles, from_counts
 from neuralne.settings import (
-    MAX_TEMPORARY_FOLDER,
     ModelSettings,
     RunSettings,
     TrainingOptions,
@@ -176,18 +175,28 @@ def test_what_the_computer_lacks_is_said_before_training(monkeypatch):
                     check_computer(options, 2)
 
 
-@pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_a_temporary_folder_with_a_long_path_is_refused_on_macos(monkeypatch, platform):
-    """Regression: PyTorch could not make its socket there, and training hung or failed."""
+@pytest.mark.parametrize(
+    ("platform", "handled", "longest"),
+    [("darwin", True, 69), ("linux", False, 79), ("linux", True, None), ("win32", False, None)],
+)
+def test_a_temporary_folder_with_a_long_path_is_refused(monkeypatch, platform, handled, longest):
+    """Regression: no socket could be made there, and training hung or failed.
+
+    Newer versions of Python handle it themselves on Linux.
+    """
     monkeypatch.setattr("sys.platform", platform)
-    monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "x" * (MAX_TEMPORARY_FOLDER - 1))
+    monkeypatch.delattr("multiprocessing.util._SUN_PATH_MAX", raising=False)
+    if handled:
+        monkeypatch.setattr("multiprocessing.util._SUN_PATH_MAX", 108, raising=False)
+    folder = "/" + "x" * ((longest or 200) - 1)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: folder)
     check_computer(TrainingOptions(), 2)
-    monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "x" * MAX_TEMPORARY_FOLDER)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: folder + "x")
     check_computer(TrainingOptions(), 1)  # no other processes
-    if platform == "linux":
+    if longest is None:
         check_computer(TrainingOptions(), 2)
     else:
-        with pytest.raises(OSError, match="Set the environment variable TMPDIR"):
+        with pytest.raises(OSError, match=f"TMPDIR to a folder with a path of at most {longest}"):
             check_computer(TrainingOptions(), 2)
 
 
