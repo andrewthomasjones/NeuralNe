@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import multiprocessing.util
 import os
 import re
 import sys
@@ -43,9 +44,13 @@ MAX_SEED = 2**31 - 1
 MIN_NE = 2
 MAX_NE = 100_000
 
-# On macOS PyTorch makes sockets in the temporary folder, and a socket's path can have 103
-# characters, of which PyTorch's own part is 34. Elsewhere it shares simulations in other ways.
-MAX_TEMPORARY_FOLDER = 69
+# Simulations are shared between processes through sockets in the temporary folder, and the path of
+# a socket can have 103 bytes on macOS, where PyTorch's own part is 34, and 107 on Linux, where
+# Python's own part is 32. Windows has none.
+MAX_TEMPORARY_FOLDER = {"darwin": 69, "linux": 75}
+# From Python 3.13.6 on Linux, /tmp is used in place of a folder with a longer path than this
+# (python/cpython#132124). It is over 75, as Python takes its own part to be 28 characters.
+LONGEST_KEPT_BY_PYTHON = 80
 
 DEVICES = ("cpu", "cuda", "mps")
 
@@ -467,8 +472,12 @@ def check_computer(options: TrainingOptions, cores: int) -> None:
         raise ValueError(f"device is {options.device!r}, which this computer does not have, or "
                          "which the installed PyTorch can't use")  # fmt: skip
     folder = tempfile.gettempdir()
+    longest = MAX_TEMPORARY_FOLDER.get(sys.platform)
+    replaces_long = sys.platform == "linux" and hasattr(multiprocessing.util, "_SUN_PATH_MAX")
+    if replaces_long and len(folder) > LONGEST_KEPT_BY_PYTHON:
+        longest = None
     # With one core there are no other processes to share simulations with.
-    if cores > 1 and sys.platform == "darwin" and len(folder.encode()) > MAX_TEMPORARY_FOLDER:
+    if cores > 1 and longest and len(folder.encode()) > longest:
         raise OSError(f"the path of the temporary folder is too long for PyTorch: {folder}. Set "
                       "the environment variable TMPDIR to a folder with a path of at most "
-                      f"{MAX_TEMPORARY_FOLDER} characters, or cores to 1")  # fmt: skip
+                      f"{longest} characters, or cores to 1")  # fmt: skip

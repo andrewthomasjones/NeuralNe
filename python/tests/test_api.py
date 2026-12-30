@@ -441,7 +441,7 @@ def test_training_with_a_long_temporary_folder(tmp_path):
     )
     done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120,
                           env={**os.environ, "TMPDIR": str(long)})  # fmt: skip
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or (sys.platform == "linux" and sys.version_info < (3, 13, 6)):
         assert "Set the environment variable TMPDIR" in done.stderr
     else:
         assert done.returncode == 0, done.stderr
