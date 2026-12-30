@@ -299,8 +299,8 @@ are what a contributor waits for, and the habits carry to private projects. Work
   hide a broken fresh install. A failing scheduled run opens an issue.
 - **No macOS machine is no reason to wait.** GitHub often has none free, and cancels the job after 15
   minutes. If what it would run passed on a Mac of our own, on the same code
-  (`.github/scripts/try-install.R` for a real install), a merge or release goes ahead. The PR says
-  that it was run locally. A job that ran and failed still counts.
+  (`.github/scripts/try-install.R` for a real install), a merge or release need not wait for it. The
+  PR says that it was run locally. A job that ran and failed still counts.
 - Coverage is reported in the job summary and on Codecov (flags `r` and `python`), which never
   blocks a PR: the committed floors do (§3). No other third-party services.
 - The pre-push hook runs the fast local checks first (`check-docs.sh`, then the profile's
