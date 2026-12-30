@@ -38,8 +38,7 @@ test_that("the cache's size and what is cleared come from the folder asked for",
 })
 
 test_that("the real Python package clears only what it is asked to, and only what is its own", {
-  skip_on_cran()
-  skip_if_not(has_neuralne(), "neuralne is not installed")
+  skip_without_neuralne()
   folder <- withr::local_tempdir()
   expect_identical(nrow(ne_cache_models(folder)), 0L)
   # Files with the names that Python gives its own, and one of the user's among them.

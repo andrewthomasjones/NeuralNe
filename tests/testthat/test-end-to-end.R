@@ -1,0 +1,78 @@
+# R and the real Python package together, as a user would use them, on the example data.
+lake <- function() system.file("extdata", "lake.gen", package = "NeuralNe", mustWork = TRUE)
+
+# The least training that gives a model.
+quick <- function() {
+  return(train_control(
+    "small", max_steps = 20L, eval_every = 10L, batch_size = 8L, n_validation = 16L, n_calibration = 16L
+  ))
+}
+
+# What a call returns, says and warns of.
+watch <- function(code) {
+  seen <- new.env()
+  said <- testthat::capture_messages({
+    result <- withCallingHandlers(code, NeuralNe_warning = function(warning) {
+      seen$codes <- c(seen$codes, warning$code)
+      return(rlang::cnd_muffle(warning))
+    })
+  })
+  return(list(result = result, said = said, warned = seen$codes))
+}
+
+test_that("a model is trained, warned of, kept, and used again", {
+  skip_without_neuralne()
+  cache <- withr::local_tempdir()
+  ask <- function(...) {
+    return(watch(estimate_ne(lake(), training = quick(), cores = 1L, cache_dir = cache, ...)))
+  }
+  first <- ask(check = TRUE)
+  expect_match(first$said, "lake.gen: training", fixed = TRUE, all = FALSE)
+  expect_match(first$said, "lake.gen: trained in", fixed = TRUE, all = FALSE)
+  expect_contains(first$warned, "training_cut_short")
+  expect_gt(nrow(first$result$checks), 0L)
+  expect_false(first$result$models[[1L]]$reused)
+
+  again <- ask()
+  expect_no_match(again$said, "training")
+  expect_match(again$said, "already trained", all = FALSE)
+  expect_true(again$result$models[[1L]]$reused)
+  expect_identical(again$result$estimates, first$result$estimates)
+
+  # The same by hand: the kept model is listed, loaded and given.
+  kept <- ne_cache_models(cache)
+  expect_identical(nrow(kept), 1L)
+  given <- watch(estimate_ne(lake(), model = load_ne_model(kept$directory), cache_dir = cache))
+  expect_identical(given$result$estimates, first$result$estimates)
+
+  # Another prior needs another model, and why is said.
+  other <- ask(prior = c(20.0, 500.0))
+  expect_match(other$said, "The closest differs in: prior", fixed = TRUE, all = FALSE)
+})
+
+test_that("two sessions can train the same model in one cache at once", {
+  skip_without_neuralne()
+  folder <- withr::local_tempdir()
+  request <- list(
+    files = lake(), training = unclass(quick()), cores = 1L, cache_dir = file.path(folder, "cache")
+  )
+  runs <- lapply(1L:2L, function(i) {
+    files <- file.path(folder, paste0(c("request", "result", "log"), i))
+    names(files) <- c("request", "result", "log")
+    write_request("train_ne_model", request, files[["request"]])
+    return(list(files = files, process = start_python(find_python(), files)))
+  })
+  withr::defer(for (run in runs) stop_python(run$process))
+  answers <- lapply(runs, function(run) {
+    listen(run$process, on_progress = NULL)
+    return(jsonlite::fromJSON(run$files[["result"]], simplifyVector = FALSE))
+  })
+  for (answer in answers) {
+    expect_true(answer$ok, info = answer$error$message)
+    # Each began before the other had finished, or it would have used that one's model.
+    expect_false(answer$value[[1L]]$reused)
+  }
+  expect_identical(answers[[1L]]$value[[1L]]$directory, answers[[2L]]$value[[1L]]$directory)
+  expect_identical(nrow(ne_cache_models(request$cache_dir)), 1L)
+  expect_s3_class(load_ne_model(answers[[1L]]$value[[1L]]$directory), "ne_model")
+})

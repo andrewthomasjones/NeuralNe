@@ -39,8 +39,7 @@ test_that("nothing of the machine they were made on is in the example files", {
 })
 
 test_that("the small model gives the same estimate again", {
-  skip_on_cran()
-  skip_if_not(has_neuralne(), "neuralne is not installed")
+  skip_without_neuralne()
   again <- estimate_ne(
     example_file("lake.gen"), model = example_file("model"), cache_dir = withr::local_tempdir(), verbose = FALSE
   )

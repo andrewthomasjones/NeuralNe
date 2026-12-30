@@ -33,6 +33,8 @@ check "r=false python=false" é.md
 check "r=false python=true" python/src/a.py README.md
 check "r=true python=true" DESCRIPTION README.md
 check "r=true python=false" man/DESCRIPTION.Rd
+check "r=true python=true" inst/extdata/model/meta.json
+check "r=true python=false" inst/CITATION
 check "r=true python=true" .github/workflows/ci.yml
 check "r=true python=true" .github/scripts/x.sh README.md
 check "r=false python=false" README.md
