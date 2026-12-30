@@ -1,6 +1,6 @@
-state_of <- function(..., seconds = 0L) {
+state_of <- function(..., seconds = 0L, lowest = Inf) {
   event <- utils::modifyList(list(label = "a.gen", number = 1L, count = 1L), list(...))
-  return(list(event = event, since = Sys.time() - seconds))
+  return(list(event = event, since = Sys.time() - seconds, lowest = lowest))
 }
 
 test_that("the bar says what is being done and counts the time itself", {
@@ -12,8 +12,8 @@ test_that("the bar says what is being done and counts the time itself", {
     "simulating 2 of 5, batch 3 of 34: a.gen"
   )
   expect_identical(
-    as_progress(state_of(stage = "training", done = 1200L, loss = 0.12345, seconds = 250L), 3600L),
-    "training, step 1200, 4 min 10 s of at most 1 h, loss 0.123: a.gen"
+    as_progress(state_of(stage = "training", done = 1200L, loss = -0.5, seconds = 250L, lowest = -0.8), 3600L),
+    "training, step 1200, 4 min 10 s of at most 1 h, loss 0.607, lowest 0.449: a.gen"
   )
   expect_identical(
     as_progress(state_of(stage = "training", done = 0L), NULL), "training, step 0, 0 s: a.gen"
@@ -46,6 +46,24 @@ test_that("the bar follows each event, and the clock in between", {
   expect_identical(drawn$bar[1L], "training, step 7, 0 s of at most 1 min: a.gen")
   expect_match(drawn$bar[2L], "step 7, [1-9] s of", fixed = FALSE)
   expect_length(drawn$bar, 2L)
+})
+
+test_that("the lowest loss so far is shown, for each model, and that of the network kept", {
+  drawn <- new.env()
+  local_mocked_bindings(
+    cli_progress_bar = function(...) "bar",
+    cli_progress_update = function(id, extra, ...) assign(id, extra$text, envir = drawn), .package = "cli"
+  )
+  progress <- show_progress(NULL, dynamic = TRUE)
+  event <- function(stage, loss, number = 1L) {
+    return(list(label = "a.gen", stage = stage, done = 1L, elapsed = 0L, number = number, count = 2L, loss = loss))
+  }
+  suppressMessages(progress$event(event("training", -0.8)))
+  progress$event(event("training", 0.5))
+  expect_match(drawn$bar, "loss 1.65, lowest 0.449", fixed = TRUE)
+  expect_message(progress$event(event("trained", -0.8)), "lowest loss, 0.449", fixed = TRUE)
+  progress$event(event("training", 0.5, number = 2L))
+  expect_match(drawn$bar, "loss 1.65, lowest 1.65", fixed = TRUE)
 })
 
 test_that("a run that is continued shows the time spent before", {

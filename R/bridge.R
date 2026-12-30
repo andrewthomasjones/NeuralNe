@@ -157,6 +157,9 @@ check_format <- function(answer, call) {
 }
 
 warn_from_python <- function(warning, call) {
+  # R prints the call before the warning and cuts a long one off, which looks like a cut-off message.
+  call <- if (is.environment(call)) rlang::frame_call(call) else call
+  call <- if (rlang::is_call_simple(call)) call[1L]
   label <- if (length(warning$label) && nzchar(warning$label)) paste0(warning$label, ": ")
   cli::cli_warn(
     as_text(paste0(label, warning$message)),

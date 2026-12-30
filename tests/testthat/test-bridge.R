@@ -71,6 +71,21 @@ test_that("no answer from Python is an error that says why", {
   )
 })
 
+test_that("a warning names the function, without arguments for R to cut off", {
+  user_function <- function(files) call_python("warn")
+  local_stand_in()
+  seen <- new.env()
+  note <- function(warning) {
+    seen$given <- c(seen$given, list(warning))
+    return(rlang::cnd_muffle(warning))
+  }
+  withCallingHandlers(user_function("a long name"), NeuralNe_warning = note)
+  withCallingHandlers(do.call(user_function, list("a long name")), NeuralNe_warning = note)
+  expect_length(seen$given, 4L)
+  expect_identical(conditionCall(seen$given[[1L]]), quote(user_function()))
+  expect_null(conditionCall(seen$given[[3L]])) # its call holds the whole function
+})
+
 test_that("Python is stopped when the call is interrupted", {
   skip_on_cran()
   local_stand_in()

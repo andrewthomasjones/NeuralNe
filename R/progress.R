@@ -30,6 +30,7 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
     }
     if (stage != state$stage) {
       state$elapsed <- 0.0
+      state$lowest <- Inf
       state$stage <- stage
       state$since <- Sys.time()
       say_stage(event, dynamic)
@@ -37,6 +38,9 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
     if (!is.null(event$elapsed)) {
       state$elapsed <- as.numeric(event$elapsed) # with the time before an interruption
       state$since <- Sys.time() - state$elapsed
+    }
+    if (!is.null(event$loss)) {
+      state$lowest <- min(state$lowest, as.numeric(event$loss)) # of this run, if it continues another
     }
     state$event <- event
     return(wait())
@@ -52,11 +56,18 @@ each_up_to <- function(max_time) {
 # The lines that stay on the screen.
 say_stage <- function(event, dynamic) {
   if (event$stage == "trained") {
-    cli::cli_inform(c(v = "{event$label}: trained in {as_duration(event$elapsed)} ({event$done} steps)."))
+    cli::cli_inform(c(
+      v = "{event$label}: trained in {as_duration(event$elapsed)} ({event$done} steps{which_kept(event$loss)})."
+    ))
   } else if (!dynamic) {
     cli::cli_inform(c(i = "{event$label}: {event$stage}."))
   }
   return(invisible(NULL))
+}
+
+# At the end Python gives the lowest loss, which is that of the network it keeps.
+which_kept <- function(loss) {
+  return(if (is.null(loss)) "" else paste0("; kept the network with the lowest loss, ", as_loss(loss)))
 }
 
 # What the bar says now. The name comes last, as a long one is cut off at the edge of the screen.
@@ -70,12 +81,17 @@ as_progress <- function(state, max_time) {
     training = paste0(
       ", step ", event$done, ", ", as_duration(spent),
       if (is.numeric(max_time) && is.finite(max_time)) paste(" of at most", as_duration(max_time)),
-      if (!is.null(event$loss)) paste0(", loss ", format(round(as.numeric(event$loss), 3L), nsmall = 3L))
+      if (!is.null(event$loss)) paste0(", loss ", as_loss(event$loss), ", lowest ", as_loss(state$lowest))
     ),
     trained = ", testing the model"
   )
   doing <- if (event$stage == "simulating") "simulating" else "training"
   return(paste0(doing, place, detail, ": ", event$label))
+}
+
+# The loss as text. Python's is the mean of -log(density), often below 0, so it is shown without the log.
+as_loss <- function(loss) {
+  return(format(signif(exp(as.numeric(loss)), 3L)))
 }
 
 # Seconds as text, such as "1 h 5 min".
