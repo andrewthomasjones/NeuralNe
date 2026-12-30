@@ -277,18 +277,19 @@ check_space <- function(home, needed, call) {
   return(invisible(NULL))
 }
 
+# Python code that fails if the packages with compiled parts can't be loaded, whatever is installed.
+python_sums <- "import torch, msprime; assert float((torch.eye(3) @ torch.eye(3)).sum()) == 3"
+
 # Check that the new Python works, and that it and this package understand each other.
 test_install <- function(python, call) {
-  sums <- "import torch, msprime; assert float((torch.eye(3) @ torch.eye(3)).sum()) == 3"
-  for (arguments in list(c("-c", sums), c("-m", "neuralne", "--version"))) {
-    out <- processx::run(python, c("-I", "-X", "utf8", arguments), error_on_status = FALSE, env = python_environment())
+  for (arguments in list(c("-c", python_sums), c("-m", "neuralne", "--version"))) {
+    out <- run_python(python, arguments, ours = TRUE)
     if (!identical(out$status, 0L)) {
-      said <- utils::tail(strsplit(trimws(out$stderr), "\r?\n")[[1L]], 1L)
+      said <- last_line(out$stderr)
       abort_neuralne("install", c("The new install does not work, so it was removed.", as_lines(said)), call = call)
     }
   }
-  theirs <- sub("^.*message format ([0-9]+).*$", "\\1", trimws(out$stdout))
-  if (!identical(theirs, as.character(message_format))) {
+  if (!speaks_our_format(out$stdout)) {
     abort_neuralne("install", c(
       "This version of {.pkg neuralne} does not work with this version of NeuralNe, so it was removed.",
       i = "Update NeuralNe, or leave out {.arg version}."

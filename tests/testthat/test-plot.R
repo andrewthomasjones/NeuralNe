@@ -1,0 +1,101 @@
+# Building a plot opens a device, which would otherwise write Rplots.pdf here.
+withr::local_pdf(NULL, .local_envir = testthat::teardown_env())
+
+test_that("the curve is the posterior between the limits of the prior", {
+  mixture <- data.frame(weight = c(0.25, 0.75), mean = c(2.0, 2.5), sd = c(0.25, 0.125))
+  shape <- posterior_curve(mixture, c(10.0, 1000.0), points = 5L)
+  expect_equal(shape$ne, 10.0^c(1.0, 1.5, 2.0, 2.5, 3.0), tolerance = 1e-12)
+  at <- c(1.0, 1.5, 2.0, 2.5, 3.0)
+  expect_equal(shape$density, 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125), tolerance = 1e-12)
+})
+
+test_that("each estimate is drawn with its name, its median and its intervals", {
+  drawn <- plot(estimates())
+  expect_s3_class(drawn, "ggplot")
+  lines <- ggplot2::layer_data(drawn, 4L)
+  # The first estimate is on top. Wider intervals come first and are thinner.
+  expect_identical(lines$y, c(2.0, 1.0, 2.0, 1.0))
+  expect_equal(10.0^lines$x, c(12.74, 20.5, 47.25, 60.0), tolerance = 1e-12)
+  expect_equal(10.0^lines$xend, c(1431.2, 300.0, 336.9, 100.5), tolerance = 1e-12)
+  expect_lt(lines$linewidth[1L], lines$linewidth[3L])
+  points <- ggplot2::layer_data(drawn, 5L)
+  expect_equal(10.0^points$x, c(125.55, 80.0), tolerance = 1e-12)
+  expect_identical(as.numeric(points$y), c(2.0, 1.0))
+  axis <- drawn$scales$get_scales("y")
+  expect_identical(as.numeric(axis$breaks), c(2.0, 1.0))
+  expect_identical(axis$labels, c("north.gen, population 2", "a.gen, b.gen"))
+  expect_identical(axis$secondary.axis$labels, c("126\n12.7 to 1,430", "80\n20.5 to 300"))
+  expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
+})
+
+test_that("curves end at their own prior, and are darker inside the interval", {
+  result <- estimates()
+  result$mixtures$sd <- 0.5 # wide enough to reach every limit
+  result$models[[2L]]$settings$prior <- c(20.0, 500.0)
+  result$estimates$lower_99.5[2L] <- 50.0
+  result$estimates$upper_99.5[2L] <- 120.0
+  drawn <- plot(result)
+  whole <- ggplot2::layer_data(drawn, 1L)
+  dark <- ggplot2::layer_data(drawn, 2L)
+  of <- function(table, row) range(10.0^table$x[table$group == row])
+  first <- unique(whole$group[whole$ymin == 2.0])
+  second <- unique(whole$group[whole$ymin == 1.0])
+  expect_equal(of(whole, first), c(10.0, 2000.0), tolerance = 1e-12)
+  expect_equal(of(whole, second), c(20.0, 500.0), tolerance = 1e-12)
+  expect_identical(drawn$scales$get_scales("x")$limits, log10(c(10.0, 2000.0)))
+  expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
+  expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)
+})
+
+test_that("an estimate is drawn without a curve if all of its posterior is beyond the prior", {
+  result <- estimates()
+  result$estimates$above_prior[1L] <- 1.0 - 1e-10
+  expect_identical(unique(as.numeric(ggplot2::layer_data(plot(result), 1L)$ymin)), 1.0)
+  result$estimates$above_prior[2L] <- 1.0
+  drawn <- plot(result)
+  expect_length(drawn$layers, 2L)
+  expect_identical(nrow(ggplot2::layer_data(drawn, 2L)), 2L)
+})
+
+test_that("a model's losses are drawn as the progress shows them", {
+  model <- estimates()$models[[1L]]
+  model$history$training_loss[1L] <- NaN
+  drawn <- plot(model)
+  expect_equal(drawn$data$loss, exp(c(1.5, 1.25, 1.0)), tolerance = 1e-12)
+  expect_identical(drawn$data$step, c(10.0, 20.0, 20.0))
+  expect_identical(as.character(drawn$data$kind), c("Validation data", "Validation data", "Training data"))
+  expect_no_warning(ggplot2::ggplot_build(drawn))
+  model$history$loss <- NaN
+  expect_error(plot(model), "no record", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("bars of many intervals stay within a range of widths", {
+  result <- estimates()
+  for (level in c("10", "20", "30", "40")) {
+    result$estimates[[paste0("lower_", level)]] <- 70.0
+    result$estimates[[paste0("upper_", level)]] <- 90.0
+  }
+  widths <- unique(ggplot2::layer_data(plot(result), 4L)$linewidth)
+  expect_length(widths, 6L)
+  expect_identical(range(widths), c(1.4, 3.2))
+})
+
+test_that("a model with one check is drawn without a message", {
+  model <- estimates()$models[[1L]]
+  model$history <- model$history[1L, ]
+  drawn <- plot(model)
+  expect_no_message(ggplot2::ggplotGrob(drawn))
+  expect_identical(nrow(ggplot2::layer_data(drawn, 2L)), 2L)
+})
+
+test_that("long names take several lines", {
+  shown <- wrapped(c("a.gen", "upper_lake_2024.gen, population 12"))
+  expect_identical(shown, c("a.gen", "upper_lake_2024.gen,\npopulation 12"))
+  long <- "White_shark_eastern_Australia_2010_to_2023_filtered.gen"
+  expect_identical(wrapped(long), "White_shark_eastern_\nAustralia_2010_to_2023_\nfiltered.gen")
+})
+
+test_that("numbers on the axes are written out", {
+  expect_identical(as_plain_each(c(100000.0, 0.5, NA)), c("100,000", "0.5", ""))
+  expect_identical(log_breaks(c(10.0, 2000.0)), c(10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0))
+})
