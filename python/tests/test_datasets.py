@@ -381,9 +381,10 @@ def test_damage_is_seen_in_a_single_individual_with_any_line_ends(tmp_path, newl
         load_datasets(path)
 
 
-def test_haploid_data_with_missing_genotypes_are_not_called_damaged(tmp_path):
+@pytest.mark.parametrize("title", ["t", "Pop genetics"])
+def test_haploid_data_with_missing_genotypes_are_not_called_damaged(tmp_path, title):
     path = tmp_path / "a.gen"
-    path.write_text("t\n1001, 1002\nPop\na , 00 01\n2002 , 02 01\n")
+    path.write_text(f"{title}\n1001, 1002\nPop\na , 00 01\n2002 , 02 01\n")
     with pytest.raises(ValueError, match="haploid data can't be used"):
         load_datasets(path)
 
@@ -391,7 +392,7 @@ def test_haploid_data_with_missing_genotypes_are_not_called_damaged(tmp_path):
 def test_another_mistake_is_not_taken_for_damaged_genotypes(tmp_path):
     path = tmp_path / "a.gen"
     path.write_text("t\nL1\nL2\nPop\na , 0102\nb , 00 0102\n")
-    with pytest.raises(ValueError, match=r":5: 1 genotypes for 2 loci"):
+    with pytest.raises(ValueError, match=r":5: 1 genotypes for 2 loci$"):
         load_datasets(path)
 
 

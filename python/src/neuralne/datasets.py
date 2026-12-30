@@ -233,7 +233,7 @@ def _has_diploid(text: str) -> bool:
     Returns:
         True if one has. Names of loci and individuals don't count.
     """
-    lines = iter(text.splitlines())
+    lines = iter(text.splitlines()[1:])  # without the title, which may be anything
     for line in lines:
         if re.fullmatch(r"\s*pop(\s.*)?", line, re.IGNORECASE):
             break
