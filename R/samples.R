@@ -56,7 +56,8 @@ read_genepop <- function(path, markers = "auto") {
 #' @param maf Lowest frequency of a locus's rarer allele: by default 0.05 for
 #'   SNPs.
 #' @param seed Seed of the simulation, a whole number from 0 to 2147483647. R's
-#'   own random numbers are neither used nor changed.
+#'   own random numbers are neither used nor changed. 1000003 and 1000033 are
+#'   kept for testing models, and refused.
 #' @return A list of class `ne_samples`, as [read_genepop()] gives, and in it
 #'   also `ne`, the size asked for, and `realized_ne`, the Ne of the population
 #'   that was simulated, which is what an estimate should recover. If a file is

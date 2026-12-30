@@ -50,7 +50,8 @@ highest number to draw it from.}
 SNPs.}
 
 \item{seed}{Seed of the simulation, a whole number from 0 to 2147483647. R's
-own random numbers are neither used nor changed.}
+own random numbers are neither used nor changed. 1000003 and 1000033 are
+kept for testing models, and refused.}
 }
 \value{
 A list of class \code{ne_samples}, as \code{\link[=read_genepop]{read_genepop()}} gives, and in it
