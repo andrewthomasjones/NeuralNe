@@ -208,3 +208,45 @@ test_that("a file that is not a program is an error that names it", {
   withr::local_options(NeuralNe.python = own)
   expect_error(call_python("echo"), "mine.*can't be run", class = "NeuralNe_error_no_python")
 })
+
+test_that("an error for lack of a function or an argument says which package to update", {
+  local_stand_in()
+  local_mocked_bindings(python_release = "0.1.0a2")
+  ask <- function(version, message, code = "invalid_input") {
+    return(expect_error(
+      call_python("unknown", list(version = version, message = message, code = code)), class = "NeuralNe_error"
+    ))
+  }
+  unknown <- c(
+    "no function 'write_genepop': choose from estimate_ne", "missing a required argument: 'new' (from A to B)",
+    "got an unexpected keyword argument 'check' (from A to B)",
+    "TrainingOptions.__init__() got an unexpected keyword argument 'new' (from A to B)"
+  )
+  for (message in unknown) {
+    old <- ask("0.1.0a1", message)
+    expect_s3_class(old, "NeuralNe_error_version_mismatch")
+    expect_match(conditionMessage(old), "0.1.0a1 is too old", fixed = TRUE)
+    expect_match(conditionMessage(old), "install_neuralne()", fixed = TRUE)
+    expect_match(gsub("\\s+", " ", conditionMessage(old)), message, fixed = TRUE)
+  }
+  new <- ask("0.1.0", unknown[1L])
+  expect_s3_class(new, "NeuralNe_error_version_mismatch")
+  expect_match(conditionMessage(new), "0.1.0 is too new", fixed = TRUE)
+  expect_match(conditionMessage(new), "Update the R package", fixed = TRUE)
+
+  # Any other error is as it was, and so is this one where the versions fit or can't be compared.
+  expect_s3_class(ask("0.1.0a1", "ne must be above 1"), "NeuralNe_error_invalid_input")
+  expect_s3_class(ask("0.1.0a1", unknown[1L], "internal"), "NeuralNe_error_internal")
+  expect_s3_class(ask("0.1.0a2", unknown[1L]), "NeuralNe_error_invalid_input")
+  expect_s3_class(ask("0.1.0a1.dev3", unknown[1L]), "NeuralNe_error_invalid_input")
+})
+
+test_that("versions of the Python package are put in order", {
+  ordered <- c("0.1.0a1", "0.1.0a2", "0.1.0a10", "0.1.0b1", "0.1.0rc1", "0.1.0", "0.1.1a1", "0.2.0", "0.10.0")
+  for (i in seq_along(ordered)) {
+    expect_identical(
+      vapply(ordered, is_older, logical(1L), than = ordered[i], USE.NAMES = FALSE), seq_along(ordered) < i
+    )
+  }
+  expect_false(is_older("0.0.1.dev1", "0.1.0"))
+})

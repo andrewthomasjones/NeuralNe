@@ -50,6 +50,11 @@ switch(
     value[[1L]]$directory <- paste(readLines(arguments[2L]), collapse = "")
     send(list(ok = TRUE, value = value))
   },
+  unknown = {
+    # A Python package of another version, which doesn't know what it is asked for.
+    send(list(version = given$version, ok = FALSE, error = list(code = given$code, message = given$message)))
+    quit(status = 1L)
+  },
   old = send(list(format = 0L, ok = TRUE, value = 1L)),
   new = send(list(format = 2L, ok = TRUE, value = 1L)),
   no_package = {

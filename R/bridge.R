@@ -38,6 +38,7 @@ call_python <- function(
     warn_from_python(warning, call)
   }
   if (!isTRUE(answer$ok)) {
+    check_version(answer, call)
     abort_from_python(answer$error, files[["log"]], call)
   }
   unlink(folder, recursive = TRUE)
@@ -168,6 +169,8 @@ stop_python <- function(process) {
   return(invisible(NULL))
 }
 
+update_hint <- "Run {.run NeuralNe::install_neuralne()}, or update {.pkg neuralne} in a Python of your own."
+
 check_format <- function(answer, call) {
   if (identical(as.numeric(answer$format), as.numeric(message_format))) {
     return(invisible(NULL))
@@ -175,10 +178,51 @@ check_format <- function(answer, call) {
   if (isTRUE(answer$format > message_format)) {
     remedy <- "Update the R package NeuralNe."
   } else {
-    remedy <- "Run {.run NeuralNe::install_neuralne()}, or update {.pkg neuralne} in a Python of your own."
+    remedy <- update_hint
   }
   versions <- "NeuralNe {utils::packageVersion('NeuralNe')} and the Python package {.pkg neuralne} {answer$version}"
   return(abort_neuralne("version_mismatch", c(paste(versions, "can't work together."), i = remedy), call))
+}
+
+# An error because the Python package is too old to have a function or an argument, or too new.
+check_version <- function(answer, call) {
+  unknown <- "^no function '|unexpected keyword argument '|^missing a required argument"
+  if (!identical(answer$error$code, "invalid_input") || !grepl(unknown, answer$error$message)) {
+    return(invisible(NULL))
+  }
+  if (is_older(answer$version, python_release)) {
+    problem <- "too old"
+    remedy <- update_hint
+  } else if (is_older(python_release, answer$version)) {
+    problem <- "too new"
+    remedy <- "Update the R package NeuralNe."
+  } else {
+    return(invisible(NULL))
+  }
+  return(abort_neuralne("version_mismatch", c(
+    paste0(
+      "{.pkg neuralne} {answer$version} is ", problem,
+      " for this: this version of NeuralNe is made for {python_release}."
+    ),
+    x = as_text(answer$error$message), i = remedy
+  ), call))
+}
+
+# Whether one version of the Python package comes before another. Not known of a version with more to it,
+# such as 0.1.0.dev1, which only a developer has.
+is_older <- function(version, than) {
+  versions <- lapply(c(version, than), as_version)
+  return(!any(vapply(versions, is.null, logical(1L))) && versions[[1L]] < versions[[2L]])
+}
+
+# A Python version in the numbers that R compares: 0.1.0a2 comes before 0.1.0b1, 0.1.0rc1 and 0.1.0.
+as_version <- function(text) {
+  parts <- regmatches(text, regexec("^([0-9]+(?:\\.[0-9]+)*)(?:(a|b|rc)([0-9]+))?$", text, perl = TRUE))[[1L]]
+  if (length(parts) == 0L) {
+    return(NULL)
+  }
+  stage <- if (nzchar(parts[3L])) c(match(parts[3L], c("a", "b", "rc")), parts[4L]) else c("4", "0")
+  return(numeric_version(paste(c(parts[2L], stage), collapse = ".")))
 }
 
 warn_from_python <- function(warning, call) {
