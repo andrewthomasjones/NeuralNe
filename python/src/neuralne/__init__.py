@@ -6,8 +6,8 @@
 A network trained on data simulated from the prior gives an approximation of the posterior of Ne
 (Papamakarios & Murray 2016; Min et al. 2026 for population genetics).
 
-`estimate_ne` goes from genepop files to estimates. `train_ne_model`, `check_data` and
-`simulate_pop` do its parts separately.
+`estimate_ne` goes from genepop files to estimates. `read_genepop`, `train_ne_model`, `check_data`
+and `simulate_pop` do its parts separately.
 """
 
 import logging
@@ -34,6 +34,7 @@ _HOMES = {
     "clear_cache": "cache",
     "check_data": "api",
     "estimate_ne": "api",
+    "read_genepop": "api",
     "simulate_pop": "api",
     "train_ne_model": "api",
     "TrainingOptions": "settings",
@@ -41,6 +42,7 @@ _HOMES = {
     "NeInterval": "results",
     "NeModel": "results",
     "NeWarning": "events",
+    "PopSamples": "results",
     "Progress": "events",
     "SimulatedPop": "results",
 }
