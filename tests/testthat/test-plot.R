@@ -1,3 +1,6 @@
+# Building a plot opens a device, which would otherwise write Rplots.pdf here.
+withr::local_pdf(NULL, .local_envir = testthat::teardown_env())
+
 test_that("the curve is the posterior between the limits of the prior", {
   mixture <- data.frame(weight = c(0.25, 0.75), mean = c(2.0, 2.5), sd = c(0.25, 0.125))
   shape <- posterior_curve(mixture, c(10.0, 1000.0), points = 5L)
