@@ -7,7 +7,20 @@ import neuralne
 DESCRIPTION = Path(__file__).parents[2] / "DESCRIPTION"
 
 
+def numbers(version):
+    return tuple(int(number) for number in version.split("."))
+
+
 def test_the_r_package_has_the_same_version():
-    """Both are released together; in between, R ends a version in .9000 and Python in .dev0."""
+    """Releases go out together; in between, R ends in .9000 and Python in .dev0.
+
+    An early release of Python alone, such as 0.1.0a1, comes before the release that R is heading
+    for, so its numbers are never behind R's.
+    """
     (r_version,) = re.findall(r"^Version: (.+)$", DESCRIPTION.read_text("utf-8"), re.MULTILINE)
-    assert re.sub(r"\.9000$", ".dev0", r_version) == neuralne.__version__
+    early = re.fullmatch(r"([\d.]+)(?:a|b|rc)\d+", neuralne.__version__)
+    if early:
+        assert r_version.endswith(".9000")
+        assert numbers(early[1]) >= numbers(r_version.removesuffix(".9000"))
+    else:
+        assert re.sub(r"\.9000$", ".dev0", r_version) == neuralne.__version__
