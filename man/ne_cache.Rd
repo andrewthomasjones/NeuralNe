@@ -25,7 +25,7 @@ ne_cache_clear(
 }
 \value{
 \code{ne_cache_models()} returns a data frame with a row for each model,
-oldest first: its \code{directory}, when it was \code{created}, what it was trained
+oldest first: its \code{directory}, when it was \code{created} (in UTC), what it was trained
 for, the \code{stop_reason} of its training, and its size in \code{bytes}. A setting
 with several values, such as \code{sample_sizes}, is text with commas between
 them. \code{ne_cache_size()} returns the bytes used by each kind, a named
@@ -33,11 +33,12 @@ vector. \code{ne_cache_clear()} returns the bytes freed, invisibly.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-Trained models are kept to be used again. So are, for a while, simulations
-and the state of unfinished training, which only save time if a run is
-repeated. Whenever \code{\link[=estimate_ne]{estimate_ne()}} or \code{\link[=train_ne_model]{train_ne_model()}} looks for a model,
-those not used for 30 days are deleted, and with them everything of that age
-that another version of NeuralNe left and this one can't use.
+Trained models are kept until you delete them. Simulations and the state of
+unfinished training only save time if a run is repeated, so they are kept
+for 30 days after they were last written. So is everything, models too, that
+was left by a version of NeuralNe whose files this one can't use. What is
+older is deleted whenever \code{\link[=estimate_ne]{estimate_ne()}} or \code{\link[=train_ne_model]{train_ne_model()}} looks for a
+model.
 }
 \details{
 \code{ne_cache_models()} lists the trained models. Those made by a version of

@@ -62,7 +62,8 @@ default 0.05 for SNPs, and no filter for microsatellites.}
 
 \item{n}{Datasets to simulate.}
 
-\item{seed}{Seed of the simulations, a whole number from 0 to 2147483647.}
+\item{seed}{Seed of the simulations, a whole number from 0 to 2147483647.
+1000003 and 1000033 are kept for testing models, and refused.}
 }
 \value{
 A data frame with a row for each statistic of each dataset: the

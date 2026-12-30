@@ -43,7 +43,7 @@ train_ne_model <- function(
 print.ne_model <- function(x, ...) {
   asked <- x$settings
   sizes <- toString(asked$sample_sizes)
-  # The network kept is that of the lowest loss.
+  # How long it trained, which can be longer than it took to reach the network that was kept.
   steps <- if (nrow(x$history)) max(x$history$step) else 0L
   cat("A model trained to estimate Ne\n")
   shown <- c(

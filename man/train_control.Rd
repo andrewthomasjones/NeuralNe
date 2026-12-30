@@ -59,7 +59,8 @@ are used.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-How the network is trained, for the \code{training} argument of \code{\link[=estimate_ne]{estimate_ne()}}.
+How the network is trained, for the \code{training} argument of \code{\link[=estimate_ne]{estimate_ne()}}
+and \code{\link[=train_ne_model]{train_ne_model()}}.
 The defaults suit most data.
 }
 \examples{

@@ -24,7 +24,7 @@ test_that("a model prints as a few lines", {
     directory = "m1", reused = FALSE, stop_reason = "max_time", calibration = list(rmse = 0.5),
     settings = list(
       sample_sizes = list(30L, 25L), generations = list(0L, 4L), n_loci = 500L, markers = "snps",
-      prior = list(10L, 100000L)
+      prior = list(10.0, 100000.0)
     ),
     history = list(step = list(100L, 146L), loss = list(1.5, 1.25))
   ))

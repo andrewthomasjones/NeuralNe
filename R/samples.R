@@ -12,8 +12,11 @@
 #'   - `genotypes`: a list with an array for each population in the file, of
 #'     whole numbers by individual, locus and copy: the codes of the alleles,
 #'     `NA` where missing.
+#'   - `individuals`: a list with their names, for each population.
+#'   - `loci`: their names.
 #'   - `markers`: `"snps"` or `"microsatellites"`.
-#'   - `generations`: when each sample was taken, if known.
+#'   - `generations`: when each sample was taken. Always empty here, as a
+#'     genepop file does not say; [simulate_pop()] fills it.
 #'   - `path`: the file.
 #' @seealso [simulate_pop()] to make a file to try.
 #' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
@@ -45,7 +48,9 @@ read_genepop <- function(path, markers = "auto") {
 #'   parents, `"II"` if not.
 #' @param markers What to simulate: `"snps"`, or `"microsatellites"`, whose
 #'   number of alleles is left to chance.
-#' @param missing_rate Chance that a genotype is missing.
+#' @param missing_rate Chance that a genotype is missing. A SNP missing in more
+#'   than half of a sample is replaced by another, so with high rates the
+#'   simulated data miss somewhat less than this.
 #' @param linkage `"unlinked"`, the number of chromosomes, or the lowest and
 #'   highest number to draw it from.
 #' @param maf Lowest frequency of a locus's rarer allele: by default 0.05 for
@@ -113,9 +118,11 @@ as_marker_name <- function(markers) {
 #' @export
 print.ne_samples <- function(x, ...) {
   sizes <- lengths(x$individuals)
+  markers <- as_marker_name(x$markers)
   cat(
-    length(x$loci), " ", as_marker_name(x$markers), " in ", length(sizes),
-    if (length(sizes) == 1L) " sample of " else " samples of ", toString(sizes), " individuals\n", sep = ""
+    length(x$loci), " ", if (length(x$loci) == 1L) sub("s$", "", markers) else markers, " in ", length(sizes),
+    if (length(sizes) == 1L) " sample of " else " samples of ", toString(sizes),
+    if (identical(sizes, 1L)) " individual\n" else " individuals\n", sep = ""
   )
   if (length(x$generations)) {
     cat("Generations: ", toString(x$generations), "\n", sep = "")

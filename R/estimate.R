@@ -60,8 +60,9 @@
 #'   the data? `FALSE` trains again.
 #' @param cache_dir Folder for models and simulations: by default
 #'   [ne_cache_dir()].
-#' @param model Trained models to use in place of training: the `models` of an
-#'   earlier result, or the folders they are in. Give one for everything, or one
+#' @param model Trained models to use in place of training: those of
+#'   [train_ne_model()], the `models` of an earlier result, or the folders they
+#'   are in. Give one for everything, or one
 #'   for each estimate. Settings that describe training are then checked, but
 #'   not used.
 #' @param verbose Show progress?
@@ -134,7 +135,8 @@ say_reused <- function(result) {
 #' Options for training a model
 #'
 #' **AI-written draft, awaiting review.**
-#' How the network is trained, for the `training` argument of [estimate_ne()].
+#' How the network is trained, for the `training` argument of [estimate_ne()]
+#' and [train_ne_model()].
 #' The defaults suit most data.
 #'
 #' @param network Network size: `"small"`, `"default"` or `"large"`.

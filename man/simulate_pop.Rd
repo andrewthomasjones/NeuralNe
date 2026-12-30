@@ -39,7 +39,9 @@ parents, \code{"II"} if not.}
 \item{markers}{What to simulate: \code{"snps"}, or \code{"microsatellites"}, whose
 number of alleles is left to chance.}
 
-\item{missing_rate}{Chance that a genotype is missing.}
+\item{missing_rate}{Chance that a genotype is missing. A SNP missing in more
+than half of a sample is replaced by another, so with high rates the
+simulated data miss somewhat less than this.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, or the lowest and
 highest number to draw it from.}

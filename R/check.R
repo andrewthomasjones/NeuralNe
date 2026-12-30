@@ -13,6 +13,7 @@
 #' @inheritParams estimate_ne
 #' @param n Datasets to simulate.
 #' @param seed Seed of the simulations, a whole number from 0 to 2147483647.
+#'   1000003 and 1000033 are kept for testing models, and refused.
 #' @return A data frame with a row for each statistic of each dataset: the
 #'   `dataset`, the `population` (its number in the file, or `NA` for samples
 #'   over time), the `statistic`, its `observed` value, the 1, 5, 50, 95 and

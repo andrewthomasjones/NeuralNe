@@ -60,3 +60,9 @@ test_that("a large size is written out", {
   large <- new_ne_samples(list(ne = 100000L, realized_ne = 99999.96, markers = "snps"))
   expect_output(print(large), "Ne 100,000, realized as 100,000")
 })
+
+test_that("one of anything is written in the singular", {
+  single <- function(markers) new_ne_samples(list(individuals = list(list("i")), loci = list("x"), markers = markers))
+  expect_output(print(single("snps")), "^1 SNP in 1 sample of 1 individual$")
+  expect_output(print(single("microsatellites")), "^1 microsatellite in 1 sample of 1 individual$")
+})

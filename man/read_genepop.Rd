@@ -20,8 +20,11 @@ A list of class \code{ne_samples}:
 \item \code{genotypes}: a list with an array for each population in the file, of
 whole numbers by individual, locus and copy: the codes of the alleles,
 \code{NA} where missing.
+\item \code{individuals}: a list with their names, for each population.
+\item \code{loci}: their names.
 \item \code{markers}: \code{"snps"} or \code{"microsatellites"}.
-\item \code{generations}: when each sample was taken, if known.
+\item \code{generations}: when each sample was taken. Always empty here, as a
+genepop file does not say; \code{\link[=simulate_pop]{simulate_pop()}} fills it.
 \item \code{path}: the file.
 }
 }

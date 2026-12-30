@@ -21,11 +21,12 @@ ne_cache_dir <- function() {
 #' See and clear what NeuralNe keeps
 #'
 #' **AI-written draft, awaiting review.**
-#' Trained models are kept to be used again. So are, for a while, simulations
-#' and the state of unfinished training, which only save time if a run is
-#' repeated. Whenever [estimate_ne()] or [train_ne_model()] looks for a model,
-#' those not used for 30 days are deleted, and with them everything of that age
-#' that another version of NeuralNe left and this one can't use.
+#' Trained models are kept until you delete them. Simulations and the state of
+#' unfinished training only save time if a run is repeated, so they are kept
+#' for 30 days after they were last written. So is everything, models too, that
+#' was left by a version of NeuralNe whose files this one can't use. What is
+#' older is deleted whenever [estimate_ne()] or [train_ne_model()] looks for a
+#' model.
 #'
 #' `ne_cache_models()` lists the trained models. Those made by a version of
 #' NeuralNe whose simulations or networks differ are left out, as they are not
@@ -38,7 +39,7 @@ ne_cache_dir <- function() {
 #' @param what What to delete: any of `"models"`, `"simulations"` and
 #'   `"checkpoints"` (unfinished training).
 #' @return `ne_cache_models()` returns a data frame with a row for each model,
-#'   oldest first: its `directory`, when it was `created`, what it was trained
+#'   oldest first: its `directory`, when it was `created` (in UTC), what it was trained
 #'   for, the `stop_reason` of its training, and its size in `bytes`. A setting
 #'   with several values, such as `sample_sizes`, is text with commas between
 #'   them. `ne_cache_size()` returns the bytes used by each kind, a named
