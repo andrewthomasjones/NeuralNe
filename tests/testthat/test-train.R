@@ -43,7 +43,12 @@ test_that("a model is loaded from its folder", {
   expect_identical(diagnostics(model)$kept_step, 10.0)
   expect_identical(basename(model_folders(model)), "m1")
   folder <- file.path("~", "m1")
-  expect_identical(request_of(load_ne_model(folder)), list(directory = path.expand(folder)))
+  full <- normalizePath(path.expand(folder), mustWork = FALSE)
+  expect_identical(request_of(load_ne_model(folder)), list(directory = full))
+  here <- withr::local_tempdir()
+  dir.create(file.path(here, "m2"))
+  sent <- withr::with_dir(here, request_of(load_ne_model("m2")))
+  expect_identical(sent$directory, normalizePath(file.path(here, "m2")))
   for (wrong in list(c("a", "b"), "", NULL, model)) {
     expect_error(load_ne_model(wrong), "one folder", class = "NeuralNe_error_invalid_input")
   }

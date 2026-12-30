@@ -14,8 +14,8 @@ packages, whether it \code{works}, the \code{problem} if not, and \code{cache_di
 \description{
 \strong{AI-written draft, awaiting review.}
 Shows the versions of NeuralNe and of its 'Python' package, which 'Python' is
-used and whether it works, and where models are kept. Nothing is installed or
-changed. Include what it shows when you report a problem.
+used, whether it works and whether it should be updated, and where models are
+kept. Nothing is installed or changed. Include what it shows when you report a problem.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}

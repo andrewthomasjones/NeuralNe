@@ -20,7 +20,7 @@
 #' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
 #' \donttest{
 #' # Far too short a training for real data, which takes some minutes or more
-#' models <- train_ne_model(file, max_time = 10, cache_dir = tempfile())
+#' models <- train_ne_model(file, max_time = 5, cache_dir = tempfile())
 #' estimate_ne(file, model = models)
 #' }
 #' @export
@@ -66,7 +66,9 @@ load_ne_model <- function(directory) {
   if (!rlang::is_string(directory) || !nzchar(directory)) {
     abort_neuralne("invalid_input", "{.arg directory} must be the path of one folder.")
   }
-  return(new_ne_model(call_python("load_model", list(directory = path.expand(directory)))))
+  # In full, so that the model is still found if the working directory changes.
+  folder <- normalizePath(path.expand(directory), mustWork = FALSE)
+  return(new_ne_model(call_python("load_model", list(directory = folder))))
 }
 
 #' @export

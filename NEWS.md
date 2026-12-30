@@ -16,4 +16,6 @@
 * `neuralne_sitrep()` shows which Python and which versions are used.
 * R 4.2 or later is needed, as by the packages that NeuralNe uses.
 * The package comes with example data, a small model trained for them and its result, which the examples use.
+* If the Python package is too old for something, the error says how to update it. `neuralne_sitrep()` also says if it
+  is older than NeuralNe is made for.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

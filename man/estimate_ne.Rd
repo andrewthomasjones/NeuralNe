@@ -165,7 +165,7 @@ estimate_ne(file, model = model)
 
 \donttest{
 # As for data of your own: this trains a model, but far too short a time
-estimate_ne(file, max_time = 10, cache_dir = tempfile())
+estimate_ne(file, max_time = 5, cache_dir = tempfile())
 }
 \dontshow{\}) # examplesIf}
 }
