@@ -6,7 +6,7 @@ import multiprocessing
 import os
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -190,14 +190,15 @@ def estimate_ne(
             if maf is not None:
                 check_maf(maf)
             ready = _matched(model, files, generations, markers, missing_cutoff)
-            tables = _check_each([_as_trained(*each) for each in ready], run.seed, progress, check)
+            planned = [_as_trained(*each) for each in ready] if check else None
+            tables = _check_each(planned, run.seed, progress) if planned else [None] * len(ready)
             estimates = _estimate_with(ready, levels)
         else:
             datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
             plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
             planned = [Simulations(dataset, plan.design, plan.prior, plan.simulator)
                        for dataset, plan in zip(datasets, plans, strict=True)]  # fmt: skip
-            tables = _check_each(planned, run.seed, progress, check)
+            tables = _check_each(planned, run.seed, progress) if check else [None] * len(plans)
             estimates = _train_each(
                 datasets, plans, run, lambda dataset, model: _estimate(dataset, model, levels)
             )
@@ -376,14 +377,20 @@ def _as_trained(dataset: Dataset, model: NeModel) -> Simulations:
 
     Returns:
         What to compare.
+
+    Raises:
+        ValueError: If this version of the package can't use the model, or can't simulate as it
+            was trained.
     """
-    simulator = {
-        name: tuple(value) if isinstance(value, list) else value
-        for name, value in model.meta["simulator"].items()
-    }
+    load_network(model.directory)  # a model that is no use is refused before the simulations
+    recorded = model.meta["simulator"]
+    if unknown := recorded.keys() - {field.name for field in fields(SimulatorConfig)}:
+        raise ValueError(f"the model in {model.directory} was trained with settings that this "
+                         f"version of the package doesn't have ({', '.join(sorted(unknown))}): "
+                         "update it, or estimate without the check")  # fmt: skip
     design = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
     prior = LogUniformPrior(**model.meta["prior"])
-    return Simulations(dataset, design, prior, SimulatorConfig(**simulator))
+    return Simulations(dataset, design, prior, SimulatorConfig(**recorded))
 
 
 def _check(what: Simulations, n: int, seed: int) -> pd.DataFrame:
@@ -407,21 +414,18 @@ def _check(what: Simulations, n: int, seed: int) -> pd.DataFrame:
 
 
 def _check_each(
-    each: Sequence[Simulations], seed: int, progress: Listener | None, wanted: bool
-) -> list[pd.DataFrame] | list[None]:
+    each: Sequence[Simulations], seed: int, progress: Listener | None
+) -> list[pd.DataFrame]:
     """Compare each dataset with simulations, for `estimate_ne`.
 
     Args:
         each: The datasets, and what to simulate for them.
         seed: Seed of the simulations.
         progress: Called as each starts, or None.
-        wanted: Whether to do it at all.
 
     Returns:
-        A table for each dataset, or None for each.
+        A table for each dataset.
     """
-    if not wanted:
-        return [None] * len(each)
     tables = []
     for i, what in enumerate(each, start=1):
         dataset = what.dataset

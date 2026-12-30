@@ -623,6 +623,29 @@ def test_a_given_models_simulator_is_read_back_whole(estimated):
     assert (what.prior.low, what.prior.high) == model.prior
 
 
+def test_the_check_is_of_the_datas_own_sizes(simulated, estimated, monkeypatch):
+    """As in check_data(), even if the model also covers smaller samples."""
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
+    model = estimated[0].model
+    tables = [
+        neuralne.estimate_ne(simulated.path, model=each, check=True, cores=1)[0].checks
+        for each in (model, with_simulator(model, min_sample_size=3))
+    ]
+    pd.testing.assert_frame_equal(*tables)
+
+
+def test_a_model_with_a_setting_this_version_lacks_can_estimate_but_not_be_checked(
+    simulated, estimated
+):
+    newer = with_simulator(estimated[0].model, new_setting=1)
+    (estimate,) = neuralne.estimate_ne(simulated.path, model=newer, cores=1)
+    assert estimate.estimate > 0
+    seen = []
+    with pytest.raises(ValueError, match=r"doesn't have \(new_setting\): update it"):
+        neuralne.estimate_ne(simulated.path, model=newer, check=True, progress=seen.append)
+    assert seen == []
+
+
 @pytest.mark.parametrize("wrong", [{"min_sample_size": 50}, {"max_sims": 2}])
 def test_a_setting_that_cannot_be_used_is_found_before_the_check(simulated, wrong):
     seen = []
