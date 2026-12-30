@@ -120,13 +120,12 @@ test_that("both packages use the same message format", {
 
 test_that("Python does not see R's thread limits or library folders, but a user's own sees theirs", {
   inherited <- c(
-    PATH = "/bin", LD_LIBRARY_PATH = paste0(file.path(R.home(), "lib"), ":/mine"),
-    DYLD_FALLBACK_LIBRARY_PATH = file.path(R.home(), "lib"), OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1",
+    PATH = "/bin", LD_LIBRARY_PATH = "/r/lib:/mine", DYLD_FALLBACK_LIBRARY_PATH = "/r/lib", OMP_NUM_THREADS = "1", MKL_NUM_THREADS = "1",
     MY_OMP_X = "kept"
   )
-  expect_identical(python_environment(TRUE, inherited), c(PATH = "/bin", MY_OMP_X = "kept"))
+  expect_identical(python_environment(TRUE, inherited, r_home = "/r"), c(PATH = "/bin", MY_OMP_X = "kept"))
   expect_identical(
-    python_environment(FALSE, inherited),
+    python_environment(FALSE, inherited, r_home = "/r"),
     c(PATH = "/bin", LD_LIBRARY_PATH = "/mine", MY_OMP_X = "kept", PYTHONSAFEPATH = "1")
   )
 })

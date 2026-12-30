@@ -65,7 +65,7 @@ python_command <- function(python, ours) {
 # The environment variables for Python. R adds folders to where libraries are looked for, and a
 # session may limit threads, for R's sake: neither is meant for Python. Our own Python needs no such
 # folders at all, but one of the user's may, as on a cluster, so that only loses those inside R.
-python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
+python_environment <- function(ours = TRUE, inherited = Sys.getenv(), r_home = R.home()) {
   kept <- stats::setNames(as.character(inherited), names(inherited))
   if (!ours) {
     # Never load a file of the working directory, such as random.py, in place of a package. -I does
@@ -74,7 +74,7 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
   }
   for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
     folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
-    folders <- folders[!ours & nzchar(folders) & !startsWith(folders, R.home())]
+    folders <- folders[!ours & nzchar(folders) & !startsWith(folders, r_home)]
     kept[name] <- paste(folders, collapse = ":")
   }
   emptied <- names(kept) %in% c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH") & !nzchar(kept)
