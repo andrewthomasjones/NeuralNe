@@ -14,7 +14,7 @@ Config/roxygen2/version: 8.1.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends: 
-    R (>= 4.0)
+    R (>= 4.2)
 SystemRequirements: the Python package 'neuralne', which
     install_neuralne() installs with a Python of its own
 Imports: 
