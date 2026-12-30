@@ -40,7 +40,8 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
       state$since <- Sys.time() - state$elapsed
     }
     if (!is.null(event$loss)) {
-      state$lowest <- min(state$lowest, as.numeric(event$loss)) # of this run, if it continues another
+      # Of this run only, if it continues another. A loss can be NaN, which Python passes over too.
+      state$lowest <- min(state$lowest, as.numeric(event$loss), na.rm = TRUE)
     }
     state$event <- event
     return(wait())
@@ -65,9 +66,10 @@ say_stage <- function(event, dynamic) {
   return(invisible(NULL))
 }
 
-# At the end Python gives the lowest loss, which is that of the network it keeps.
+# At the end Python gives the loss of the network it keeps. That can be a little above the lowest, as a
+# later network must be better by more than 0.001 to replace it.
 which_kept <- function(loss) {
-  return(if (is.null(loss)) "" else paste0("; kept the network with the lowest loss, ", as_loss(loss)))
+  return(if (is.null(loss)) "" else paste0("; kept the best network, loss ", as_loss(loss)))
 }
 
 # What the bar says now. The name comes last, as a long one is cut off at the edge of the screen.

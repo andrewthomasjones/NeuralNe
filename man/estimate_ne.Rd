@@ -122,8 +122,9 @@ estimate together.
 \item \code{models}: for each estimate, the model that made it: its \code{directory},
 whether it was \code{reused}, the \code{settings} it was trained for, its
 \code{calibration} on simulated data, the \code{history} of its training, and the
-\code{stop_reason}. The network kept is that of the step with the lowest
-\code{loss}, not the last one. The progress shows \code{exp(loss)}.
+\code{stop_reason}. The network kept is the one with the best \code{loss} in the
+\code{history}, not the last one; differences of 0.001 or less may not count.
+The progress shows \code{exp(loss)}.
 \item \code{call}: the call.
 }
 }
