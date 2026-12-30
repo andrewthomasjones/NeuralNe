@@ -1,0 +1,13 @@
+name: Question
+description: How to use NeuralNe, or what a result means
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: >-
+        For a question about data, say how many individuals and loci you have, of what type, and when the
+        samples were taken. Issues are public, so please don't include data that you can't share.
+    validations:
+      required: true

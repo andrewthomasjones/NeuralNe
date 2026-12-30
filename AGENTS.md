@@ -286,8 +286,12 @@ are what a contributor waits for, and the habits carry to private projects. Work
 
 - PRs run **one job on Linux** with a set of steps for each half, run when that
   half changed; the full OS/version matrix and slow tests run weekly and on demand.
-- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI: the git hooks
-  ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
+- **R with the real Python package** is a job of its own (`end-to-end.yml`): every test, every example
+  and README.md's code, where the only tests that may be skipped are those not meant for the system.
+  It runs on Linux for a PR that changes the code of either half, R's tests, the example data or
+  README.md, or is labelled `end-to-end`, and on all three systems weekly and before a release.
+- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI but that job, for
+  README.md: the git hooks ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
   (`.github/scripts/ci-changes.sh`).
 - A push to `main` runs no CI, since the PR's run already tested the merge result (an R package's
   only refreshes the package cache); the weekly run checks `main`.
@@ -362,6 +366,8 @@ Rscript -e 'covr::package_coverage()'        # coverage
 (cd python && uv sync)                       # the Python environment (also first, in every new worktree)
 (cd python && uv run --frozen ruff check . && uv run --frozen ruff format --check .)
 (cd python && uv run --frozen pytest --cov)  # Python tests and coverage (faster: OMP_NUM_THREADS=1 and -n 4)
+Rscript .github/scripts/end-to-end.R python/.venv/bin/python  # R with the real Python package, about 1.5 minutes
+Rscript .github/scripts/without-python.R     # the tests and examples as on CRAN, where nothing may start Python
 dev/hooks/check-docs.sh                      # living documents
 dev/hooks/test-guard.sh                      # after editing anything in dev/hooks/ or .github/scripts/
 dev/private.sh status                        # git for the private companion repo (process files)

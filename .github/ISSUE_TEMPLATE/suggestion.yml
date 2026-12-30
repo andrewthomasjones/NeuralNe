@@ -1,0 +1,15 @@
+name: Suggestion
+description: A feature or a change to an existing one
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do that you can't do now?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How might it work?
+      description: For a statistical method, please give a published source.
