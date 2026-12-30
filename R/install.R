@@ -1,5 +1,5 @@
 # The release of the Python package on PyPI that this version of NeuralNe was tested with.
-python_release <- "0.1.0a1"
+python_release <- "0.1.0a2"
 
 python_version <- "3.13"
 uv_release <- "uv==0.14.0"
