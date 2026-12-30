@@ -1,4 +1,5 @@
-# Run every test and example of the R package with the real Python package, and fail if a test is skipped.
+# Run every test and example of the R package with the real Python package, and fail if a test is skipped
+# for any reason but the system it runs on.
 # Usage, from the root of the repository: Rscript .github/scripts/end-to-end.R path/to/python
 # The path is used as given, since a link leads out of its environment.
 python <- commandArgs(trailingOnly = TRUE)[1L]
@@ -10,9 +11,15 @@ Sys.setenv(NOT_CRAN = "true", R_USER_CACHE_DIR = tempfile("cache-"))
 options(NeuralNe.python = python)
 pkgload::load_all(quiet = TRUE)
 
-done <- as.data.frame(testthat::test_local(reporter = "summary", load_package = "none", stop_on_failure = TRUE))
-if (any(done$skipped)) {
-  stop("Skipped: ", toString(done$test[done$skipped]))
+done <- testthat::test_local(reporter = "summary", load_package = "none", stop_on_failure = TRUE)
+said <- unlist(lapply(done, function(test) {
+  skips <- Filter(function(result) inherits(result, "expectation_skip"), test$results)
+  return(sprintf("%s (%s)", rep(test$test, length(skips)), vapply(skips, conditionMessage, character(1L))))
+}))
+# What a test can't do on one system, skip_on_os() leaves out there. No other reason counts.
+skipped <- grep("On (Windows|Mac|Linux)\\)$", said, value = TRUE, invert = TRUE)
+if (length(skipped)) {
+  stop("Skipped: ", toString(skipped))
 }
 
 for (page in list.files("man", "[.]Rd$", full.names = TRUE)) {
