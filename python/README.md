@@ -13,10 +13,11 @@ on it for published work yet.
 ## Install
 
 ```bash
-pip install --pre neuralne
+pip install neuralne
 ```
 
-It needs Python 3.11 or later, and brings PyTorch with it.
+It needs Python 3.11 or later, and brings PyTorch with it, which no longer supports Macs with Intel
+processors.
 
 ## Use
 

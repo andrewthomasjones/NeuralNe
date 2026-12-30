@@ -19,8 +19,40 @@ permissions:
   contents: read
 
 jobs:
-  # Kept apart from the uploads, so that nothing run while building could upload.
   build:
+    # From main only: a trial of a branch would use up the version number.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+          fetch-depth: 0  # to see whether a tag is on main
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - name: The tag is on main, and is the package's version
+        if: github.event_name == 'push'
+        working-directory: python
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main" >&2; exit 1; }
+          version="$(uv version --short)"
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "The tag is $GITHUB_REF_NAME but the version is $version" >&2; exit 1; }
+      - name: Build
+        run: uv build --out-dir "$RUNNER_TEMP/dist" python
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # In a job of its own, as this runs the newest releases of other packages: none of them can change
+  # the files that are uploaded, or upload anything.
+  test:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,24 +63,16 @@ jobs:
         with:
           python-version: "3.14"
           enable-cache: false
-      - name: The tag is the package's version
-        if: github.event_name == 'push'
-        working-directory: python
-        run: |
-          version="$(uv version --short)"
-          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "The tag is $GITHUB_REF_NAME but the version is $version" >&2; exit 1; }
-      - name: Build the package, install it afresh and use it
-        run: .github/scripts/check-wheel.sh "$RUNNER_TEMP/wheel"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: dist
-          path: ${{ runner.temp }}/wheel/dist/
-          if-no-files-found: error
-          retention-days: 7
+          path: ${{ runner.temp }}/dist/
+      - name: Install the built package afresh and use it
+        run: .github/scripts/check-wheel.sh "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/dist"
 
   testpypi:
     if: github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -67,7 +91,7 @@ jobs:
 
   pypi:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
