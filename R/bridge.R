@@ -18,7 +18,7 @@ call_python <- function(name, arguments = list(), on_progress = NULL, call = rla
   files <- file.path(folder, c(request = "request.json", result = "result.json", log = "log.txt"))
   names(files) <- c("request", "result", "log")
   write_request(name, arguments, files[["request"]])
-  process <- start_python(python, files)
+  process <- start_python(python, files, call)
   on.exit(stop_python(process), add = TRUE)
   given <- listen(process, on_progress)
 
@@ -81,18 +81,25 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
   return(kept[!emptied & !grepl("^(OMP|MKL|KMP|OPENBLAS)_", names(kept))])
 }
 
-start_python <- function(python, files) {
+start_python <- function(python, files, call = rlang::caller_env()) {
   folder <- current_install()
   ours <- !is.null(folder) && identical(python, python_in(folder))
   if (ours) {
     mark_used(folder)
   }
   command <- python_command(python, ours)
-  return(processx::process$new(
-    command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
-    stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,
-    env = python_environment(ours)
-  ))
+  process <- tryCatch(
+    processx::process$new(
+      command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
+      stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,
+      env = python_environment(ours)
+    ),
+    error = function(problem) {
+      said <- as_lines(conditionMessage(problem))
+      return(abort_neuralne("no_python", c("{.path {python}} can't be run.", said), call))
+    }
+  )
+  return(process)
 }
 
 # Read what Python says until it ends. Returns the warnings it gave.

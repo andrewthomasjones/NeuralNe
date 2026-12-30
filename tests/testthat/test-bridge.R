@@ -166,3 +166,10 @@ test_that("the real Python package answers", {
   expect_identical(call_python("cached_models", list(cache_dir = folder))$bytes, list())
   expect_error(call_python("check_data", list(files = "none.gen")), class = "NeuralNe_error_file_not_found")
 })
+
+test_that("a file that is not a program is an error that names it", {
+  local_home()
+  own <- withr::local_tempfile(lines = "not a program", pattern = "mine")
+  withr::local_options(NeuralNe.python = own)
+  expect_error(call_python("echo"), "mine.*can't be run", class = "NeuralNe_error_no_python")
+})
