@@ -1,8 +1,3 @@
-estimates <- function() {
-  value <- jsonlite::fromJSON(testthat::test_path("fixtures", "estimates.json"), simplifyVector = FALSE)
-  return(new_ne_estimates(value, quote(estimate_ne("north.gen"))))
-}
-
 test_that("each estimate is a row, with its intervals and what the prior cut off", {
   expect_identical(estimates()$estimates, data.frame(
     dataset = c("north.gen, population 2", "a.gen, b.gen"), population = c(2L, NA), estimate = c(125.55, 80.0),
@@ -21,11 +16,19 @@ test_that("posteriors, samples and what was left out say which estimate they are
   ))
   expect_identical(result$samples, data.frame(
     dataset = names[c(1L, 2L, 2L)], population = c(2L, NA, NA), sample = c(1L, 1L, 2L), generation = c(NA, 0L, 4L),
-    individuals = c(12L, 10L, 8L), loci = c(40L, 39L, 39L), missing_rate = c(0.125, 0.0, 0.0)
+    individuals = c(12L, 10L, 8L), loci = c(40L, 39L, 39L), missing_rate = c(0.125, 0.0, 0.0),
+    missing_cutoff = c(0.5, 0.25, 0.25)
   ))
   expect_identical(result$dropped$individuals, data.frame(
     dataset = names[c(1L, 1L, 2L)], population = c(2L, 2L, NA), sample = c(1L, 1L, 2L),
     individual = c("n7", "n9", "b1")
+  ))
+  expect_identical(result$mixtures, data.frame(
+    dataset = names[c(1L, 1L, 2L)], population = c(2L, 2L, NA), weight = c(0.25, 0.75, 1.0),
+    mean = c(2.0, 2.125, 1.9), sd = c(0.25, 0.5, 0.125)
+  ))
+  expect_identical(result$files, data.frame(
+    dataset = names[c(1L, 2L, 2L)], population = c(2L, NA, NA), file = c("north.gen", "a.gen", "b.gen")
   ))
   expect_identical(result$dropped$loci, data.frame(dataset = names[1L], population = 2L, locus = "L3"))
 })
@@ -36,8 +39,12 @@ test_that("a model's record is plain vectors and a data frame", {
   expect_identical(model$settings$prior, c(10.0, 2000.0))
   expect_true("sampling" %in% names(model$settings))
   expect_null(model$settings$sampling)
-  expect_identical(model$calibration, c(datasets = 16.0, rmse = 0.5, coverage_gap = NaN))
-  expect_identical(model$history, data.frame(step = c(10.0, 20.0), loss = c(1.5, 1.25)))
+  expect_identical(model$calibration, c(
+    datasets = 16.0, rmse = 0.5, coverage_gap = NaN, coverage_95 = 0.875
+  ))
+  expect_identical(model$history, data.frame(
+    step = c(10.0, 20.0), loss = c(1.5, 1.25), elapsed = c(30.0, 90.0), training_loss = c(1.75, 1.0)
+  ))
 })
 
 test_that("a result is the same after it is saved", {

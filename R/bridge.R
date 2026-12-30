@@ -65,6 +65,32 @@ python_command <- function(python, ours) {
   return(c(python, if (ours) "-I", "-X", "utf8", "-u", "-m", "neuralne"))
 }
 
+# Is this the Python of the install in use, rather than one of the user's?
+is_ours <- function(python) {
+  folder <- current_install()
+  return(!is.null(folder) && identical(python, python_in(folder)))
+}
+
+# Run Python for a short answer, without a request: its status, stdout and stderr.
+run_python <- function(python, arguments, ours = is_ours(python)) {
+  return(tryCatch(
+    processx::run(
+      python, c(if (ours) "-I", "-X", "utf8", arguments), error_on_status = FALSE, env = python_environment(ours)
+    ),
+    error = function(problem) list(status = 1L, stdout = "", stderr = conditionMessage(problem))
+  ))
+}
+
+last_line <- function(text) {
+  return(utils::tail(strsplit(trimws(text), "\r?\n")[[1L]], 1L))
+}
+
+# Does what `neuralne --version` printed name the message format of this package?
+speaks_our_format <- function(printed) {
+  theirs <- sub("^.*message format ([0-9]+).*$", "\\1", trimws(printed))
+  return(identical(theirs, as.character(message_format)))
+}
+
 # The environment variables for Python. R adds folders to where libraries are looked for, and a
 # session may limit threads, for R's sake: neither is meant for Python. Our own Python needs no such
 # folders at all, but one of the user's may, as on a cluster, so that only loses those inside R.
@@ -85,10 +111,9 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv(), r_home = R
 }
 
 start_python <- function(python, files, call = rlang::caller_env()) {
-  folder <- current_install()
-  ours <- !is.null(folder) && identical(python, python_in(folder))
+  ours <- is_ours(python)
   if (ours) {
-    mark_used(folder)
+    mark_used(current_install())
   }
   command <- python_command(python, ours)
   process <- tryCatch(

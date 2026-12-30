@@ -12,7 +12,7 @@ test_that("the models that Python trained are returned, with what was asked for"
   expect_length(models, 2L)
   expect_s3_class(models[[2L]], "ne_model")
   expect_identical(basename(model_folders(models[2L])), "m2")
-  expect_identical(models[[2L]]$history, data.frame(step = c(10.0, 20.0), loss = c(1.5, 1.25)))
+  expect_identical(models[[2L]]$history$loss, c(1.0, 1.125))
   expect_no_message(train_ne_model("a.gen", verbose = FALSE))
   said <- testthat::capture_messages(train_ne_model("a.gen", generations = c(0L, 4L)))
   expect_match(said, "`sampling` is \"unknown\"", fixed = TRUE, all = FALSE)
