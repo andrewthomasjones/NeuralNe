@@ -1,0 +1,90 @@
+# Showing how far a run has come.
+
+# A bar, or in a log file a line for each stage. Returns the functions that call_python() takes: `event`
+# for each event from Python, and `wait` several times a second, as events can be minutes apart.
+show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dynamic_tty()) {
+  state <- new.env()
+  state$stage <- ""
+  state$elapsed <- 0.0
+  if (dynamic) {
+    state$bar <- cli::cli_progress_bar(
+      format = "{cli::pb_spin} {cli::pb_extra$text}", total = NA, clear = TRUE, .envir = frame,
+      extra = list(text = "starting Python")
+    )
+  }
+  wait <- function() {
+    if (dynamic && !is.null(state$event)) {
+      cli::cli_progress_update(id = state$bar, extra = list(text = as_progress(state, max_time)), .envir = frame)
+    }
+    return(invisible(NULL))
+  }
+  event <- function(event) {
+    # An older neuralne, in the user's own Python, may not send the count.
+    if (is.null(state$event) && isTRUE(event$count > 1L)) {
+      cli::cli_inform(c(i = "{event$count} estimates, each with a model of its own{each_up_to(max_time)}."))
+    }
+    stage <- paste(event$number, event$stage)
+    if (event$stage == "trained" && !is.null(event$elapsed)) {
+      # Python then gives the time of this run only, but the steps of those before it too.
+      event$elapsed <- max(as.numeric(event$elapsed), state$elapsed)
+    }
+    if (stage != state$stage) {
+      state$elapsed <- 0.0
+      state$stage <- stage
+      state$since <- Sys.time()
+      say_stage(event, dynamic)
+    }
+    if (!is.null(event$elapsed)) {
+      state$elapsed <- as.numeric(event$elapsed) # with the time before an interruption
+      state$since <- Sys.time() - state$elapsed
+    }
+    state$event <- event
+    return(wait())
+  }
+  return(list(event = event, wait = wait))
+}
+
+each_up_to <- function(max_time) {
+  known <- is.numeric(max_time) && length(max_time) == 1L && is.finite(max_time)
+  return(if (known) paste(", and up to", as_duration(max_time), "to train it") else "")
+}
+
+# The lines that stay on the screen.
+say_stage <- function(event, dynamic) {
+  if (event$stage == "trained") {
+    cli::cli_inform(c(v = "{event$label}: trained in {as_duration(event$elapsed)} ({event$done} steps)."))
+  } else if (!dynamic) {
+    cli::cli_inform(c(i = "{event$label}: {event$stage}."))
+  }
+  return(invisible(NULL))
+}
+
+# What the bar says now. The name comes last, as a long one is cut off at the edge of the screen.
+as_progress <- function(state, max_time) {
+  event <- state$event
+  place <- if (isTRUE(event$count > 1L)) paste0(" ", event$number, " of ", event$count)
+  spent <- as.numeric(difftime(Sys.time(), state$since, units = "secs"))
+  detail <- switch(
+    event$stage,
+    simulating = if (is.null(event$total)) "" else paste0(", batch ", event$done, " of ", event$total),
+    training = paste0(
+      ", step ", event$done, ", ", as_duration(spent),
+      if (is.numeric(max_time) && is.finite(max_time)) paste(" of at most", as_duration(max_time)),
+      if (!is.null(event$loss)) paste0(", loss ", format(round(as.numeric(event$loss), 3L), nsmall = 3L))
+    ),
+    trained = ", testing the model"
+  )
+  doing <- if (event$stage == "simulating") "simulating" else "training"
+  return(paste0(doing, place, detail, ": ", event$label))
+}
+
+# Seconds as text, such as "1 h 5 min".
+as_duration <- function(seconds) {
+  seconds <- round(as.numeric(seconds))
+  parts <- c(h = seconds %/% 3600.0, min = seconds %/% 60.0 %% 60.0, s = seconds %% 60.0)
+  if (parts[["h"]] > 0.0) {
+    parts[["s"]] <- 0.0
+  }
+  parts <- parts[parts > 0.0]
+  return(if (length(parts)) paste(parts, names(parts), collapse = " ") else "0 s")
+}

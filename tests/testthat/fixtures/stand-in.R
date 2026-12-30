@@ -12,6 +12,7 @@ say <- function(...) {
   return(cat(..., "\n", sep = ""))
 }
 given <- request$arguments
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 
 switch(
   request$`function`,
@@ -34,6 +35,14 @@ switch(
   fail = {
     send(list(ok = FALSE, error = list(code = given$code, type = "ValueError", message = "a {bad} value")))
     quit(status = 1L)
+  },
+  estimate_ne = {
+    say("@neuralne {\"event\":\"progress\",\"label\":\"north.gen, population 2\",\"stage\":\"trained\",",
+        "\"done\":300,\"elapsed\":65,\"number\":1,\"count\":2}")
+    # The request goes in the first model's folder, for the test to read.
+    value <- jsonlite::fromJSON(file.path(dirname(script), "estimates.json"), simplifyVector = FALSE)
+    value[[1L]]$model$directory <- paste(readLines(arguments[2L]), collapse = "")
+    send(list(ok = TRUE, value = value))
   },
   old = send(list(format = 0L, ok = TRUE, value = 1L)),
   new = send(list(format = 2L, ok = TRUE, value = 1L)),

@@ -653,8 +653,8 @@ def _train_each(
     # Every plan is made before any training: a mistake in the last file shows up at once.
     plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
     out = []
-    for dataset, plan in zip(datasets, plans, strict=True):
-        with about(dataset.label, dataset.population):
+    for i, (dataset, plan) in enumerate(zip(datasets, plans, strict=True), start=1):
+        with about(dataset.label, dataset.population, (i, len(datasets))):
             out.append(use(dataset, _train(dataset, plan, run)))
     return out
 

@@ -72,6 +72,11 @@ def test_estimate_agrees_with_the_estimator(simulated, estimated):
         assert (share_below(ne) - low) / (high - low) == pytest.approx(p, abs=1e-6)
     assert most.lower < half.lower < estimate.estimate < half.upper < most.upper
     assert estimate.quantiles([0.25, 0.75]) == [half.lower, half.upper]
+    percentiles = estimate.percentiles
+    assert percentiles["probability"][0::99] == [0.005, 0.5, 0.995]
+    assert percentiles["ne"][99] == estimate.estimate
+    assert percentiles["ne"] == sorted(percentiles["ne"])
+    assert "percentiles" in estimate.sent_fields()
 
 
 def test_estimate_describes_the_data_and_the_model(estimated):
@@ -140,7 +145,12 @@ def test_one_model_for_each_population(tmp_path, options, monkeypatch):
     rng = np.random.default_rng(8)
     samples = [rng.integers(0, 3, (n, 20)).astype(np.int8) for n in (8, 10)]
     path = neuralne.io.write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(samples))
-    models = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, cores=1)
+    seen = []
+    models = neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, cores=1,
+                                     progress=seen.append)  # fmt: skip
+    # The first says how many models there will be, before any time is spent.
+    assert (seen[0].population, seen[0].number, seen[0].count) == (1, 1, 2)
+    assert (seen[-1].population, seen[-1].number, seen[-1].count) == (2, 2, 2)
     monkeypatch.setattr("neuralne.api.fit_design", None)  # calling it would fail
     estimates = neuralne.estimate_ne(path, model=models, cores=1)
     assert [e.model.directory for e in estimates] == [m.directory for m in models]
