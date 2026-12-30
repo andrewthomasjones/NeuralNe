@@ -29,6 +29,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 _HOMES = {
     "ERROR_CODES": "codes",
     "WARNING_CODES": "codes",
+    "cache_dir": "cache",
     "cache_size": "cache",
     "cached_models": "cache",
     "clear_cache": "cache",

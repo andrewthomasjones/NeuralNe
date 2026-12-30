@@ -129,13 +129,16 @@ def _cache(options: dict[str, Any]) -> None:
     Args:
         options: `cache_dir`, and `clear`: the kinds of files to delete, or none for all.
     """
-    folder = options.get("cache_dir")
+    from neuralne.cache import cache_root  # here, as loading pandas takes a moment
+
+    folder = cache_root(options.get("cache_dir"))
     if "clear" in options:
         kinds = {"what": options["clear"]} if options["clear"] else {}
         print(f"freed {neuralne.clear_cache(folder, **kinds) / 1e6:.1f} MB")
         return
     models = neuralne.cached_models(folder)
     print(models.map(_as_text).to_csv(sep="\t", index=False), end="")
+    print(f"folder: {folder}", file=sys.stderr)
     for kind, size in neuralne.cache_size(folder).items():
         print(f"{kind}: {size / 1e6:.1f} MB", file=sys.stderr)
 
@@ -161,6 +164,10 @@ COMMANDS = {
 }
 
 
+# The options that belong to `TrainingOptions`.
+TRAINING = ("network", "max_steps", "batch_size", "device", "resume")
+
+
 def _with_training(options: dict[str, Any]) -> dict[str, Any]:
     """Gather the options that belong to `TrainingOptions`.
 
@@ -170,7 +177,7 @@ def _with_training(options: dict[str, Any]) -> dict[str, Any]:
     Returns:
         The options, with those in one `training`.
     """
-    names = [name for name in ("network", "max_steps", "device") if name in options]
+    names = [name for name in TRAINING if name in options]
     training = neuralne.TrainingOptions(**{name: options.pop(name) for name in names})
     return {**options, "training": training}
 
@@ -185,7 +192,7 @@ def _as_options(text: str) -> str:
         The message with, for example, "--max-sims" for "max_sims".
     """
     # Only names with an underscore: the others are ordinary words too.
-    names = {"max_steps", *inspect.signature(neuralne.estimate_ne).parameters,
+    names = {*TRAINING, *inspect.signature(neuralne.estimate_ne).parameters,
              *inspect.signature(neuralne.simulate_pop).parameters}  # fmt: skip
     for name in names:
         if "_" in name:
@@ -353,11 +360,16 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
                        help="longest training, not counting what is simulated first")  # fmt: skip
     train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
+    train.add_argument("--batch-size", type=int, metavar="N",
+                       help="simulated datasets for each training step")  # fmt: skip
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
     train.add_argument(
         "--device", help="cpu, cuda, mps, or one of several graphics cards, as cuda:1"
     )
     train.add_argument("--cores", type=int, metavar="N", help="processor cores to use")
+    train.add_argument("--resume", action=argparse.BooleanOptionalAction,
+                       help="whether to continue an interrupted run that had the same settings "
+                       "(default: --resume)")  # fmt: skip
     train.add_argument("--no-cache", dest="cache", action="store_false",
                        help="train even if a model that suits the data is saved")  # fmt: skip
     train.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where models are kept")

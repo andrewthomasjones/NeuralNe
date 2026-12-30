@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import torch
 
+import neuralne
 from neuralne.datasets import Dataset
 from neuralne.io import from_alleles, from_counts
 from neuralne.settings import (
@@ -290,3 +291,4 @@ def test_cache_root(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert cache_root("models") == tmp_path.resolve() / "models"
     assert cache_root().name in ("neuralne", "Cache")  # Windows adds a Cache folder
+    assert neuralne.cache_dir() == cache_root()

@@ -258,6 +258,21 @@ def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):
     assert main(["train", "a.gen", "--max-sims", "500", "--markers", "snps"]) == 0
     assert set(given) == {"files", "markers", "max_sims", "progress", "training"}
     assert (given["max_sims"], given["markers"]) == (500, "snps")
+    for options, expected in (
+        ([], neuralne.TrainingOptions()),
+        (
+            ["--no-resume", "--batch-size", "32"],
+            neuralne.TrainingOptions(batch_size=32, resume=False),
+        ),
+        (["--resume"], neuralne.TrainingOptions(resume=True)),
+    ):
+        assert main(["train", "a.gen", *options]) == 0
+        assert given["training"] == expected
+
+
+def test_a_wrong_batch_size_is_named_as_the_option(folder, capsys):
+    assert main(["train", str(folder / "a.gen"), "--batch-size", "0"]) == 1
+    assert "--batch-size must be" in capsys.readouterr().err
 
 
 def test_plain_values():
@@ -295,7 +310,9 @@ def test_estimate_on_the_command_line(folder, capsys):
     assert (row[0], row[1], row[-1]) == ("a.gen", f"{direct.estimate:.1f}", directory)
     assert float(row[4]) < float(row[2]) < float(row[1]) < float(row[3]) < float(row[5])
     assert main(["cache", "--cache-dir", str(folder / "cli-cache")]) == 0
-    names, kept = (line.split("\t") for line in capsys.readouterr().out.splitlines())
+    shown = capsys.readouterr()
+    assert f"folder: {(folder / 'cli-cache').resolve()}\n" in shown.err
+    names, kept = (line.split("\t") for line in shown.out.splitlines())
     kept = dict(zip(names, kept, strict=True))
     assert (kept["directory"], kept["sample_sizes"]) == (directory, "10")
     assert kept["prior"] == "10.0, 900.0"
@@ -366,7 +383,7 @@ def test_a_stopped_process_is_an_error_not_a_traceback(folder, capsys, monkeypat
 
 def test_help_says_what_the_defaults_are(capsys):
     for command, said in (
-        ("estimate", ("10 2000", "0.95", "3600", "default: default", "exact")),
+        ("estimate", ("10 2000", "0.95", "3600", "default: default", "exact", "64", "--resume")),
         ("check", ("200", "10 2000")),
         ("simulate", ("unlinked", "snps")),
     ):

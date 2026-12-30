@@ -11,3 +11,4 @@
 * `estimate_ne(check = TRUE)` also compares the data with the simulations, as `check_data()` does.
 * `neuralne_sitrep()` shows which Python and which versions are used.
 * R 4.2 or later is needed, as by the packages that NeuralNe uses.
+* `help("NeuralNe_conditions")` lists the classes of the warnings and errors.
