@@ -14,6 +14,7 @@ from neuralne.checks import as_path, choice, number, several, whole
 from neuralne.events import about, warn
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
+from neuralne.io.genepop import read_text
 from neuralne.simulate.filters import passing_loci
 from neuralne.simulate.microsat import polymorphic_loci
 
@@ -31,6 +32,10 @@ Markers = Literal["auto", "microsatellites", "snps"]
 TAGS = {"microsatellites": "[microsatellites]", "snps": "[SNPs]"}
 # Tags as people may write them: "[SNP]", "[microsat]", "[ Microsatellites ]".
 _WRITTEN = {"microsatellites": r"\[\s*microsat(ellite)?s?\s*\]", "snps": r"\[\s*snps?\s*\]"}
+# Below this share of homozygotes, SNP data were damaged on the way. Judged from this many
+# genotypes.
+_FEWEST_HOMOZYGOTES = 0.1
+_ENOUGH_GENOTYPES = 100
 
 
 @dataclass(frozen=True)
@@ -133,7 +138,7 @@ def read_datasets(
     labels = _labels(paths)
     for path in paths:
         _check_exists(path)
-    read = [(label, read_genepop(path)) for label, path in zip(labels, paths, strict=True)]
+    read = [(label, _read(path)) for label, path in zip(labels, paths, strict=True)]
     if generations is not None:
         label = ", ".join(labels)
         with about(label):
@@ -169,7 +174,7 @@ def read_whole(path: Path, markers: Markers = "auto") -> GenepopData:
         ValueError: If it can't be read as genepop, or its marker type isn't clear.
     """
     _check_exists(path)
-    data = read_genepop(path)
+    data = _read(path)
     with about(path.name):
         return _marked(data, path.name, [data.title], markers)
 
@@ -187,6 +192,53 @@ def _check_exists(path: Path) -> None:
         raise FileNotFoundError(f"{path} is a folder, not a file")
     if not path.exists():
         raise FileNotFoundError(f"there is no file {path}")
+
+
+def _read(path: Path) -> GenepopData:
+    """Read a genepop file, and say so if another program seems to have damaged it.
+
+    Args:
+        path: A file that exists.
+
+    Returns:
+        Its genotypes.
+
+    Raises:
+        ValueError: If it can't be read as genepop.
+    """
+    try:
+        return read_genepop(path)
+    except ValueError as error:
+        # "00" alone would be haploid data. Among genotypes of two alleles it is most likely what
+        # dartR's gl2genepop() makes of one homozygote if alleles are not named by letters; the
+        # other becomes "0000", as if missing, so the file can't be repaired.
+        place, found, _ = str(error).partition(": genotype '00' ")
+        if not found or not _has_diploid(read_text(path)):
+            raise
+        raise ValueError(
+            f"{place}: a genotype is '00' though others have 4 digits, so the program that wrote "
+            "the file may have lost genotypes. dartR's gl2genepop() does so if alleles are named "
+            "by numbers: name them by letters (A, C, G, T) and write the file again. If the locus "
+            "is haploid, leave it out. Only if your program writes missing genotypes as '00', "
+            "change those to '0000'"
+        ) from error
+
+
+def _has_diploid(text: str) -> bool:
+    """Whether any genotype in a genepop file has 4 digits.
+
+    Args:
+        text: The file's text.
+
+    Returns:
+        True if one has. Names of loci and individuals don't count.
+    """
+    lines = iter(text.splitlines()[1:])  # without the title, which may be anything
+    for line in lines:
+        if re.fullmatch(r"\s*pop(\s.*)?", line, re.IGNORECASE):
+            break
+    # What is left are individuals: a name, a comma and the genotypes.
+    return any(re.search(r"\b\d{4}\b", line.rpartition(",")[2]) for line in lines if "," in line)
 
 
 def _paths(files: str | Path | Sequence[str | Path]) -> list[Path]:
@@ -273,8 +325,8 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
                 f"{pooled.max()} look like microsatellites. Set markers to 'snps' or "
                 "'microsatellites'"
             )
-        return replace(data, microsat=bool(many))
-    if microsat and not many:
+        microsat = bool(many)
+    elif microsat and not many:
         warn("all_biallelic", "treated as microsatellites as asked, but no locus has more than two "
              "alleles: check that they are not SNPs")  # fmt: skip
     if many and not microsat:
@@ -282,7 +334,25 @@ def _marked(data: GenepopData, label: str, titles: Sequence[str], markers: Marke
             f"{label}: the loci are said to be SNPs, but {len(many)} of {len(data.loci)} loci have "
             f"more than two alleles, such as {many[0]!r}"
         )
+    if not microsat:
+        _check_homozygotes(pooled)
     return replace(data, microsat=microsat)
+
+
+def _check_homozygotes(genotypes: np.ndarray) -> None:
+    """Warn if SNPs have far fewer homozygotes than random mating would give.
+
+    Args:
+        genotypes: Allele codes by individual, locus and copy, 0 if missing.
+    """
+    first, second = genotypes[genotypes[:, :, 0] > 0].T
+    # With two alleles, at least half of the genotypes are expected to be homozygous under random
+    # mating (p² + q²). Only such as first-generation hybrids or clones have hardly any.
+    if len(first) >= _ENOUGH_GENOTYPES and np.mean(first == second) < _FEWEST_HOMOZYGOTES:
+        warn("few_homozygotes", f"only {np.mean(first == second):.1%} of the SNP genotypes are "
+             "homozygous, far fewer than random mating would give: the program that wrote the file "
+             "may have turned homozygotes into missing genotypes. If so, write the file again: "
+             "keeping more missing genotypes with missing_cutoff would not help")  # fmt: skip
 
 
 def _stated(label: str, titles: Sequence[str], markers: Markers) -> bool | None:
