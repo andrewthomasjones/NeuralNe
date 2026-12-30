@@ -10,6 +10,8 @@
 ^\.renvignore$
 ^\.template-version$
 ^literature$
+^paper$
+^\.gitmodules$
 ^dev$
 ^\.claude$
 ^\.cache$
