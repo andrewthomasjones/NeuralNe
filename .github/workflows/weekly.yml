@@ -44,6 +44,8 @@ jobs:
           # note from one of them shows.
           - {os: ubuntu-latest, r: "release", error-on: '"note"'}
           - {os: ubuntu-latest, r: "oldrel-1"}
+          # The oldest R that DESCRIPTION allows: raise both together, with .lintr.
+          - {os: ubuntu-latest, r: "4.2"}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
