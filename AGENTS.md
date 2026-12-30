@@ -211,9 +211,9 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 
 ## 4. Ways of working
 
-1. **Never commit or push to `main`.** Git hooks in `dev/hooks/` guard it locally (why: D-05; how:
-   `dev/hooks/HOOKS.md`), and a Claude Code hook blocks skipping them. `tidy.sh` sets
-   `core.hooksPath` when unset; changing it is for a person.
+1. **Never commit or push to `main`** (except the paper's, for `references.bib` alone: §7). Git
+   hooks in `dev/hooks/` guard it locally (why: D-05; how: `dev/hooks/HOOKS.md`), and a Claude Code
+   hook blocks skipping them. `tidy.sh` sets `core.hooksPath` when unset; changing it is for a person.
 2. **Andrew works in the main checkout on `main`.** Agents work in one git worktree per job
    (under `.claude/worktrees/` or `.cache/wt-<job>/`), never moving the main checkout's HEAD. Anything
    on an unmerged branch isn't there for Andrew yet: say so, or give commands that work from `main`.
@@ -335,8 +335,9 @@ except those §4.7 requires on a PR.
 - Every new file in `literature/` gets an entry with the PR that adds it (`dev/hooks/check-docs.sh`
   checks).
 - **The paper is its author's.** Agents change only `references.bib` there, committed straight to that
-  repository's `main` after `git pull --rebase`; if the pull isn't clean, they stop and ask. It is
-  public, so its fields hold nothing private (`dev/hooks/HOOKS.md`, "The paper").
+  repository's `main`, and only when `paper/` holds no unsaved changes and no unpushed commits, since
+  their push would publish those; otherwise they stop and ask. It is public, so its fields hold
+  nothing private (steps: `dev/hooks/HOOKS.md`, "The paper").
 - **A paper is read before it is cited**, and checked against what it is cited for; its details, its
   abstract or another paper's summary are not enough. It is saved in `literature/`, and its entry's
   `read` field says when it was read and what it was found to say, and `citedfor` what each file cites
