@@ -6,9 +6,9 @@ from dataclasses import dataclass
 import numpy as np
 
 # An individual is unusual if both its ratio of heterozygosity to that expected and its distance
-# from it are beyond these. In simulated populations of 10 to 1000, the ratios were 0.57 to 1.48 with 100
-# or 1000 SNPs, on 5 chromosomes or more. With 13 microsatellites the ratio alone says little (0.29
-# to 1.66), but no distance was over 3.5 standard deviations.
+# from it are beyond these. In simulated populations of 10 to 1000, the ratios were 0.57 to 1.48
+# with 100 or 1000 SNPs, on 5 chromosomes or more. With 13 microsatellites the ratio alone says
+# little (0.29 to 1.66), but no distance was over 3.5 standard deviations.
 _RATIOS = (0.5, 1.5)
 _FEWEST_DEVIATIONS = 5.0
 
