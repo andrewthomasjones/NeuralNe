@@ -45,9 +45,12 @@ current_install <- function(home = python_home()) {
 }
 
 # The Python to use, or NULL: the user's own if they name one, else the one `install_neuralne()` made.
-find_python <- function() {
+find_python <- function(call = rlang::caller_env()) {
   own <- getOption("NeuralNe.python")
   if (!is.null(own)) {
+    if (!rlang::is_string(own)) {
+      abort_neuralne("invalid_input", "{.code options(NeuralNe.python = )} must be the path of one Python.", call)
+    }
     return(path.expand(own))
   }
   folder <- current_install()
@@ -55,8 +58,8 @@ find_python <- function() {
 }
 
 # The one guard for examples, tests and vignettes that need Python.
-has_neuralne <- function() {
-  python <- find_python()
+has_neuralne <- function(call = rlang::caller_env()) {
+  python <- find_python(call)
   return(!is.null(python) && utils::file_test("-f", python)) # not the folder of an environment
 }
 
@@ -67,20 +70,22 @@ own_python_hint <- c(
 # The Python to use. If there is none, offer to install it, or say how.
 require_python <- function(call = rlang::caller_env()) {
   own <- getOption("NeuralNe.python")
-  if (!is.null(own) && !has_neuralne()) {
+  if (!is.null(own) && !has_neuralne(call)) {
     abort_neuralne(
       "no_python",
       c("There is no Python at {.path {own}}.", i = "It is named by {.code options(NeuralNe.python = )}."),
       call
     )
   }
-  if (!has_neuralne()) {
-    if (rlang::is_interactive()) {
+  if (!has_neuralne(call)) {
+    # Before the first release there is nothing to offer.
+    if (rlang::is_interactive() && !is.null(python_release)) {
       wanted <- what_to_install(call = call)
       check_system(call = call)
       cli::cli_inform(c("NeuralNe needs its Python package, which is not installed yet.", own_python_hint))
       if (ask_to_install(gpu = FALSE)) {
-        return(install(wanted, call = call))
+        install(wanted, call = call)
+        return(find_python()) # written as start_python() will look for it, unlike what install() returns
       }
     }
     abort_neuralne(

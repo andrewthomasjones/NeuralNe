@@ -21,7 +21,7 @@ call_python <- function(
   files <- file.path(folder, c(request = "request.json", result = "result.json", log = "log.txt"))
   names(files) <- c("request", "result", "log")
   write_request(name, arguments, files[["request"]])
-  process <- start_python(python, files)
+  process <- start_python(python, files, call)
   on.exit(stop_python(process), add = TRUE)
   given <- listen(process, on_progress, on_wait)
 
@@ -68,7 +68,7 @@ python_command <- function(python, ours) {
 # The environment variables for Python. R adds folders to where libraries are looked for, and a
 # session may limit threads, for R's sake: neither is meant for Python. Our own Python needs no such
 # folders at all, but one of the user's may, as on a cluster, so that only loses those inside R.
-python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
+python_environment <- function(ours = TRUE, inherited = Sys.getenv(), r_home = R.home()) {
   kept <- stats::setNames(as.character(inherited), names(inherited))
   if (!ours) {
     # Never load a file of the working directory, such as random.py, in place of a package. -I does
@@ -77,25 +77,32 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv()) {
   }
   for (name in intersect(c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"), names(kept))) {
     folders <- strsplit(kept[[name]], ":", fixed = TRUE)[[1L]]
-    folders <- folders[!ours & nzchar(folders) & !startsWith(folders, R.home())]
+    folders <- folders[!ours & nzchar(folders) & !startsWith(folders, r_home)]
     kept[name] <- paste(folders, collapse = ":")
   }
   emptied <- names(kept) %in% c("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH") & !nzchar(kept)
   return(kept[!emptied & !grepl("^(OMP|MKL|KMP|OPENBLAS)_", names(kept))])
 }
 
-start_python <- function(python, files) {
+start_python <- function(python, files, call = rlang::caller_env()) {
   folder <- current_install()
   ours <- !is.null(folder) && identical(python, python_in(folder))
   if (ours) {
     mark_used(folder)
   }
   command <- python_command(python, ours)
-  return(processx::process$new(
-    command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
-    stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,
-    env = python_environment(ours)
-  ))
+  process <- tryCatch(
+    processx::process$new(
+      command[1L], c(command[-1L], "run", files[["request"]], files[["result"]], "--stop-with-parent"),
+      stdin = "|", stdout = "|", stderr = files[["log"]], encoding = "UTF-8", cleanup_tree = TRUE,
+      env = python_environment(ours)
+    ),
+    error = function(problem) {
+      said <- as_lines(conditionMessage(problem))
+      return(abort_neuralne("no_python", c("{.path {python}} can't be run.", said), call))
+    }
+  )
+  return(process)
 }
 
 # Read what Python says until it ends. Returns the warnings it gave.

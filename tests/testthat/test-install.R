@@ -204,3 +204,7 @@ test_that("a new install must run, and use this package's message format", {
   out <- list(status = 1L, stdout = "", stderr = "Traceback\nImportError: libgomp.so.1")
   expect_error(test_install("py", NULL), "libgomp", class = "NeuralNe_error_install")
 })
+
+test_that("an install that can't be written to is used without a warning", {
+  expect_no_warning(mark_used(file.path(local_home(), "not there")))
+})

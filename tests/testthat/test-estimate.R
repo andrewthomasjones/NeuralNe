@@ -95,7 +95,9 @@ test_that("a log shows each stage, a model used again, and advice on the samplin
   expect_snapshot(invisible(estimate_ne(c("a.gen", "b.gen"), generations = c(0L, 4L))))
   expect_no_message(estimate_ne("a.gen", verbose = FALSE))
   # A model that is given has its own plan, so there is no advice on the plan.
-  expect_no_message(estimate_ne("a.gen", generations = c(0L, 4L), model = "m"), message = "sampling")
+  said <- testthat::capture_messages(estimate_ne("a.gen", generations = c(0L, 4L), model = "m"))
+  expect_gt(length(said), 0L)
+  expect_false(any(grepl("sampling", said, fixed = TRUE)))
 })
 
 test_that("training options print one to a line", {

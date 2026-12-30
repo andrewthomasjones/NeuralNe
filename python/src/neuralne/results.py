@@ -58,7 +58,11 @@ class NeModel:
     reused: bool = False
 
     def sent_fields(self) -> tuple[str, ...]:
-        """What another program is sent: not `meta`, as nothing should depend on its layout."""
+        """What another program is sent: not `meta`, as nothing should depend on its layout.
+
+        Returns:
+            The names of the fields.
+        """
         return ("directory", "reused", "settings", "calibration", "history", "stop_reason")
 
     @classmethod
@@ -230,7 +234,11 @@ class NeEstimate:
     model: NeModel
 
     def sent_fields(self) -> tuple[str, ...]:
-        """What another program is sent: also the percentiles, to plot the posterior from."""
+        """What another program is sent: also the percentiles, to plot the posterior from.
+
+        Returns:
+            The names of the fields.
+        """
         return (*(field.name for field in fields(self)), "percentiles")
 
     # FIXME_AI
@@ -329,7 +337,11 @@ class SimulatedPop(PopSamples):
     realized_ne: float
 
     def sent_fields(self) -> tuple[str, ...]:
-        """What another program is sent: no genotypes, which can be many, if a file has them."""
+        """What another program is sent: no genotypes, which can be many, if a file has them.
+
+        Returns:
+            The names of the fields.
+        """
         names = tuple(field.name for field in fields(self))
         return names if self.path is None else tuple(n for n in names if n != "genotypes")
 

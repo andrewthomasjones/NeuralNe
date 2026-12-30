@@ -52,8 +52,8 @@ The folder is under \code{\link[tools:R_user_dir]{tools::R_user_dir()}}. To use 
 session, for example in \code{.Rprofile}. Choose a new or empty folder. To remove
 what was installed, delete the folder.
 
-The installer, 'uv', is found or downloaded by the reticulate package, which
-keeps it in a cache of its own.
+The installer, 'uv', is found or downloaded by the reticulate package. That
+package keeps it, and a 'Python' to run it with, in a cache of its own.
 }
 
 \section{Using your own Python}{

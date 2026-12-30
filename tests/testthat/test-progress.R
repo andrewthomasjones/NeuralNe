@@ -68,3 +68,23 @@ test_that("a log has one line for each stage", {
   end <- event("trained", 200L, elapsed = 18L)
   expect_message(progress$event(end), "a.gen: trained in 18 s (200 steps)", fixed = TRUE)
 })
+
+test_that("a run that was continued ends with the time of all of it", {
+  progress <- show_progress(3600L, dynamic = FALSE)
+  event <- function(stage, elapsed, number = 1L) {
+    return(list(label = "a.gen", stage = stage, done = 240L, elapsed = elapsed, number = number, count = 1L))
+  }
+  suppressMessages(progress$event(event("training", 30L)))
+  expect_message(progress$event(event("trained", 18L)), "trained in 30 s", fixed = TRUE)
+  # The next model's time starts again.
+  suppressMessages(progress$event(event("training", 5L, number = 2L)))
+  expect_message(progress$event(event("trained", 7L, number = 2L)), "trained in 7 s", fixed = TRUE)
+})
+
+test_that("progress from a Python package that does not count its models is shown", {
+  progress <- show_progress(60L, dynamic = FALSE)
+  event <- list(label = "a.gen", stage = "training", done = 0L)
+  expect_message(progress$event(event), "a.gen: training")
+  state <- list(event = event, since = Sys.time())
+  expect_match(as_progress(state, 60L), "^training, step 0")
+})

@@ -28,8 +28,8 @@ in_use_days <- 1L
 #' session, for example in `.Rprofile`. Choose a new or empty folder. To remove
 #' what was installed, delete the folder.
 #'
-#' The installer, 'uv', is found or downloaded by the reticulate package, which
-#' keeps it in a cache of its own.
+#' The installer, 'uv', is found or downloaded by the reticulate package. That
+#' package keeps it, and a 'Python' to run it with, in a cache of its own.
 #'
 #' @section Using your own Python:
 #' Install 'neuralne' there with `pip install neuralne`, then set
@@ -305,7 +305,8 @@ test_install <- function(python, call) {
 
 # Note that an install is in use, so that another session does not remove it.
 mark_used <- function(folder) {
-  try(writeLines(format(Sys.time()), file.path(folder, "used")), silent = TRUE)
+  # An install shared by several people may be one that this user can't write to.
+  suppressWarnings(try(writeLines(format(Sys.time()), file.path(folder, "used")), silent = TRUE))
   return(invisible(NULL))
 }
 
