@@ -22,7 +22,7 @@ always marked as \code{reused}.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-# A small model that comes with the package
+# A small model that comes with the package, for its example data only
 model <- load_ne_model(system.file("extdata", "model", package = "NeuralNe"))
 model
 diagnostics(model)

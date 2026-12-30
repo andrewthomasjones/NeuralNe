@@ -57,7 +57,7 @@ train_ne_model <- function(
 #' @return A list of class `ne_model`, as [train_ne_model()] describes. It is
 #'   always marked as `reused`.
 #' @examplesIf NeuralNe:::has_neuralne()
-#' # A small model that comes with the package
+#' # A small model that comes with the package, for its example data only
 #' model <- load_ne_model(system.file("extdata", "model", package = "NeuralNe"))
 #' model
 #' diagnostics(model)

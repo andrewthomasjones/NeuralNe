@@ -1,8 +1,10 @@
 # Makes the example data, model and result in inst/extdata/. Run it from the root of the repository, from
 # committed code, as the model records the commit. It takes up to about ten minutes:
 #   Rscript inst/scripts/example.R path/to/python
-# Python must have the version of neuralne that the package is made for.
-# It comes with the package as the source of model.pt, which holds nothing but the network's weights.
+# Python must have the version of neuralne that the package is made for. The data come out the same each time.
+# The model may differ a little, and more on a machine so slow that training ends at max_time.
+# This comes with the package as the source of model.pt, which holds nothing but the network's weights.
+
 # As given, since a link leads out of its environment.
 withr::local_options(NeuralNe.python = commandArgs(trailingOnly = TRUE)[1L], .local_envir = globalenv())
 pkgload::load_all(quiet = TRUE)
