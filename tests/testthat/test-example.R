@@ -1,4 +1,4 @@
-# The files in inst/extdata, which data-raw/example.R makes and the examples use.
+# The files in inst/extdata, which inst/scripts/example.R makes and the examples use.
 example_file <- function(name) {
   return(system.file("extdata", name, package = "NeuralNe", mustWork = TRUE))
 }
