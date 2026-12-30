@@ -1,5 +1,7 @@
 # Run the tests and examples as CRAN does, where nothing may start Python, download it or write to the
-# user's folders. Programs that would are replaced by ones that leave a mark. Not for Windows.
+# user's folders. Python and what installs it are replaced by programs that leave a mark, and the
+# folders that R gives a package are watched. A program started by its full path, a download by R itself
+# and a file written elsewhere are not seen. Not for Windows.
 # Usage, from the root of the repository: Rscript .github/scripts/without-python.R
 folder <- tempfile("without-")
 marks <- file.path(folder, "started")

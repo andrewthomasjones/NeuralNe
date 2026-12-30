@@ -1,7 +1,7 @@
 # The R package with the real Python package, from this repository's source: every test and example that
-# needs both, none of which may be skipped. And the R package as CRAN has it, where nothing may start
-# Python. On a PR it runs on Linux when the PR changes what the two halves say to each other or is
-# labelled `end-to-end`. weekly.yml and, before a release, R-CMD-check.yml run it on every system.
+# needs both, none of which may be skipped but one that is not for the system it runs on. And the R
+# package as CRAN has it, where nothing may start Python. On a PR it runs on Linux when the PR changes
+# the code of either half, R's tests or the example data, or is labelled `end-to-end`. weekly.yml and, before a release, R-CMD-check.yml run it on every system.
 name: end-to-end
 
 on:
@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: end-to-end-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # Drafts apart: else a push's late event could cancel the run that `gh pr ready` started, then skip.
+  group: end-to-end-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 jobs:
@@ -44,7 +45,7 @@ jobs:
           PR: ${{ github.event_name == 'pull_request' }}
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'end-to-end') }}
         run: |
-          both='^(R/(bridge|python|conditions)\.R|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/(test-end-to-end|helper-python)\.R|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end|without-python)\.R))'
+          both='^(R/|DESCRIPTION$|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end|without-python)\.R))'
           run=true
           if [[ "$PR" == true && "$LABELLED" != true ]]; then
             files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"

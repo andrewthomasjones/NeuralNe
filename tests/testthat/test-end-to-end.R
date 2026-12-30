@@ -69,6 +69,8 @@ test_that("two sessions can train the same model in one cache at once", {
   })
   for (answer in answers) {
     expect_true(answer$ok, info = answer$error$message)
+    # Each began before the other had finished, or it would have used that one's model.
+    expect_false(answer$value[[1L]]$reused)
   }
   expect_identical(answers[[1L]]$value[[1L]]$directory, answers[[2L]]$value[[1L]]$directory)
   expect_identical(nrow(ne_cache_models(request$cache_dir)), 1L)
