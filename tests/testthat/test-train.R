@@ -29,6 +29,22 @@ test_that("a model prints as a few lines", {
     history = list(step = list(100L, 146L), loss = list(1.5, 1.25))
   ))
   expect_snapshot(print(model))
+  model$kept_step <- 100L
+  expect_output(print(model), "146 steps, ended by max_time; kept the network of step 100\n", fixed = TRUE)
   model$settings$generations <- NULL
   expect_no_match(capture.output(print(model)), "generations")
+})
+
+test_that("a model is loaded from its folder", {
+  local_stand_in()
+  model <- load_ne_model("m1")
+  expect_s3_class(model, "ne_model")
+  expect_true(model$reused)
+  expect_identical(diagnostics(model)$kept_step, 10.0)
+  expect_identical(basename(model_folders(model)), "m1")
+  folder <- file.path("~", "m1")
+  expect_identical(request_of(load_ne_model(folder)), list(directory = path.expand(folder)))
+  for (wrong in list(c("a", "b"), "", NULL, model)) {
+    expect_error(load_ne_model(wrong), "one folder", class = "NeuralNe_error_invalid_input")
+  }
 })

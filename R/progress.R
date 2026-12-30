@@ -28,6 +28,10 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
         cli::cli_inform(c(i = "{event$count} estimates, each with a model of its own{each_up_to(max_time)}."))
       }
     }
+    if (!is.null(event$differs)) {
+      # Sent once, before a model is trained although others are kept.
+      cli::cli_inform(c(i = "{event$label}: no trained model fits. The closest differs in: {event$differs}."))
+    }
     stage <- paste(event$number, event$stage)
     if (event$stage == "trained" && !is.null(event$elapsed)) {
       # Python then gives the time of this run only, but the steps of those before it too.

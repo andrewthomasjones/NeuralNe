@@ -118,14 +118,16 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #' of the prior, with the median put at the limit it lies beyond. So for an Ne
 #' near a limit it differs from what estimates give.
 #'
-#' @param x A result of [estimate_ne()], a model, or a list of models from
-#'   [train_ne_model()].
+#' @param x A result of [estimate_ne()], a model, as from [load_ne_model()], or
+#'   a list of models from [train_ne_model()].
 #' @return A data frame with a row for each model:
 #'   - `dataset`, `population`: the estimate it was used for, if `x` is a result
 #'     of `estimate_ne()`
 #'   - `stop_reason`: `"plateau"` (it no longer improved), `"max_time"` or
 #'     `"max_steps"`. If it is not `"plateau"`, longer training may help.
 #'   - `steps`, `minutes`: how long it trained
+#'   - `kept_step`: the step whose network was kept, the best on the validation
+#'     data. `NA` with version 0.1.0a1 of the Python package, which doesn't say.
 #'   - `lowest_loss`: the lowest `exp(loss)` on the validation data
 #'   - `datasets`: how many were simulated to measure what follows
 #'   - `rmse`, `bias`: of the estimate, on the scale of log10 Ne
@@ -167,6 +169,7 @@ one_diagnosis <- function(model) {
   return(data.frame(
     stop_reason = model$stop_reason, steps = if (trained) max(checks$step) else 0.0,
     minutes = if (trained) max(checks$elapsed) / 60.0 else 0.0,
+    kept_step = if (is.null(model$kept_step)) NA_real_ else as.numeric(model$kept_step),
     lowest_loss = if (any(is.finite(checks$loss))) exp(min(checks$loss, na.rm = TRUE)) else NA_real_,
     as.list(model$calibration), directory = model$directory
   ))

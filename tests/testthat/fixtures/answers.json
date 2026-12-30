@@ -25,5 +25,15 @@
     "bytes": [180737, 5000000000]
   },
   "cache_size": {"models": 5000000000, "simulations": 0, "checkpoints": 676349},
-  "clear_cache": 676349
+  "clear_cache": 676349,
+  "load_model": {
+    "directory": "/cache/m1",
+    "reused": true,
+    "settings": {"sample_sizes": [12], "generations": [], "sampling": null, "prior": [10.0, 2000.0], "linkage": "unlinked"},
+    "calibration": {"datasets": 16, "rmse": 0.5, "coverage_gap": "NaN", "coverage_95": 0.875},
+    "history": {"step": [10, 20], "loss": [1.5, 1.25], "elapsed": [30.0, 90.0], "training_loss": [1.75, 1.0]},
+    "stop_reason": "plateau",
+    "kept_step": 10
+  },
+  "write_genepop": "/data/new.gen"
 }

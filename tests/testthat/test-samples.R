@@ -13,6 +13,83 @@ test_that("genotypes are arrays by individual, locus and copy, with NA where mis
   expect_error(read_genepop(c("a", "b")), "one file", class = "NeuralNe_error_invalid_input")
 })
 
+test_that("samples are written as they were read, with 0 where missing", {
+  local_stand_in()
+  samples <- read_genepop("a.gen")
+  expect_invisible(write_genepop(samples, "new.gen"))
+  sent <- request_of(write_genepop(samples, file.path("~", "new.gen")))
+  expect_identical(sent$path, path.expand(file.path("~", "new.gen")))
+  expect_identical(sent$genotypes, list(
+    list(list(list(1L, 2L), list(3L, 4L), list(0L, 0L)), list(list(5L, 6L), list(7L, 8L), list(9L, 10L))),
+    list(list(list(11L, 12L), list(13L, 14L), list(15L, 16L)))
+  ))
+  expect_identical(sent$individuals, list(list("i1", "i2"), list("i3")))
+  expect_identical(sent$loci, list("x", "y", "z"))
+  expect_identical(sent$markers, "microsatellites")
+})
+
+test_that("a single sample, individual and locus are written as lists too", {
+  local_stand_in()
+  samples <- read_genepop("a.gen")
+  samples$genotypes <- list(samples$genotypes[[1L]][2L, 3L, , drop = FALSE])
+  samples$individuals <- list("i2")
+  samples$loci <- "z"
+  sent <- request_of(write_genepop(samples, "new.gen"))
+  expect_identical(sent$genotypes, list(list(list(list(9L, 10L)))))
+  expect_identical(sent$individuals, list(list("i2")))
+  expect_identical(sent$loci, list("z"))
+})
+
+test_that("what holds no genotypes that can be written is refused", {
+  local_stand_in()
+  refused <- function(x, words) {
+    return(expect_error(write_genepop(x, "new.gen"), words, class = "NeuralNe_error_invalid_input"))
+  }
+  refused(list(), "read_genepop")
+  refused(simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen"), "no genotypes")
+  samples <- read_genepop("a.gen")
+  expect_error(write_genepop(samples, ""), "path", class = "NeuralNe_error_invalid_input")
+  samples$genotypes[[1L]] <- samples$genotypes[[1L]][1L, , ]
+  refused(samples, "drop = FALSE")
+  samples$genotypes[[1L]] <- array("1", c(2L, 3L, 2L))
+  refused(samples, "numbers")
+  samples$genotypes[[1L]] <- array(1L, c(2L, 3L, 1L))
+  error <- refused(samples, "copy")
+  expect_identical(as.character(error$call[[1L]]), "write_genepop")
+})
+
+test_that("genotypes whose names are out of step with the samples' are refused", {
+  local_stand_in()
+  samples <- read_genepop("a.gen")
+  refused <- function(x, words = "in the same order") {
+    error <- expect_error(write_genepop(x, "new.gen"), words, class = "NeuralNe_error_invalid_input")
+    expect_identical(as.character(error$call[[1L]]), "write_genepop")
+    return(invisible(NULL))
+  }
+  change <- function(what, value) {
+    samples[[what]] <- value
+    return(samples)
+  }
+  reordered <- change("genotypes", lapply(samples$genotypes, function(each) each[, 3L:1L, , drop = FALSE]))
+  refused(reordered)
+  refused(change("individuals", list(c("i2", "i1"), "i3")))
+  refused(change("loci", c("x", "y", "other")))
+  fewer <- change("genotypes", lapply(samples$genotypes, function(each) each[, -1L, , drop = FALSE]))
+  fewer$loci <- c("x", "y")
+  refused(fewer)
+  refused(change("individuals", list(c("i1", NA), "i3")), "NA")
+  refused(change("loci", c("x", NA, "z")), "NA")
+  refused(change("individuals", samples$individuals[1L]), "as many samples")
+
+  # Changed in both, or without names in the arrays.
+  reordered$loci <- rev(samples$loci)
+  expect_identical(request_of(write_genepop(reordered, "new.gen"))$loci, list("z", "y", "x"))
+  unnamed <- change("genotypes", lapply(samples$genotypes, unname))
+  expect_identical(
+    request_of(write_genepop(unnamed, "new.gen")), request_of(write_genepop(samples, "new.gen"))
+  )
+})
+
 test_that("a simulation gives the size asked for and the realized one", {
   local_stand_in()
   made <- simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen", generations = c(0L, 4L))
@@ -48,6 +125,20 @@ test_that("the real Python package writes what it reads", {
   expect_true(anyNA(simulated$genotypes[[1L]]))
   expect_identical(written$realized_ne, simulated$realized_ne)
   expect_identical(lapply(read_genepop(file)$genotypes, unname), lapply(simulated$genotypes, unname))
+})
+
+test_that("the real Python package writes samples that were changed", {
+  skip_on_cran()
+  skip_if_not(has_neuralne(), "neuralne is not installed")
+  installed <- run_python(find_python(), c("-c", "from importlib.metadata import version; print(version('neuralne'))"))
+  skip_if(trimws(installed$stdout) == "0.1.0a1", "neuralne 0.1.0a1 can't write samples from R")
+  samples <- simulate_pop(100L, c(4L, 3L), 5L, generations = c(0L, 2L), missing_rate = 0.3, seed = 3L)
+  samples$genotypes[[2L]] <- samples$genotypes[[2L]][2L, , , drop = FALSE]
+  samples$individuals[[2L]] <- samples$individuals[[2L]][2L]
+  file <- withr::local_tempfile(fileext = ".gen")
+  expect_identical(basename(write_genepop(samples, file)), basename(file))
+  found <- read_genepop(file)
+  expect_identical(found[c("genotypes", "individuals", "loci", "markers")], samples[names(found)[1L:4L]])
 })
 
 test_that("a simulation without its size, sample or loci is refused", {

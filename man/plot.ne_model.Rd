@@ -7,7 +7,7 @@
 \method{plot}{ne_model}(x, ...)
 }
 \arguments{
-\item{x}{A model, from \code{\link[=train_ne_model]{train_ne_model()}} or the \code{models} of a result of
+\item{x}{A model, from \code{\link[=train_ne_model]{train_ne_model()}}, \code{\link[=load_ne_model]{load_ne_model()}} or the \code{models} of a result of
 \code{\link[=estimate_ne]{estimate_ne()}}.}
 
 \item{...}{Not used.}
@@ -21,7 +21,9 @@ Draws the loss at each check during training, on the validation data that
 decide when to stop and on the data being trained on. Lower is better. As in
 the progress shown while training, it is \code{exp(loss)} that is drawn, here on a
 log scale. The model kept is the best one on the validation data, not the
-last, so a rise at the end does no harm.
+last, so a rise at the end does no harm. A ring marks it. A slightly lower
+loss can follow it, as a later model must be better by more than 0.001,
+before \code{exp()}, to replace it.
 }
 \details{
 If the validation loss was still falling when training stopped, a longer

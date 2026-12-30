@@ -7,8 +7,8 @@
 diagnostics(x)
 }
 \arguments{
-\item{x}{A result of \code{\link[=estimate_ne]{estimate_ne()}}, a model, or a list of models from
-\code{\link[=train_ne_model]{train_ne_model()}}.}
+\item{x}{A result of \code{\link[=estimate_ne]{estimate_ne()}}, a model, as from \code{\link[=load_ne_model]{load_ne_model()}}, or
+a list of models from \code{\link[=train_ne_model]{train_ne_model()}}.}
 }
 \value{
 A data frame with a row for each model:
@@ -18,6 +18,8 @@ of \code{estimate_ne()}
 \item \code{stop_reason}: \code{"plateau"} (it no longer improved), \code{"max_time"} or
 \code{"max_steps"}. If it is not \code{"plateau"}, longer training may help.
 \item \code{steps}, \code{minutes}: how long it trained
+\item \code{kept_step}: the step whose network was kept, the best on the validation
+data. \code{NA} with version 0.1.0a1 of the Python package, which doesn't say.
 \item \code{lowest_loss}: the lowest \code{exp(loss)} on the validation data
 \item \code{datasets}: how many were simulated to measure what follows
 \item \code{rmse}, \code{bias}: of the estimate, on the scale of log10 Ne

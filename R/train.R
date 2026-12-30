@@ -11,9 +11,11 @@
 #' @return A list of trained models, one for each population or, if
 #'   `generations` is given, one in all. Each is a list of class `ne_model`: its
 #'   `directory`, whether it was `reused`, the `settings` it was trained for,
-#'   its `calibration` on simulated data, the `history` of its training, and the
-#'   `stop_reason`.
-#' @seealso [check_data()] to compare the data with the simulations first.
+#'   its `calibration` on simulated data, the `history` of its training, the
+#'   `kept_step`, whose network was kept as the best on the validation data, and
+#'   the `stop_reason`.
+#' @seealso [load_ne_model()] to get a model again later, and [check_data()] to
+#'   compare the data with the simulations first.
 #' @examplesIf file.exists("my_samples.gen") && NeuralNe:::has_neuralne()
 #' # Training takes a few minutes or more
 #' models <- train_ne_model("my_samples.gen", max_time = 600)
@@ -39,6 +41,30 @@ train_ne_model <- function(
   return(models)
 }
 
+#FIXME_AI
+#' Load a trained model from its folder
+#'
+#' **AI-written draft, awaiting review.**
+#' `load_ne_model()` gives a model trained earlier, to look at with
+#' [diagnostics()] or `plot()`, or to use again as the `model` of
+#' [estimate_ne()].
+#'
+#' @param directory The model's folder: the `directory` of a model or of a row
+#'   of [ne_cache_models()], or one copied from elsewhere.
+#' @return A list of class `ne_model`, as [train_ne_model()] describes. It is
+#'   always marked as `reused`.
+#' @examplesIf NeuralNe:::has_neuralne() && nrow(ne_cache_models()) > 0
+#' model <- load_ne_model(ne_cache_models()$directory[1])
+#' model
+#' diagnostics(model)
+#' @export
+load_ne_model <- function(directory) {
+  if (!rlang::is_string(directory) || !nzchar(directory)) {
+    abort_neuralne("invalid_input", "{.arg directory} must be the path of one folder.")
+  }
+  return(new_ne_model(call_python("load_model", list(directory = path.expand(directory)))))
+}
+
 #' @export
 print.ne_model <- function(x, ...) {
   asked <- x$settings
@@ -50,7 +76,11 @@ print.ne_model <- function(x, ...) {
     markers = paste(asked$n_loci, as_marker_name(asked$markers)), "sample sizes" = sizes,
     generations = if (length(asked$generations)) toString(asked$generations),
     prior = paste(vapply(asked$prior, as_plain, character(1L), big.mark = ","), collapse = " to "),
-    training = paste0(steps, " steps, ended by ", x$stop_reason), folder = x$directory
+    training = paste0(
+      steps, " steps, ended by ", x$stop_reason,
+      if (!is.null(x$kept_step)) paste0("; kept the network of step ", x$kept_step)
+    ),
+    folder = x$directory
   )
   cat(paste0("  ", format(paste0(names(shown), ":")), " ", shown), sep = "\n")
   return(invisible(x))

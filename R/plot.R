@@ -180,12 +180,14 @@ plot_theme <- function() {
 #' decide when to stop and on the data being trained on. Lower is better. As in
 #' the progress shown while training, it is `exp(loss)` that is drawn, here on a
 #' log scale. The model kept is the best one on the validation data, not the
-#' last, so a rise at the end does no harm.
+#' last, so a rise at the end does no harm. A ring marks it. A slightly lower
+#' loss can follow it, as a later model must be better by more than 0.001,
+#' before `exp()`, to replace it.
 #'
 #' If the validation loss was still falling when training stopped, a longer
 #' `max_time` may give a better model.
 #'
-#' @param x A model, from [train_ne_model()] or the `models` of a result of
+#' @param x A model, from [train_ne_model()], [load_ne_model()] or the `models` of a result of
 #'   [estimate_ne()].
 #' @param ... Not used.
 #' @return A ggplot object, as from [plot.ne_estimates()].
@@ -205,15 +207,18 @@ plot.ne_model <- function(x, ...) {
   )
   losses <- losses[is.finite(losses$loss), ]
   joined <- losses[losses$kind %in% names(which(table(losses$kind) > 1L)), ] # one check makes no line
+  kept <- losses[losses$kind == kinds[1L] & losses$step %in% x$kept_step, ] # none if Python didn't say
+  explained <- paste0("Loss at each check: lower is better", if (nrow(kept)) ". The ring marks the model kept")
   return(
     ggplot2::ggplot(losses, ggplot2::aes(.data$step, .data$loss, colour = .data$kind)) +
       ggplot2::geom_line(data = joined, linewidth = 0.9) +
       ggplot2::geom_point(size = 1.8) +
+      ggplot2::geom_point(data = kept, shape = 21L, size = 4.5, stroke = 1.1, show.legend = FALSE) +
       ggplot2::scale_x_continuous(labels = as_plain_each) +
       ggplot2::scale_y_log10(breaks = log_breaks, labels = as_plain_each) +
       ggplot2::scale_colour_manual(values = stats::setNames(colours[c("main", "second")], kinds)) +
       ggplot2::labs(
-        title = "Training of the model", subtitle = "Loss at each check: lower is better", x = "Training step",
+        title = "Training of the model", subtitle = explained, x = "Training step",
         y = "exp(loss), log scale", colour = NULL
       ) +
       plot_theme() +
