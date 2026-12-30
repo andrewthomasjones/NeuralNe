@@ -1,3 +1,4 @@
+import re
 import sys
 import warnings
 
@@ -353,6 +354,59 @@ def test_files_in_utf_16_and_haploid_ones(tmp_path):
     path.write_text("t\nL1\nPop\na , 01\n")
     with pytest.raises(ValueError, match="haploid data can't be used"):
         load_datasets(path)
+
+
+def damaged(path, rows):
+    """Genotypes of 0, 1 or 2 copies as dartR writes them if alleles are numbered, not lettered."""
+    written = {0: "00", 1: "0201", 2: "0000"}
+    lines = [f"i{k} , " + " ".join(written[int(g)] for g in row) for k, row in enumerate(rows)]
+    path.write_text(
+        "\n".join(["t", *(f"L{j}" for j in range(rows.shape[1])), "Pop", *lines]) + "\n"
+    )
+    return path
+
+
+def test_a_file_with_homozygotes_written_as_00_is_refused_as_damaged(tmp_path):
+    path = damaged(tmp_path / "a.gen", counts(8, 10, 4))
+    with pytest.raises(ValueError, match="may have lost genotypes") as error:
+        load_datasets(path)
+    assert "a.gen" in str(error.value)
+    assert "haploid" not in str(error.value)
+
+
+def codes_of(path, **settings):
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        load_datasets(path, **settings)
+    return [w.message.code for w in found if isinstance(w.message, NeWarning)]
+
+
+def test_snps_with_hardly_any_homozygotes_get_a_warning(tmp_path):
+    rows = counts(40, 10, 4)
+    whole = write(tmp_path / "whole.gen", [rows])
+    assert "few_homozygotes" not in codes_of(whole)
+    lost = damaged(tmp_path / "lost.gen", rows)
+    lost.write_text(re.sub(r"\b00\b", "0000", lost.read_text()))
+    assert "few_homozygotes" in codes_of(lost, missing_cutoff=1.0)
+
+
+@pytest.mark.parametrize(("homozygotes", "warned"), [(19, True), (20, False)])
+def test_the_warning_starts_below_a_tenth_of_the_genotypes(tmp_path, homozygotes, warned):
+    rows = np.ones(200, dtype=np.int8)
+    rows[:homozygotes] = np.arange(homozygotes) % 2 * 2
+    path = write(tmp_path / "a.gen", [np.random.default_rng(1).permutation(rows).reshape(20, 10)])
+    assert ("few_homozygotes" in codes_of(path)) is warned
+
+
+def test_too_few_genotypes_to_judge_get_no_warning(tmp_path):
+    path = write(tmp_path / "a.gen", [np.ones((3, 5), dtype=np.int8)])
+    assert "few_homozygotes" not in codes_of(path)
+
+
+def test_variable_microsatellites_may_have_hardly_any_homozygotes(tmp_path):
+    alleles = np.stack([np.arange(200) % 7, np.arange(200) % 7 + 7], axis=1).reshape(20, 10, 2)
+    path = write_genepop(tmp_path / "a.gen", from_alleles([alleles + 1]))
+    assert "few_homozygotes" not in codes_of(path, markers="microsatellites")
 
 
 @pytest.mark.parametrize("markers", ["snps", "microsatellites"])
