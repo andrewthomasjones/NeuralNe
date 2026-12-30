@@ -15,7 +15,7 @@ import pandas as pd
 import torch
 
 from neuralne.cache import current_cache, remove_outdated
-from neuralne.checks import choice, number, several, whole
+from neuralne.checks import as_path, choice, number, several, whole
 from neuralne.datacheck import prior_predictive_check
 from neuralne.datasets import (
     DEFAULT_SNP_MAF,
@@ -26,6 +26,7 @@ from neuralne.datasets import (
     gaps_between,
     load_datasets,
     read_datasets,
+    read_whole,
     sampling_times,
 )
 from neuralne.design import SamplingDesign
@@ -38,6 +39,7 @@ from neuralne.results import (
     NeEstimate,
     NeInterval,
     NeModel,
+    PopSamples,
     SimulatedPop,
     outside_prior,
     posterior_quantiles,
@@ -142,9 +144,10 @@ def estimate_ne(
         max_sims: Most datasets to simulate for training, None for no limit, or "auto".
         founders: Allele frequencies of the simulated founders: "independent", or "coalescent"
             for linked loci. Chosen to suit `linkage` by default.
-        max_time: Longest training time in seconds, or None for no limit. Microsatellites and
-            linked loci are simulated before training starts, which takes extra time: lower
-            `max_sims` to shorten it.
+        max_time: Longest training time in seconds, or None for no limit. Some datasets are
+            simulated before training starts, which takes extra time: those that test the model
+            (`n_validation` and `n_calibration` in `training`) and, for microsatellites and linked
+            loci while `max_sims` is "auto", a fixed set that it learns from.
         cores: Processor cores to use.
         seed: Seed of the simulations and the network, a whole number from 0 to 2147483647.
         training: Other training options.
@@ -176,6 +179,8 @@ def estimate_ne(
     run = RunSettings(training, max_time, cores, seed, cache, cache_dir)
     with listening(progress), _threads(run.cores):
         if model is not None:
+            if maf is not None:
+                check_maf(maf)
             return _estimate_with(model, files, generations, markers, missing_cutoff, levels)
         datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
         return _train_each(
@@ -330,6 +335,34 @@ def check_data(
             tables.append(table)
     # Renamed as a percentile is out of 100.
     return pd.concat(tables, ignore_index=True).rename(columns={"percentile": "fraction_below"})
+
+
+# FIXME_AI
+def read_genepop(path: str | Path, *, markers: Markers = "auto") -> PopSamples:
+    """Read a genepop file, with every individual and locus.
+
+    **AI-written draft, awaiting review.**
+
+    Args:
+        path: The file.
+        markers: As for `estimate_ne`.
+
+    Returns:
+        The genotypes, one sample for each population in the file.
+
+    Raises:
+        FileNotFoundError: If there is no such file.
+        ValueError: If it is not a genepop file, or it isn't clear whether the loci are SNPs.
+    """
+    with listening():
+        data = read_whole(as_path("path", path), markers)
+    return PopSamples(
+        genotypes=tuple(data.populations),
+        individuals=tuple(tuple(names) for names in data.names),
+        loci=tuple(data.loci),
+        markers="microsatellites" if data.microsat else "snps",
+        path=as_path("path", path),
+    )
 
 
 # FIXME_AI

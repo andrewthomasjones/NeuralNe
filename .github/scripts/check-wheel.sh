@@ -2,16 +2,18 @@
 # Build the Python package as it would be published, check it, and use it from a fresh environment.
 # The tests run from the source folder with locked dependencies, so they can't show a file missing
 # from the wheel, a description PyPI would refuse, or a dependency's newer release that breaks us.
-# Usage: check-wheel.sh <folder to work in>   (it must not exist yet)
+# Usage: check-wheel.sh <folder to work in> [<folder with a package already built>]
+# The first folder must not exist yet.
 set -euo pipefail
 
-work="${1:?usage: check-wheel.sh <folder to work in>}"
+work="${1:?usage: check-wheel.sh <folder to work in> [<folder with a package already built>]}"
 [[ ! -e "$work" ]] || { echo "check-wheel: $work already exists" >&2; exit 2; }
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
+[[ -z "${2:-}" ]] || cp -R "$2" "$work/dist"
 cd "$(dirname "$0")/../../python"
 
-uv build --out-dir "$work/dist"
+[[ -n "${2:-}" ]] || uv build --out-dir "$work/dist"
 uv run --frozen --only-group release twine check --strict "$work"/dist/*
 
 # From another folder, as uv would otherwise use this project's settings, and Python its files.

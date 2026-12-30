@@ -48,7 +48,7 @@ from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
-             "simulate_pop", "train_ne_model")  # fmt: skip
+             "read_genepop", "simulate_pop", "train_ne_model")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
 
 

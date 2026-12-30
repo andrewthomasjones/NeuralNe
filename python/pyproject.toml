@@ -1,6 +1,6 @@
 [project]
 name = "neuralne"
-version = "0.0.0.dev0"
+version = "0.1.0a1"
 description = "Neural posterior estimation of contemporary effective population size (Ne) from genepop files"
 readme = "README.md"
 authors = [{ name = "Andrew Jones", email = "andrewthomasjones@gmail.com" }]
@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 keywords = ["effective population size", "population genetics", "simulation-based inference"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
@@ -83,6 +83,7 @@ markers = ["slow: long-running; excluded from the default run"]
 
 [tool.coverage.run]
 source = ["neuralne"]
+patch = ["subprocess"]  # count what runs only in child processes
 branch = true
 
 [tool.coverage.report]

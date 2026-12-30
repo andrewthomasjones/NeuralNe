@@ -6,4 +6,4 @@
 <!-- A checklist of what was actually run, with results. -->
 - [ ] `devtools::test()` and `lintr::lint_package()` (R changes)
 - [ ] `uv run pytest` and `uv run ruff check` in `python/` (Python changes)
-- [ ] the end-to-end suite, if the change touches how R calls Python
+- [ ] R's tests with `neuralne` installed, if the change touches how R calls Python

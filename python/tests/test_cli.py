@@ -48,7 +48,7 @@ def ask(folder, capsys, function, **arguments):
 
 def test_an_estimate_by_request(folder, capsys):
     status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
-                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK,
+                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1,
                                cache_dir=str(folder / "cache"))  # fmt: skip
     assert (status, answer["ok"]) == (0, True)
     (estimate,) = answer["value"]
@@ -267,11 +267,16 @@ def test_plain_values():
 
 def test_estimate_on_the_command_line(folder, capsys):
     shared = ["--max-steps", "3", "--network", "small", "--cache-dir", str(folder / "cli-cache"),
-              "--prior", "10", "900", "--linkage", "unlinked"]  # fmt: skip
+              "--prior", "10", "900", "--linkage", "unlinked", "--cores", "1"]  # fmt: skip
     assert main(["train", str(folder / "a.gen"), *shared]) == 0
-    directory = capsys.readouterr().out.strip()
+    shown = capsys.readouterr()
+    directory = shown.out.strip()
+    # In a log, a line for each stage.
+    said = [line.removeprefix("neuralne: a.gen: ") for line in shown.err.splitlines()]
+    assert [line for line in said if " " not in line] == ["simulating", "training", "trained"]
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
+    assert "neuralne: a.gen: used a model already trained" in shown.err
     header, row = (line.split("\t") for line in shown.out.splitlines())
     assert header == [
         "dataset",
@@ -326,6 +331,10 @@ def test_warnings_and_failed_simulations_are_one_line(folder, capsys, monkeypatc
 
 
 def test_command_line_errors_are_one_line(folder, capsys):
+    assert main(["estimate", str(folder)]) == 1
+    assert capsys.readouterr().err == f"neuralne: {folder} is a folder, not a file\n"
+    assert main(["train", str(folder / "a.gen"), "--device", "tpu"]) == 1
+    assert capsys.readouterr().err.startswith("neuralne: device must be 'cpu'")
     assert main(["estimate", str(folder / "a.gen"), "--ci", "95"]) == 1
     assert capsys.readouterr().err.startswith("neuralne: ci must be between 0 and 1")
     assert main(["estimate", str(folder / "a.gen"), "--max-sims", "0"]) == 1
@@ -338,6 +347,8 @@ def test_only_settings_are_written_as_options():
     message = "sample_size must be 2: see /data/sample_size/a.gen, sample_size.gen and max_sims."
     expected = "--sample-size must be 2: see /data/sample_size/a.gen, sample_size.gen and"
     assert cli._as_options(message) == f"{expected} --max-sims."
+    named = "there is no file /data/None/a.gen, None.gen or 'None': set maf to None."
+    assert cli._as_options(named) == named.replace("to None", "to none")
 
 
 def test_a_stopped_process_is_an_error_not_a_traceback(folder, capsys, monkeypatch):
@@ -486,3 +497,21 @@ def _all_gone(group: int, seconds: float) -> bool:
             pass
         time.sleep(0.1)
     return False
+
+
+def test_read_genepop_by_request(folder, capsys):
+    status, answer, _ = ask(folder, capsys, "read_genepop", path=str(folder / "a.gen"))
+    assert (status, answer["ok"]) == (0, True)
+    direct = neuralne.read_genepop(folder / "a.gen")
+    assert answer["value"]["genotypes"] == [sample.tolist() for sample in direct.genotypes]
+    assert answer["value"]["loci"] == list(direct.loci)
+    assert set(answer["value"]) == {"genotypes", "individuals", "loci", "markers", "generations",
+                                    "path"}  # fmt: skip
+
+
+def test_a_wrong_time_limit_is_explained_in_the_options_own_words(folder, capsys):
+    assert main(["estimate", str(folder / "a.gen"), "--max-time", "0"]) == 1
+    message = capsys.readouterr().err
+    assert "--max-time" in message
+    assert "none" in message
+    assert "None" not in message

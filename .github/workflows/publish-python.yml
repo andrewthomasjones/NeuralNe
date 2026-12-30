@@ -1,0 +1,107 @@
+# Publishes the Python package. No password or token is kept: PyPI trusts this file, in this
+# repository, in the environment each job names ("Trusted Publishing"), so renaming the file or an
+# environment stops it until PyPI is told.
+#   - Run by hand: to TestPyPI, as a trial.
+#   - A pushed tag such as v0.1.0a1: to PyPI, once the maintainer approves the `pypi` environment.
+# A version can be uploaded once only, to each: a mistake needs a new version number.
+name: publish-python
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-python-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # From main only: a trial of a branch would use up the version number.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+          fetch-depth: 0  # to see whether a tag is on main
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - name: The tag is on main, and is the package's version
+        if: github.event_name == 'push'
+        working-directory: python
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main" >&2; exit 1; }
+          version="$(uv version --short)"
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "The tag is $GITHUB_REF_NAME but the version is $version" >&2; exit 1; }
+      - name: Build
+        run: uv build --out-dir "$RUNNER_TEMP/dist" python
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # In a job of its own, as this runs the newest releases of other packages: none of them can change
+  # the files that are uploaded, or upload anything.
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/
+      - name: Install the built package afresh and use it
+        run: .github/scripts/check-wheel.sh "$RUNNER_TEMP/wheel" "$RUNNER_TEMP/dist"
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/neuralne
+    permissions:
+      id-token: write  # shows PyPI which workflow this is
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/neuralne
+    permissions:
+      id-token: write  # shows PyPI which workflow this is
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
