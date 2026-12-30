@@ -1,4 +1,7 @@
+import sys
+import tempfile
 from dataclasses import replace
+from multiprocessing.connection import arbitrary_address
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +11,7 @@ import torch
 from neuralne.datasets import Dataset
 from neuralne.io import from_alleles, from_counts
 from neuralne.settings import (
+    MAX_TEMPORARY_FOLDER,
     ModelSettings,
     RunSettings,
     TrainingOptions,
@@ -176,28 +180,41 @@ def test_what_the_computer_lacks_is_said_before_training(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("platform", "handled", "longest"),
-    [("darwin", True, 69), ("linux", False, 79), ("linux", True, None), ("win32", False, None)],
+    ("platform", "newer_python", "fits", "refused"),
+    [
+        ("darwin", True, [69], [70, 81, 200]),
+        ("linux", False, [75], [76, 80, 81, 200]),
+        # Newer versions of Python use /tmp by themselves, but only for paths over 80 characters.
+        ("linux", True, [75, 81, 200], [76, 80]),
+        ("win32", False, [75, 81, 200], []),
+    ],
 )
-def test_a_temporary_folder_with_a_long_path_is_refused(monkeypatch, platform, handled, longest):
-    """Regression: no socket could be made there, and training hung or failed.
-
-    Newer versions of Python handle it themselves on Linux.
-    """
+def test_a_temporary_folder_with_a_long_path_is_refused(
+    monkeypatch, platform, newer_python, fits, refused
+):
+    """Regression: no socket could be made there, and training hung or failed."""
     monkeypatch.setattr("sys.platform", platform)
     monkeypatch.delattr("multiprocessing.util._SUN_PATH_MAX", raising=False)
-    if handled:
+    if newer_python:
         monkeypatch.setattr("multiprocessing.util._SUN_PATH_MAX", 108, raising=False)
-    folder = "/" + "x" * ((longest or 200) - 1)
-    monkeypatch.setattr("tempfile.gettempdir", lambda: folder)
-    check_computer(TrainingOptions(), 2)
-    monkeypatch.setattr("tempfile.gettempdir", lambda: folder + "x")
-    check_computer(TrainingOptions(), 1)  # no other processes
-    if longest is None:
+
+    def use_folder(length):
+        monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "x" * (length - 1))
+
+    for length in fits:
+        use_folder(length)
         check_computer(TrainingOptions(), 2)
-    else:
-        with pytest.raises(OSError, match=f"TMPDIR to a folder with a path of at most {longest}"):
+    for length in refused:
+        use_folder(length)
+        check_computer(TrainingOptions(), 1)  # no other processes
+        with pytest.raises(OSError, match="Set the environment variable TMPDIR"):
             check_computer(TrainingOptions(), 2)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such sockets")
+def test_the_longest_temporary_folder_leaves_room_for_pythons_socket():
+    own = len(arbitrary_address("AF_UNIX")) - len(tempfile.gettempdir())
+    assert MAX_TEMPORARY_FOLDER["linux"] + own <= 107
 
 
 def test_linkage_errors(microsats):
