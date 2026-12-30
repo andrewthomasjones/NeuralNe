@@ -60,7 +60,8 @@ def test_an_estimate_by_request(folder, capsys):
     }  # fmt: skip
     model = estimate["model"]
     assert set(model) == {"directory", "reused", "settings", "calibration", "history",
-                          "stop_reason"}  # fmt: skip
+                          "kept_step", "stop_reason"}  # fmt: skip
+    assert model["kept_step"] in model["history"]["step"]
     assert model["settings"]["prior"] == [10.0, 1000.0]
     assert estimate["files"] == [str(folder / "a.gen")]
     steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
@@ -507,6 +508,43 @@ def test_read_genepop_by_request(folder, capsys):
     assert answer["value"]["loci"] == list(direct.loci)
     assert set(answer["value"]) == {"genotypes", "individuals", "loci", "markers", "generations",
                                     "path"}  # fmt: skip
+
+
+def test_a_genepop_file_is_written_by_request(folder, capsys):
+    path = str(folder / "written.gen")
+    samples = {"genotypes": [[[[1, 2], [0, 0]], [[3, 120], [7, 7]]], [[[2, 2], [1, 3]]]],
+               "individuals": [["i1", "i2"], ["i3"]], "loci": ["x", "y"],
+               "markers": "microsatellites"}  # fmt: skip
+    status, answer, _ = ask(folder, capsys, "write_genepop", path=path, **samples)
+    assert (status, answer["value"]) == (0, path)
+    back = ask(folder, capsys, "read_genepop", path=path)[1]["value"]
+    assert {name: back[name] for name in samples} == samples
+
+
+def test_a_model_is_loaded_by_request(folder, capsys, tmp_path):
+    (trained,) = ask(folder, capsys, "train_ne_model", files=[str(folder / "a.gen")], cores=1,
+                     training=QUICK, cache_dir=str(tmp_path))[1]["value"]  # fmt: skip
+    loaded = ask(folder, capsys, "load_model", directory=trained["directory"])[1]["value"]
+    assert loaded == {**trained, "reused": True}
+    record = Path(trained["directory"]) / "meta.json"
+    meta = json.loads(record.read_text())
+    record.write_text(json.dumps({**meta, "calibration": {}}))
+    error = ask(folder, capsys, "load_model", directory=trained["directory"])[1]["error"]
+    assert (error["code"], "train it again" in error["message"]) == ("invalid_input", True)
+    error = ask(folder, capsys, "load_model", directory=str(tmp_path / "none"))[1]["error"]
+    assert error["code"] == "file_not_found"
+
+
+def test_one_kind_of_file_is_cleared_on_the_command_line(tmp_path, monkeypatch, capsys):
+    asked_for = []
+    monkeypatch.setattr(
+        neuralne, "clear_cache", lambda *a, **k: asked_for.append((a, k)) or 2e6, raising=False
+    )
+    where = ["--cache-dir", str(tmp_path)]
+    assert main(["cache", "--clear", "simulations", "checkpoints", *where]) == 0
+    assert main(["cache", "--clear", *where]) == 0
+    assert asked_for == [((tmp_path,), {"what": ["simulations", "checkpoints"]}), ((tmp_path,), {})]
+    assert capsys.readouterr().out == "freed 2.0 MB\n" * 2
 
 
 def test_a_wrong_time_limit_is_explained_in_the_options_own_words(folder, capsys):

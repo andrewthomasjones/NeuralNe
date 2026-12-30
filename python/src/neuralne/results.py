@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 # quantiles fall, so all of them are put at the limit it lies beyond.
 NOTHING_INSIDE = 1e-9
 
+MAX_ALLELE = 999  # a genepop file has three digits for each
+
 # What a model's measures and training history are called here, and in its own record.
 CALIBRATION = {
     "rmse": "rmse",
@@ -63,7 +65,8 @@ class NeModel:
         Returns:
             The names of the fields.
         """
-        return ("directory", "reused", "settings", "calibration", "history", "stop_reason")
+        return ("directory", "reused", "settings", "calibration", "history", "kept_step",
+                "stop_reason")  # fmt: skip
 
     @classmethod
     def load(cls, directory: str | Path, reused: bool = True) -> "NeModel":
@@ -159,6 +162,15 @@ class NeModel:
         better); and `learning_rate`.
         """
         return {name: self.meta["history"][own] for name, own in HISTORY.items()}
+
+    @property
+    def kept_step(self) -> int:
+        """The training step whose network was kept: the best on the validation data.
+
+        A later one must be better by more than 0.001 to replace it, except the last, so this may
+        not be the lowest loss in `history`.
+        """
+        return self.meta["result"]["best_step"]
 
     @property
     def stop_reason(self) -> str:
@@ -300,7 +312,11 @@ class PopSamples:
 
         Returns:
             The path.
+
+        Raises:
+            ValueError: If the genotypes, names and loci don't fit together, or can't be written.
         """
+        self._check()
         # The tag tells whoever reads the file what the loci are, since the alleles may not.
         title = f"{self._title()} {TAGS[self.markers]}"
         names = [list(sample) for sample in self.individuals]
@@ -308,6 +324,25 @@ class PopSamples:
             as_path("path", path),
             GenepopData(title, list(self.loci), list(self.genotypes), names),
         )
+
+    def _check(self) -> None:
+        """Check what a user may have changed, and a genepop file would not show to be wrong.
+
+        Raises:
+            ValueError: If something can't be written, or would not read back the same.
+        """
+        if self.markers not in TAGS:
+            raise ValueError(f"markers must be one of {', '.join(TAGS)}, got {self.markers!r}")
+        if not self.genotypes or len(self.genotypes) != len(self.individuals):
+            raise ValueError("there must be names of individuals for each sample of genotypes")
+        for name in self.loci:
+            if not name.strip() or name.strip().lower() == "pop" or any(c in name for c in ",\r\n"):
+                raise ValueError(f"a locus can't be named {name!r} in a genepop file")
+        for sample in self.genotypes:
+            whole = np.issubdtype(sample.dtype, np.integer)
+            if not whole or (sample.size and not 0 <= sample.min() <= sample.max() <= MAX_ALLELE):
+                raise ValueError(f"alleles must be whole numbers from 1 to {MAX_ALLELE}, "
+                                 "or 0 where missing")  # fmt: skip
 
     def _title(self) -> str:
         """The start of the title line of a file they are written to.

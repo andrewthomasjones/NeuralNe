@@ -48,7 +48,8 @@ from neuralne.simulate.wright_fisher import SimulationError
 
 PREFIX = "@neuralne "
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
-             "read_genepop", "simulate_pop", "train_ne_model")  # fmt: skip
+             "load_model", "read_genepop", "simulate_pop", "train_ne_model",
+             "write_genepop")  # fmt: skip
 WITH_PROGRESS = ("estimate_ne", "train_ne_model")
 
 
@@ -132,12 +133,60 @@ def _call(request: dict[str, Any]) -> Any:
             arguments["training"] = neuralne.TrainingOptions(**training)
         if name in WITH_PROGRESS:
             arguments["progress"] = _show_progress
-        call: Callable[..., Any] = getattr(neuralne, name)
+        call: Callable[..., Any] = OWN[name] if name in OWN else getattr(neuralne, name)
         _check_arguments(call, arguments)
     except TypeError as error:
         caller = request.get("caller") or "the caller"
         raise ValueError(f"{error} (from {caller} to neuralne {neuralne.__version__})") from error
     return call(**arguments)
+
+
+def _load_model(directory: str) -> dict[str, Any]:
+    """A trained model's record, from its folder: `NeModel.load` for another program.
+
+    Args:
+        directory: The folder.
+
+    Returns:
+        What is sent of a model.
+
+    Raises:
+        ValueError: If the record lacks something.
+    """
+    model = neuralne.NeModel.load(directory)
+    try:
+        return plain(model)
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"the model in {directory} is damaged, or was made by another version "
+                         "of neuralne: train it again") from error  # fmt: skip
+
+
+def _write_genepop(
+    path: str, genotypes: list[Any], individuals: list[list[str]], loci: list[str], markers: str
+) -> Path:
+    """Write a genepop file: `PopSamples.write_genepop` for another program.
+
+    Args:
+        path: File to write.
+        genotypes: For each sample, allele codes by individual, locus and copy; 0 is missing.
+        individuals: For each sample, the individuals' names.
+        loci: The loci's names.
+        markers: "snps" or "microsatellites".
+
+    Returns:
+        The path.
+    """
+    samples = neuralne.PopSamples(
+        genotypes=tuple(np.array(sample) for sample in genotypes),
+        individuals=tuple(tuple(names) for names in individuals),
+        loci=tuple(loci),
+        markers=markers,
+    )
+    return samples.write_genepop(path)
+
+
+# What Python programs do with a method.
+OWN: dict[str, Callable[..., Any]] = {"load_model": _load_model, "write_genepop": _write_genepop}
 
 
 def _check_format(request: dict[str, Any]) -> None:
