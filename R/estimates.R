@@ -8,6 +8,7 @@ new_ne_estimates <- function(value, call) {
     mixtures = bind(value, one_mixture),
     files = bind(value, estimate_files),
     samples = bind(value, estimate_samples),
+    checks = bind_checks(value),
     dropped = list(individuals = bind(value, dropped_individuals), loci = bind(value, dropped_loci)),
     models = lapply(value, function(each) new_ne_model(each$model)),
     call = call
@@ -26,6 +27,14 @@ bind <- function(value, rows) {
   out <- do.call(rbind, tables)
   rownames(out) <- NULL
   return(out)
+}
+
+# The data check of every estimate, or NULL if it was not asked for.
+bind_checks <- function(value) {
+  if (all(vapply(value, function(each) is.null(each$checks), logical(1L)))) {
+    return(NULL)
+  }
+  return(bind(value, function(each) as_check_table(each$checks)))
 }
 
 one_estimate <- function(each) {
@@ -128,6 +137,12 @@ print.ne_estimates <- function(x, digits = 3L, ...) {
   print(shown, row.names = FALSE)
   if (any(beyond)) {
     cat("\nCut off at a limit of the prior: ", toString(found$dataset[beyond]), "\n", sep = "")
+  }
+  if (!is.null(x$checks)) {
+    cat(
+      "\nData check: ", sum(x$checks$outside), " of ", nrow(x$checks),
+      " statistics are outside the simulations (see `checks`, and ?check_data)\n", sep = ""
+    )
   }
   return(invisible(x))
 }

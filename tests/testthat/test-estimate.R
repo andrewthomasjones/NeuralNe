@@ -6,7 +6,7 @@ test_that("every argument reaches Python under its own name, with its default", 
   request <- jsonlite::fromJSON(result$models[[1L]]$directory, simplifyVector = FALSE)
   expect_identical(request$`function`, "estimate_ne")
   sent <- request$arguments
-  expect_setequal(names(sent), setdiff(names(formals(estimate_ne)), "verbose"))
+  expect_setequal(names(sent), setdiff(names(formals(estimate_ne)), c("verbose", "check")))
   expect_identical(sent$training, list(
     network = "default", learning_rate = 0.001, lr_cuts = 3L, lr_factor = 0.5, patience = 5L, eval_every = 100L,
     max_steps = NULL, grad_clip = 1L, batch_size = 64L, n_validation = 1024L, n_calibration = 1024L,
@@ -85,6 +85,13 @@ test_that("arguments that can't be sent are refused before Python starts", {
   refused("a.gen", model = 5L)
   refused("a.gen", model = list())
   refused("a.gen", verbose = NA)
+  refused("a.gen", check = NA)
+})
+
+test_that("the data check is asked for only if wanted", {
+  asked <- function(...) as_arguments(list(files = "a.gen", ...))
+  expect_true(asked(check = TRUE)$check)
+  expect_named(asked(check = FALSE), "files") # an older neuralne does not know it
 })
 
 test_that("a folder may start with ~", {

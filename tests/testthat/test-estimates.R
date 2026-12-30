@@ -62,3 +62,20 @@ test_that("large estimates are written out", {
   result$estimates$estimate[1L] <- 100000.0
   expect_output(print(result), "100,000", fixed = TRUE)
 })
+
+test_that("the data check is one table for all estimates, if it was asked for", {
+  expect_null(estimates()$checks)
+  expect_true("checks" %in% names(estimates()))
+  value <- jsonlite::fromJSON(testthat::test_path("fixtures", "estimates.json"), simplifyVector = FALSE)
+  value[[1L]]$checks <- list(
+    statistic = list("he[1]", "r2[1]"), observed = list(0.25, "NaN"), outside = list(TRUE, FALSE)
+  )
+  value[[2L]]$checks <- list(statistic = list("fb[1-2]"), observed = list(0.5), outside = list(FALSE))
+  result <- new_ne_estimates(value, quote(f()))
+  expect_identical(result$checks, data.frame(
+    dataset = c("north.gen, population 2", "north.gen, population 2", "a.gen, b.gen"), population = c(2L, 2L, NA),
+    statistic = c("he[1]", "r2[1]", "fb[1-2]"), observed = c(0.25, NaN, 0.5), outside = c(TRUE, FALSE, FALSE)
+  ))
+  expect_output(print(result), "Data check: 1 of 3 statistics", fixed = TRUE)
+  expect_no_match(capture.output(print(estimates())), "Data check")
+})

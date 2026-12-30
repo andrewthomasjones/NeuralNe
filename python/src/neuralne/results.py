@@ -1,12 +1,13 @@
 """What the public functions return: estimates, trained models and simulated data."""
 
 import json
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 
 from neuralne.checks import as_path
 from neuralne.datasets import TAGS
@@ -228,6 +229,8 @@ class NeEstimate:
         dropped_loci: The names of loci left out: they do not vary, or have a rarer allele below
             the frequency filter.
         model: The model that made the estimate.
+        checks: How the data compare with simulations, if `check` was asked for: a table as
+            `check_data` gives, without its `dataset` and `population`.
     """
 
     label: str
@@ -245,6 +248,9 @@ class NeEstimate:
     dropped: tuple[tuple[str, ...], ...]
     dropped_loci: tuple[str, ...]
     model: NeModel
+    checks: pd.DataFrame | None = field(
+        default=None, compare=False
+    )  # tables have no one answer to ==
 
     def sent_fields(self) -> tuple[str, ...]:
         """What another program is sent: also the percentiles, to plot the posterior from.
@@ -352,6 +358,11 @@ class PopSamples:
             raise ValueError("there must be a locus and a sample, and individuals in each sample")
         if len(self.genotypes) != len(self.individuals):
             raise ValueError("there must be names of individuals for each sample of genotypes")
+        names = [*self.loci, *(name for sample in self.individuals for name in sample)]
+        if not all(isinstance(name, str) for name in names):
+            raise ValueError("the names of loci and individuals must be text")
+        if not all(isinstance(sample, np.ndarray) for sample in self.genotypes):
+            raise ValueError("the genotypes of each sample must be a NumPy array")
         for name in self.loci:
             if not name or not _reads_back(name, name):
                 raise ValueError(f"a locus can't be named {name!r} in a genepop file")

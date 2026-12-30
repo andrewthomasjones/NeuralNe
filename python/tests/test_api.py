@@ -3,10 +3,13 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import replace
+import warnings
+from dataclasses import asdict, replace
+from inspect import signature
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from scipy.stats import norm, truncnorm
@@ -524,6 +527,9 @@ def test_check_data_keeps_pytorch_to_two_threads(simulated, monkeypatch):
         ({"loci": ("a", "")}, "can't be named ''"),
         ({"loci": ("a", "b\u2028c")}, "can't be named"),
         ({"loci": ()}, "must be a locus"),
+        ({"loci": ("a", 5)}, "must be text"),
+        ({"individuals": (("i", None),)}, "must be text"),
+        ({"genotypes": ([[[1, 1], [1, 1]]] * 2,)}, "must be a NumPy array"),
         ({"individuals": ()}, "names of individuals"),
         ({"individuals": (("i", "Pop 3"),)}, "individual can't be named 'Pop 3'"),
         ({"individuals": (("i", "pop"),)}, "individual can't be named 'pop'"),
@@ -560,6 +566,117 @@ def test_check_data_compares_with_matching_simulations(simulated):
     assert row["observed"] == pytest.approx((counts < 0).mean())
     assert row["q01"] < 0.02 < row["q99"]
     assert not table["outside"].all()
+
+
+def test_an_estimate_can_come_with_the_data_check(simulated, options, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
+    asked = {"prior": (20, 900), "missing_range": (0.0, 0.1), "seed": 4}
+    alone = neuralne.check_data(simulated.path, **asked, n=10)
+    alone = alone.drop(columns=["dataset", "population"])
+    seen = []
+    (trained,) = neuralne.estimate_ne(
+        simulated.path, **asked, check=True, training=options, cores=1, cache_dir=tmp_path,
+        progress=seen.append,
+    )  # fmt: skip
+    pd.testing.assert_frame_equal(trained.checks, alone)
+    assert seen[0].stage == "checking"
+    assert [p.stage for p in seen].count("checking") == 1
+    # With a model that is given, what it was trained for counts and not the arguments.
+    (given,) = neuralne.estimate_ne(
+        simulated.path, model=trained.model, seed=4, check=True, cores=1
+    )
+    pd.testing.assert_frame_equal(given.checks, alone)
+    (without,) = neuralne.estimate_ne(simulated.path, model=trained.model, cores=1)
+    assert without.checks is None
+    assert without == given
+
+
+def with_simulator(model, **changes):
+    """A model whose record says that it was trained with other simulations."""
+    return replace(model, meta={**model.meta, "simulator": {**model.meta["simulator"], **changes}})
+
+
+def test_the_check_simulates_what_a_given_model_was_trained_on(simulated, estimated, monkeypatch):
+    monkeypatch.setattr(api, "CHECK_DATASETS", 20)
+    model = estimated[0].model
+    # About 2% of the genotypes are missing: none in one model's simulations, more in the other's.
+    for changes in (
+        {"missing_rate": 0.0, "missing_range": None},
+        {"missing_rate": 0.0, "missing_range": [0.2, 0.3]},
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", neuralne.NeWarning)
+            (estimate,) = neuralne.estimate_ne(
+                simulated.path, model=with_simulator(model, **changes), check=True, cores=1
+            )
+        missing = estimate.checks.set_index("statistic").loc["missing[1]"]
+        assert missing["outside"], changes
+
+
+def test_a_given_models_simulator_is_read_back_whole(estimated):
+    model = estimated[0].model
+    (dataset,) = api.load_datasets(estimated[0].files[0])
+    changed = with_simulator(model, chromosome_range=[18, 24], founders="coalescent",
+                             min_sample_size=5)  # fmt: skip
+    what = api._as_trained(dataset, changed)
+    assert json.loads(json.dumps(asdict(what.simulator))) == changed.meta["simulator"]
+    assert (what.prior.low, what.prior.high) == model.prior
+
+
+def test_the_check_is_of_the_datas_own_sizes(simulated, estimated, monkeypatch):
+    """As in check_data(), even if the model also covers smaller samples."""
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
+    model = estimated[0].model
+    tables = [
+        neuralne.estimate_ne(simulated.path, model=each, check=True, cores=1)[0].checks
+        for each in (model, with_simulator(model, min_sample_size=3))
+    ]
+    pd.testing.assert_frame_equal(*tables)
+
+
+def test_a_model_with_a_setting_this_version_lacks_can_estimate_but_not_be_checked(
+    simulated, estimated
+):
+    newer = with_simulator(estimated[0].model, new_setting=1)
+    (estimate,) = neuralne.estimate_ne(simulated.path, model=newer, cores=1)
+    assert estimate.estimate > 0
+    seen = []
+    with pytest.raises(ValueError, match=r"doesn't have \(new_setting\): update it"):
+        neuralne.estimate_ne(simulated.path, model=newer, check=True, progress=seen.append)
+    assert seen == []
+
+
+@pytest.mark.parametrize("wrong", [{"min_sample_size": 50}, {"max_sims": 2}])
+def test_a_setting_that_cannot_be_used_is_found_before_the_check(simulated, wrong):
+    seen = []
+    with pytest.raises(ValueError, match=next(iter(wrong))):
+        neuralne.estimate_ne(simulated.path, check=True, progress=seen.append, **wrong)
+    assert seen == []
+
+
+def test_each_population_is_checked_before_any_training(tmp_path, monkeypatch):
+    counts = np.random.default_rng(2).integers(0, 3, (2, 8, 20)).astype(np.int8)
+    path = write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(list(counts)))
+    seen = []
+
+    def stop(*_):
+        raise RuntimeError("training starts")
+
+    monkeypatch.setattr(api, "_train", stop)
+    monkeypatch.setattr(api, "CHECK_DATASETS", 10)
+    with pytest.raises(RuntimeError, match="training starts"):
+        neuralne.estimate_ne(path, check=True, cache_dir=tmp_path, cores=1, progress=seen.append)
+    assert [(p.stage, p.population, p.number, p.count) for p in seen] == [
+        ("checking", 1, 1, 2), ("checking", 2, 2, 2)]  # fmt: skip
+
+
+def test_an_estimate_is_checked_with_as_many_simulations_as_by_itself():
+    assert signature(neuralne.check_data).parameters["n"].default == api.CHECK_DATASETS
+
+
+def test_check_must_be_true_or_false():
+    with pytest.raises(ValueError, match="check must be True or False"):
+        neuralne.estimate_ne("unread.gen", check="yes")
 
 
 def test_check_data_flags_data_unlike_the_simulations(tmp_path):

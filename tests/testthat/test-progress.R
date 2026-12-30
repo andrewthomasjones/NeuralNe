@@ -4,6 +4,7 @@ state_of <- function(..., seconds = 0L, lowest = Inf) {
 }
 
 test_that("the bar says what is being done and counts the time itself", {
+  expect_identical(as_progress(state_of(stage = "checking", done = 0L), 3600L), "checking: a.gen")
   expect_identical(
     as_progress(state_of(stage = "simulating", done = 0L), 3600L), "simulating: a.gen"
   )
@@ -77,6 +78,20 @@ test_that("a run that is continued shows the time spent before", {
   progress <- show_progress(3600L, dynamic = TRUE)
   progress$event(list(label = "a.gen", stage = "training", done = 5000L, elapsed = 3000L, number = 1L, count = 1L))
   expect_identical(drawn$bar, "training, step 5000, 50 min of at most 1 h: a.gen")
+})
+
+test_that("how many models are trained is said when training starts, not at a data check", {
+  progress <- show_progress(60L, dynamic = FALSE)
+  event <- function(stage, number) list(label = "a.gen", stage = stage, done = 0L, number = number, count = 2L)
+  said <- capture_messages({
+    progress$event(event("checking", 1L))
+    progress$event(event("checking", 2L))
+  })
+  expect_no_match(said, "estimates")
+  first <- capture_messages(progress$event(event("simulating", 1L)))
+  expect_match(first, "2 estimates", all = FALSE)
+  second <- capture_messages(progress$event(event("simulating", 2L)))
+  expect_no_match(second, "estimates")
 })
 
 test_that("a log has one line for each stage", {

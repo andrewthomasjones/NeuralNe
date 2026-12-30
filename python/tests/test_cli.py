@@ -46,9 +46,10 @@ def ask(folder, capsys, function, **arguments):
     return status, json.loads(result.read_text()), sent
 
 
-def test_an_estimate_by_request(folder, capsys):
+def test_an_estimate_by_request(folder, capsys, monkeypatch):
+    monkeypatch.setattr("neuralne.api.CHECK_DATASETS", 10)
     status, answer, sent = ask(folder, capsys, "estimate_ne", files=[str(folder / "a.gen")],
-                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1,
+                               ci=[0.5, 0.9], prior=[10, 1000], training=QUICK, cores=1, check=True,
                                cache_dir=str(folder / "cache"))  # fmt: skip
     assert (status, answer["ok"]) == (0, True)
     (estimate,) = answer["value"]
@@ -64,6 +65,8 @@ def test_an_estimate_by_request(folder, capsys):
     assert model["kept_step"] in model["history"]["step"]
     assert model["settings"]["prior"] == [10.0, 1000.0]
     assert estimate["files"] == [str(folder / "a.gen")]
+    assert estimate["checks"]["statistic"][0] == "he[1]"
+    assert len(estimate["checks"]["observed"]) == len(estimate["checks"]["statistic"])
     steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
     assert steps == [0, 2, 4]
     codes = {e["code"]: e for e in sent if e["event"] == "warning"}
@@ -531,6 +534,14 @@ def test_a_genepop_file_is_written_by_request(folder, capsys):
     assert (status, answer["value"]) == (0, path)
     back = ask(folder, capsys, "read_genepop", path=path)[1]["value"]
     assert {name: back[name] for name in samples} == samples
+
+
+def test_uneven_genotypes_are_refused_in_plain_words(folder, capsys):
+    status, answer, _ = ask(folder, capsys, "write_genepop", path=str(folder / "uneven.gen"),
+                            genotypes=[[[[1, 1], [1]]]], individuals=[["i"]], loci=["x", "y"],
+                            markers="snps")  # fmt: skip
+    assert (status, answer["error"]["code"]) == (1, "invalid_input")
+    assert answer["error"]["message"] == "each individual must have two alleles at every locus"
 
 
 def test_a_model_is_loaded_by_request(folder, capsys, tmp_path):
