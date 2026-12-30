@@ -22,8 +22,8 @@ NeuralNe is two packages in one repository: the R package at the root, and the P
 does the computing in `python/`. You only need to set up the half that you change.
 
 1. Fork the repository, and make a branch from `main`.
-2. Set up what you need, from the root of the repository. The Python half needs
-   [uv](https://docs.astral.sh/uv/).
+2. Set up what you need, from the root of the repository. The R half is developed with R 4.6, though
+   the package works with older ones. The Python half needs [uv](https://docs.astral.sh/uv/).
 
    ```bash
    Rscript -e 'renv::restore()'   # R, with the packages in renv.lock
@@ -50,8 +50,10 @@ does the computing in `python/`. You only need to set up the half that you chang
    Rscript .github/scripts/end-to-end.R python/.venv/bin/python
    ```
 
-5. Open a pull request that says what changed and why. For a first contribution, the automatic
-   checks start once the maintainer approves them.
+   On Windows the path is `python/.venv/Scripts/python.exe`.
+
+5. Open a pull request that says what changed and why. The automatic checks start once
+   the maintainer approves them.
 
 The language rules are in section 3 of [AGENTS.md](AGENTS.md). The rest of that file is about how the
 maintainer works, and names files that are not in this repository; you can ignore it.

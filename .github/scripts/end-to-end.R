@@ -1,6 +1,6 @@
 # Run every test and example of the R package, and the code in README.md, with the real Python package.
-# Fails if a test is skipped for any reason but the system it runs on, or if README.md shows output that
-# its code doesn't give.
+# Fails if a test is skipped for any reason but the system it runs on, or if README.md shows other
+# output than its code gives.
 # Usage, from the root of the repository: Rscript .github/scripts/end-to-end.R path/to/python
 # The path is used as given, since a link leads out of its environment.
 python <- commandArgs(trailingOnly = TRUE)[1L]
@@ -31,6 +31,7 @@ for (page in list.files("man", "[.]Rd$", full.names = TRUE)) {
 # All of README.md's R code in one go, but for blocks below a line that says not to run them.
 lines <- readLines("README.md", encoding = "UTF-8")
 starts <- which(lines == "```r")
+stopifnot(identical(starts, grep("^\\s*[`~]{3,}\\s*[{]?[rR]\\b", lines))) # no other way to start one
 starts <- starts[lines[starts - 1L] != "<!-- not run -->"]
 stopifnot(length(starts) > 0L)
 blocks <- lapply(starts, function(start) {
@@ -40,9 +41,9 @@ blocks <- lapply(starts, function(start) {
 code <- unlist(blocks)
 output <- startsWith(code, "#>")
 printed <- trimws(capture.output(source(exprs = parse(text = code[!output]), print.eval = TRUE)), "right")
-missing <- setdiff(trimws(sub("^#> ?", "", code[output]), "right"), printed)
-if (length(missing)) {
+shown <- trimws(sub("^#> ?", "", code[output]), "right")
+if (!length(shown) || !identical(shown, printed)) {
   message("README.md's code prints:\n", paste(printed, collapse = "\n"))
-  stop("README.md shows what its code doesn't print: ", toString(missing))
+  stop("README.md shows something else:\n", paste(shown, collapse = "\n"))
 }
 message("end-to-end: every test and example, and README.md, ran with ", python)

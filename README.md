@@ -33,8 +33,8 @@ NeuralNe needs R 4.2 or later. Install it from GitHub:
 pak::pak("andrewthomasjones/NeuralNe")
 ```
 
-Then install the Python package, once. It downloads 230 to 380 MB and takes about 1 GB on disk, in a
-folder that only NeuralNe uses. You need no Python of your own, and any that you have is left alone.
+Then install the Python package, once. It downloads 230 to 380 MB and takes 1 to 1.3 GB on disk, in
+a folder that only NeuralNe uses. You need no Python of your own, and any that you have is left alone.
 
 <!-- not run -->
 ```r
@@ -49,8 +49,8 @@ If something doesn't work, `NeuralNe::neuralne_sitrep()` shows what is installed
 - **R 4.2 on Windows or macOS** may have to build some packages from source. That needs
   [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows, and Apple's command line
   tools on macOS (`xcode-select --install`).
-- **An R without the recommended packages**, as some Linux systems install it, needs the Matrix
-  package first.
+- **An R without the recommended packages**, as some Linux systems install it, needs those from the
+  system too: on Debian and Ubuntu, `sudo apt install r-recommended`.
 
 ## Quick start
 
@@ -72,12 +72,21 @@ result
 
 `plot(result)` draws the posterior, and `summary(result)` says more about the data and the model.
 
-For your own data, leave out `model`. One that suits the data is then trained, for up to an hour by
-default, and kept for the next time:
+For your own data, leave out `model`. A model that suits the data is then trained, and kept for the
+next time. Each population in the file gets an estimate, and by default up to an hour of training,
+after some time to simulate. `max_time` sets that limit, in seconds:
 
 <!-- not run -->
 ```r
-result <- estimate_ne("my-data.gen", max_time = 600) # at most 10 minutes of training
+result <- estimate_ne("my-data.gen", max_time = 600)
+```
+
+If the samples are of one population over time, say when each was taken, in generations. They then
+give one estimate together:
+
+<!-- not run -->
+```r
+result <- estimate_ne("my-samples.gen", generations = c(0, 4))
 ```
 
 `check = TRUE` also compares your data with the simulations, to show whether the model's
