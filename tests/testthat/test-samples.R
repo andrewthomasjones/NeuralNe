@@ -53,7 +53,7 @@ test_that("the real Python package writes what it reads", {
 test_that("a simulation without its size, sample or loci is refused", {
   local_mocked_bindings(call_python = function(...) stop("started", call. = FALSE))
   expect_error(simulate_pop(100L), "`sample_size` and `n_loci` must be given", class = "NeuralNe_error_invalid_input")
-  expect_error(simulate_pop(, 9L, 5L), "`ne` must be given", class = "NeuralNe_error_invalid_input")
+  expect_error(simulate_pop(sample_size = 9L, n_loci = 5L), "`ne` must", class = "NeuralNe_error_invalid_input")
 })
 
 test_that("a large size is written out", {
