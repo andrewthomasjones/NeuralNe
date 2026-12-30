@@ -7,63 +7,68 @@ test_that("the curve is the posterior between the limits of the prior", {
 })
 
 test_that("each estimate is drawn with its name, its median and its intervals", {
-  withr::local_pdf(NULL)
-  drawn <- new.env()
-  note <- function(kind) {
-    return(function(...) drawn$calls <- c(drawn$calls, list(c(list(kind), list(...)))))
-  }
-  local_mocked_bindings(
-    text = note("text"), segments = note("segments"), points = note("points"), .package = "graphics"
-  )
+  drawn <- plot(estimates())
+  expect_s3_class(drawn, "ggplot")
+  lines <- ggplot2::layer_data(drawn, 4L)
+  # The first estimate is on top. Wider intervals come first and are thinner.
+  expect_identical(lines$y, c(2.0, 1.0, 2.0, 1.0))
+  expect_equal(10.0^lines$x, c(12.74, 20.5, 47.25, 60.0), tolerance = 1e-12)
+  expect_equal(10.0^lines$xend, c(1431.2, 300.0, 336.9, 100.5), tolerance = 1e-12)
+  expect_lt(lines$linewidth[1L], lines$linewidth[3L])
+  points <- ggplot2::layer_data(drawn, 5L)
+  expect_equal(10.0^points$x, c(125.55, 80.0), tolerance = 1e-12)
+  expect_identical(as.numeric(points$y), c(2.0, 1.0))
+  axis <- drawn$scales$get_scales("y")
+  expect_identical(as.numeric(axis$breaks), c(2.0, 1.0))
+  expect_identical(axis$labels, c("north.gen, population 2", "a.gen, b.gen"))
+  expect_identical(axis$secondary.axis$labels, c("126\n12.7 to 1,430", "80\n20.5 to 300"))
+  expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
+})
+
+test_that("curves end at their own prior, and are darker inside the interval", {
   result <- estimates()
-  expect_invisible(plot(result))
-  of <- function(kind) Filter(function(each) each[[1L]] == kind, drawn$calls)
-  expect_identical(vapply(of("text"), function(each) each[[4L]], ""), c(
-    "north.gen, population 2: 126 (99.5 % interval 12.7 to 1,430)", "a.gen, b.gen: 80 (99.5 % interval 20.5 to 300)"
-  ))
-  expect_identical(vapply(of("points"), function(each) each[[2L]], 0.0), c(125.55, 80.0))
-  # The name starts at the prior's lower limit, where the axis does.
-  expect_identical(vapply(of("text"), function(each) each[[2L]], 0.0), c(10.0, 10.0))
-  # Wider intervals first and thinner.
-  expect_identical(vapply(of("segments"), function(each) each[[2L]], 0.0), c(12.74, 47.25, 20.5, 60.0))
-  expect_identical(vapply(of("segments"), function(each) each[[4L]], 0.0), c(1431.2, 336.9, 300.0, 100.5))
-  expect_identical(vapply(of("segments"), function(each) each$lwd, 0.0), c(2.0, 4.0, 2.0, 4.0))
+  result$models[[1L]]$settings$prior <- c(20.0, 500.0)
+  result$estimates$lower_99.5[2L] <- 50.0
+  result$estimates$upper_99.5[2L] <- 120.0
+  drawn <- plot(result)
+  whole <- ggplot2::layer_data(drawn, 1L)
+  dark <- ggplot2::layer_data(drawn, 2L)
+  of <- function(table, row) range(10.0^table$x[table$group == row])
+  first <- unique(whole$group[whole$ymin == 2.0])
+  second <- unique(whole$group[whole$ymin == 1.0])
+  expect_equal(of(whole, first), c(20.0, 500.0), tolerance = 1e-12)
+  expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
+  expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)
 })
 
 test_that("an estimate is drawn without a curve if all of its posterior is beyond the prior", {
-  withr::local_pdf(NULL)
-  drawn <- new.env()
-  note <- function(kind) {
-    return(function(...) drawn$kinds <- c(drawn$kinds, kind))
-  }
-  local_mocked_bindings(
-    polygon = note("curve"), lines = note("curve"), points = note("median"), text = note("name"), .package = "graphics"
-  )
   result <- estimates()
   result$mixtures$mean[1L:2L] <- 60.0
-  plot(result)
-  expect_identical(drawn$kinds, c("median", "name", "curve", "curve", "median", "name"))
-})
-
-test_that("each curve ends at the limits of its own model's prior", {
-  withr::local_pdf(NULL)
-  drawn <- new.env()
-  local_mocked_bindings(
-    polygon = function(x, ...) drawn$ends <- c(drawn$ends, list(range(x))), .package = "graphics"
-  )
-  result <- estimates()
-  result$models[[2L]]$settings$prior <- c(20.0, 500.0)
-  plot(result)
-  expect_equal(drawn$ends, list(c(10.0, 2000.0), c(20.0, 500.0)), tolerance = 1e-12)
+  expect_identical(unique(as.numeric(ggplot2::layer_data(plot(result), 1L)$ymin)), 1.0)
+  result$mixtures$mean <- 60.0
+  drawn <- plot(result)
+  expect_length(drawn$layers, 2L)
+  expect_identical(nrow(ggplot2::layer_data(drawn, 2L)), 2L)
 })
 
 test_that("a model's losses are drawn as the progress shows them", {
-  withr::local_pdf(NULL)
-  drawn <- new.env()
-  local_mocked_bindings(matlines = function(x, y, ...) drawn$lines <- list(x, unname(y)), .package = "graphics")
   model <- estimates()$models[[1L]]
-  expect_invisible(plot(model))
-  expect_identical(drawn$lines, list(c(10.0, 20.0), exp(cbind(c(1.75, 1.0), c(1.5, 1.25)))))
+  model$history$training_loss[1L] <- NaN
+  drawn <- plot(model)
+  expect_equal(drawn$data$loss, exp(c(1.5, 1.25, 1.0)), tolerance = 1e-12)
+  expect_identical(drawn$data$step, c(10.0, 20.0, 20.0))
+  expect_identical(as.character(drawn$data$kind), c("Validation data", "Validation data", "Training data"))
+  expect_no_warning(ggplot2::ggplot_build(drawn))
   model$history$loss <- NaN
   expect_error(plot(model), "no record", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("long names take several lines", {
+  shown <- wrapped(c("a.gen", "upper_lake_2024.gen, population 12"))
+  expect_identical(shown, c("a.gen", "upper_lake_2024.gen,\npopulation 12"))
+})
+
+test_that("numbers on the axes are written out", {
+  expect_identical(as_plain_each(c(100000.0, 0.5, NA)), c("100,000", "0.5", ""))
+  expect_identical(log_breaks(c(10.0, 2000.0)), c(10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0))
 })

@@ -4,34 +4,26 @@
 \alias{plot.ne_estimates}
 \title{Plot estimates of effective population size}
 \usage{
-\method{plot}{ne_estimates}(
-  x,
-  xlim = NULL,
-  main = "Contemporary effective population size",
-  xlab = "Ne (log scale)",
-  ...
-)
+\method{plot}{ne_estimates}(x, ...)
 }
 \arguments{
 \item{x}{A result of \code{\link[=estimate_ne]{estimate_ne()}}.}
 
-\item{xlim}{Smallest and largest Ne to show: by default the limits of the
-prior.}
-
-\item{main, xlab}{Title of the plot, and of its axis.}
-
-\item{...}{Passed to \code{\link[graphics:title]{graphics::title()}}.}
+\item{...}{Not used.}
 }
 \value{
-\code{x}, invisibly.
+A ggplot object, which can be changed, as in
+\code{plot(x) + ggplot2::labs(title = "Lake Alba")}, and saved with
+\code{\link[ggplot2:ggsave]{ggplot2::ggsave()}}. In a loop or a function, \code{print()} it.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
 Draws the posterior of each estimate, one above another, with the median as a
-point and each credible interval as a line, wider intervals thinner. The
-heights of the curves are not comparable: each is drawn to the same height.
-Ne is on a log scale, over the range of the prior. A curve that stops short
-at an end of its prior was cut off there.
+point. The darker part of a curve is the widest credible interval, and the
+line under it shows every interval, narrower ones thicker. The numbers are on
+the right. Each curve is drawn to the same height, so heights are not
+comparable. Ne is on a log scale, over the range of the prior: a curve that
+stops short at an end of its prior was cut off there.
 }
 \details{
 With many estimates, use a taller plot.

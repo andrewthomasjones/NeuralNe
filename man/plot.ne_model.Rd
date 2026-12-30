@@ -4,24 +4,16 @@
 \alias{plot.ne_model}
 \title{Plot the training of a model}
 \usage{
-\method{plot}{ne_model}(
-  x,
-  main = "Training",
-  xlab = "Training step",
-  ylab = "exp(loss), log scale",
-  ...
-)
+\method{plot}{ne_model}(x, ...)
 }
 \arguments{
 \item{x}{A model, from \code{\link[=train_ne_model]{train_ne_model()}} or the \code{models} of a result of
 \code{\link[=estimate_ne]{estimate_ne()}}.}
 
-\item{main, xlab, ylab}{Title of the plot, and of its axes.}
-
-\item{...}{Passed to \code{\link[graphics:title]{graphics::title()}}.}
+\item{...}{Not used.}
 }
 \value{
-\code{x}, invisibly.
+A ggplot object, as from \code{\link[=plot.ne_estimates]{plot.ne_estimates()}}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
