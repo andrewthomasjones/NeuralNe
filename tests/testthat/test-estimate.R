@@ -51,6 +51,16 @@ test_that("the defaults are those of the Python package", {
   ours <- vapply(formals(estimate_ne)[same], function(value) in_python(eval(value)), "")
   expect_identical(ours, python[same])
 
+  for (name in c("train_ne_model", "check_data", "simulate_pop", "read_genepop")) {
+    python <- defaults("api.py", paste0("def ", name, "("), ") -> ")
+    python <- python[!names(python) %in% c("training", "progress")]
+    python[] <- sub("^([0-9]+)[.]0$", "\\1", python)
+    function_here <- get(name)
+    expect_contains(names(formals(function_here)), names(python))
+    ours <- vapply(formals(function_here)[names(python)], function(value) in_python(eval(value)), "")
+    expect_identical(ours, python, label = name)
+  }
+
   python <- defaults("settings.py", "class TrainingOptions", "def __post_init__")
   ours <- vapply(train_control(), in_python, "")
   python[["learning_rate"]] <- as.character(as.numeric(python[["learning_rate"]]))

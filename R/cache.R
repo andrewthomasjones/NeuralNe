@@ -16,3 +16,67 @@
 ne_cache_dir <- function() {
   return(tools::R_user_dir("NeuralNe", which = "cache"))
 }
+
+#FIXME_AI
+#' See and clear what NeuralNe keeps
+#'
+#' **AI-written draft, awaiting review.**
+#' Trained models are kept to be used again. So are, for a while, simulations
+#' and the state of unfinished training, which only save time if a run is
+#' repeated: those not used for 30 days are deleted when a model is trained.
+#'
+#' `ne_cache_models()` lists the trained models. Those made by a version of
+#' NeuralNe whose simulations or networks differ are left out, as they are not
+#' used again. `ne_cache_size()` gives the disk space used, theirs included.
+#' `ne_cache_clear()` deletes, without asking. Other files in the folder are
+#' left alone. Don't use it while a model is being trained.
+#'
+#' @param cache_dir Folder for models and simulations: by default
+#'   [ne_cache_dir()].
+#' @param what What to delete: any of `"models"`, `"simulations"` and
+#'   `"checkpoints"` (unfinished training).
+#' @return `ne_cache_models()` returns a data frame with a row for each model,
+#'   oldest first: its `directory`, when it was `created`, what it was trained
+#'   for, the `stop_reason` of its training, and its size in `bytes`. A setting
+#'   with several values, such as `sample_sizes`, is text with commas between
+#'   them. `ne_cache_size()` returns the bytes used by each kind, a named
+#'   vector. `ne_cache_clear()` returns the bytes freed, invisibly.
+#' @examplesIf NeuralNe:::has_neuralne()
+#' ne_cache_size()
+#' ne_cache_models()
+#' @name ne_cache
+NULL
+
+#' @rdname ne_cache
+#' @export
+ne_cache_models <- function(cache_dir = NULL) {
+  value <- call_python("cached_models", list(cache_dir = as_cache_dir(cache_dir)))
+  numbers <- c("n_loci", "missing_rate", "seed", "bytes")
+  columns <- lapply(stats::setNames(nm = names(value)), function(name) {
+    return(if (name %in% numbers) as_numbers(value[[name]]) else vapply(value[[name]], as_one_text, character(1L)))
+  })
+  columns$created <- as.POSIXct(columns$created, format = "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+  return(as.data.frame(columns))
+}
+
+# A setting as text: several values with commas between them, and NA for one that doesn't apply.
+as_one_text <- function(value) {
+  return(if (length(value)) toString(unlist(value)) else NA_character_)
+}
+
+#' @rdname ne_cache
+#' @export
+ne_cache_size <- function(cache_dir = NULL) {
+  value <- call_python("cache_size", list(cache_dir = as_cache_dir(cache_dir)))
+  return(vapply(value, as.numeric, numeric(1L)))
+}
+
+#' @rdname ne_cache
+#' @export
+ne_cache_clear <- function(cache_dir = NULL, what = c("models", "simulations", "checkpoints")) {
+  if (!is.character(what) || length(what) == 0L || anyNA(what)) {
+    abort_neuralne("invalid_input", "{.arg what} must be the kinds of files to delete.")
+  }
+  freed <- as.numeric(call_python("clear_cache", list(cache_dir = as_cache_dir(cache_dir), what = what)))
+  return(invisible(freed))
+}

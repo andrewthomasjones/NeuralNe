@@ -29,3 +29,10 @@ fake_install <- function(home, name, current = FALSE, days_old = 0L) {
   }
   return(folder)
 }
+
+# What a function asked of Python, by the names of the arguments: `code` calls it with the stand-in.
+request_of <- function(code) {
+  copy <- withr::local_tempfile()
+  withr::with_envvar(c(STAND_IN_REQUEST = copy), code)
+  return(jsonlite::fromJSON(copy, simplifyVector = FALSE)$arguments)
+}

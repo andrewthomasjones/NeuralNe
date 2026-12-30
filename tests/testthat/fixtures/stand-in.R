@@ -44,6 +44,12 @@ switch(
     value[[1L]]$model$directory <- paste(readLines(arguments[2L]), collapse = "")
     send(list(ok = TRUE, value = value))
   },
+  train_ne_model = {
+    value <- jsonlite::fromJSON(file.path(dirname(script), "estimates.json"), simplifyVector = FALSE)
+    value <- lapply(value, function(each) each$model)
+    value[[1L]]$directory <- paste(readLines(arguments[2L]), collapse = "")
+    send(list(ok = TRUE, value = value))
+  },
   old = send(list(format = 0L, ok = TRUE, value = 1L)),
   new = send(list(format = 2L, ok = TRUE, value = 1L)),
   no_package = {
@@ -61,5 +67,12 @@ switch(
     writeLines(as.character(child$get_pid()), paste0(given$pid_file, "-child"))
     writeLines(as.character(Sys.getpid()), given$pid_file)
     Sys.sleep(60L)
+  },
+  {
+    # A recorded answer. The request goes where the test asks, for it to read.
+    copy <- Sys.getenv("STAND_IN_REQUEST")
+    if (nzchar(copy)) file.copy(arguments[2L], copy, overwrite = TRUE)
+    answers <- jsonlite::fromJSON(file.path(dirname(script), "answers.json"), simplifyVector = FALSE)
+    send(list(ok = TRUE, value = answers[[request$`function`]]))
   }
 )

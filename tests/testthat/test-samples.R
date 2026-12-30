@@ -1,0 +1,51 @@
+test_that("genotypes are arrays by individual, locus and copy, with NA where missing", {
+  local_stand_in()
+  found <- read_genepop("a.gen")
+  expect_s3_class(found, "ne_samples")
+  expect_named(found, c("genotypes", "individuals", "loci", "markers", "generations", "path"))
+  first <- found$genotypes[[1L]]
+  expect_identical(dim(first), c(2L, 3L, 2L))
+  expect_identical(first["i1", , ], rbind(x = 1L:2L, y = 3L:4L, z = NA_integer_))
+  expect_identical(first["i2", "y", ], 7L:8L)
+  expect_identical(found$genotypes[[2L]]["i3", , 2L], c(x = 12L, y = 14L, z = 16L))
+  file <- file.path("~", "a.gen")
+  expect_identical(request_of(read_genepop(file, "snps")), list(path = path.expand(file), markers = "snps"))
+  expect_error(read_genepop(c("a", "b")), "one file", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("a simulation gives the size asked for and the realized one", {
+  local_stand_in()
+  made <- simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen", generations = c(0L, 4L))
+  expect_null(made$genotypes)
+  expect_identical(made$generations, c(0L, 4L))
+  expect_identical(c(made$ne, made$realized_ne), c(100.0, 91.744))
+  sent <- request_of(simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L), missing_rate = 0.1))
+  expect_setequal(names(sent), names(formals(simulate_pop)))
+  expect_null(sent$path)
+  expect_identical(
+    sent[c("ne", "sample_size", "missing_rate")], list(ne = 100L, sample_size = list(2L, 1L), missing_rate = 0.1)
+  )
+  expect_error(simulate_pop(100L, 5L, 3L, path = ""), "path", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("samples print as a few lines, without the genotypes", {
+  local_stand_in()
+  expect_snapshot({
+    read_genepop("a.gen")
+    simulate_pop(100L, c(2L, 1L), 3L)
+  })
+})
+
+test_that("the real Python package writes what it reads", {
+  skip_on_cran()
+  skip_if_not(has_neuralne(), "neuralne is not installed")
+  file <- withr::local_tempfile(fileext = ".gen")
+  settings <- list(
+    ne = 100L, sample_size = c(4L, 3L), n_loci = 5L, generations = c(0L, 2L), missing_rate = 0.3, seed = 3L
+  )
+  simulated <- do.call(simulate_pop, settings)
+  written <- do.call(simulate_pop, c(settings, path = file))
+  expect_true(anyNA(simulated$genotypes[[1L]]))
+  expect_identical(written$realized_ne, simulated$realized_ne)
+  expect_identical(lapply(read_genepop(file)$genotypes, unname), lapply(simulated$genotypes, unname))
+})

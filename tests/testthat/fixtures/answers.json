@@ -1,0 +1,29 @@
+{
+  "check_data": {
+    "dataset": ["a.gen", "a.gen, b.gen"], "population": [2, null], "statistic": ["he[1]", "fb[1-2]"],
+    "observed": [0.39, "NaN"], "q01": [0.16, -0.2], "q05": [0.2, -0.1], "q50": [0.31, 0.0], "q95": [0.43, 0.1],
+    "q99": [0.47, 0.2], "fraction_below": [0.885, 0.5], "outside": [false, true]
+  },
+  "read_genepop": {
+    "genotypes": [
+      [[[1, 2], [3, 4], [0, 0]], [[5, 6], [7, 8], [9, 10]]],
+      [[[11, 12], [13, 14], [15, 16]]]
+    ],
+    "individuals": [["i1", "i2"], ["i3"]], "loci": ["x", "y", "z"], "markers": "microsatellites",
+    "generations": [], "path": "/data/a.gen"
+  },
+  "simulate_pop": {
+    "individuals": [["i1", "i2"], ["i3"]], "loci": ["x", "y", "z"], "markers": "snps", "generations": [0, 4],
+    "path": "/data/new.gen", "ne": 100, "realized_ne": 91.744
+  },
+  "cached_models": {
+    "directory": ["/c/one", "/c/two"], "created": ["2026-12-30T03:35:48+00:00", "2026-12-31T00:00:01+00:00"],
+    "sample_sizes": [[30], [20, 25]], "min_sample_size": ["exact", 12], "n_loci": [500, 40],
+    "markers": ["snps", "snps"], "generations": [[], [0, 4]], "sampling": [null, "II"],
+    "linkage": ["unlinked", [18, 24]], "prior": [[10, 2000], [10, 5000]], "missing_rate": [0.0, 0.125],
+    "missing_range": [null, [0.1, 0.2]], "seed": [0, 7], "stop_reason": ["plateau", "max_time"],
+    "bytes": [180737, 5000000000]
+  },
+  "cache_size": {"models": 5000000000, "simulations": 0, "checkpoints": 676349},
+  "clear_cache": 676349
+}
