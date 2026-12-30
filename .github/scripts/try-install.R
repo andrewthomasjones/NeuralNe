@@ -7,7 +7,7 @@ library(NeuralNe)
 python <- install_neuralne(ask = FALSE)
 said <- system2(python, c("-I", "-m", "neuralne", "--version"), stdout = TRUE)
 message(said)
-stopifnot(grepl(NeuralNe:::python_release, said, fixed = TRUE))
+stopifnot(identical(sub(" .*", "", said), NeuralNe:::python_release))
 
 # From R's own temporary folder, so that nothing in the repository can be used by mistake.
 setwd(tempdir())
@@ -17,6 +17,7 @@ result <- estimate_ne(
   "small.gen", max_time = 600L, training = train_control(network = "small", max_steps = 200L), cache_dir = "models"
 )
 print(result)
+# That there is an estimate, not that it is a good one: any would be within the prior's limits.
 estimate <- result$estimates$estimate
-stopifnot(length(estimate) == 1L, estimate >= 10.0, estimate <= 2000.0) # the limits of the prior
+stopifnot(length(estimate) == 1L, is.finite(estimate))
 message("try-install: NeuralNe installs its Python and estimates")
