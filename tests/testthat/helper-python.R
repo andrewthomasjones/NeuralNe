@@ -36,3 +36,14 @@ request_of <- function(code) {
   withr::with_envvar(c(STAND_IN_REQUEST = copy), code)
   return(jsonlite::fromJSON(copy, simplifyVector = FALSE)$arguments)
 }
+
+# Skip a test that needs the real Python package, or one that has all that this version of R asks for.
+# The end-to-end workflow fails if any test is skipped (.github/scripts/end-to-end.R).
+skip_without_neuralne <- function() {
+  testthat::skip_on_cran()
+  testthat::skip_if_not(has_neuralne(), "neuralne is not installed")
+  ask <- "from importlib.metadata import version; print(version('neuralne'))"
+  installed <- trimws(run_python(find_python(), c("-c", ask))$stdout)
+  testthat::skip_if(is_older(installed, python_release), paste("neuralne", installed, "is too old"))
+  return(invisible(NULL))
+}

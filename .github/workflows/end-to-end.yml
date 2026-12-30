@@ -1,0 +1,75 @@
+# The R package with the real Python package, from this repository's source: every test and example that
+# needs both, none of which may be skipped. And the R package as CRAN has it, where nothing may start
+# Python. On a PR it runs on Linux when the PR changes what the two halves say to each other or is
+# labelled `end-to-end`. weekly.yml and, before a release, R-CMD-check.yml run it on every system.
+name: end-to-end
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths-ignore: ["**.md"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: end-to-end-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+
+jobs:
+  end-to-end:
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'end-to-end')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    name: R with Python (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+          fetch-depth: 2  # a PR's merge commit and main, to compare
+      - name: Whether this change needs it
+        id: wanted
+        env:
+          PR: ${{ github.event_name == 'pull_request' }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'end-to-end') }}
+        run: |
+          both='^(R/(bridge|python|conditions)\.R|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/(test-end-to-end|helper-python)\.R|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end|without-python)\.R))'
+          run=true
+          if [[ "$PR" == true && "$LABELLED" != true ]]; then
+            files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
+            grep -Eq "$both" <<<"$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.wanted.outputs.run == 'true'
+        with:
+          enable-cache: false
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.wanted.outputs.run == 'true'
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.wanted.outputs.run == 'true'
+        with:
+          extra-packages: any::pkgload
+          cache: false
+      - name: The R package without Python, as on CRAN
+        if: ${{ steps.wanted.outputs.run == 'true' && runner.os == 'Linux' }}
+        run: Rscript .github/scripts/without-python.R
+      - name: Install the Python package
+        if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
+        run: cd python && uv sync --locked
+      - name: Tests and examples with Python
+        if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
+        run: Rscript .github/scripts/end-to-end.R "python/.venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}"

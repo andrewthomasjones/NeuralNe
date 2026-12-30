@@ -128,8 +128,7 @@ test_that("training options print one to a line", {
 })
 
 test_that("a real estimate comes back, and its model can be used again", {
-  skip_on_cran()
-  skip_if_not(has_neuralne(), "neuralne is not installed")
+  skip_without_neuralne()
   folder <- withr::local_tempdir()
   file <- file.path(folder, "a.gen")
   call_python("simulate_pop", list(ne = 80L, sample_size = 12L, n_loci = 40L, path = file))

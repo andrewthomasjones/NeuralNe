@@ -97,8 +97,7 @@ test_that("a file that is not a program is a problem, not an error", {
 })
 
 test_that("the real Python package is recognised", {
-  skip_on_cran()
-  skip_if_not(has_neuralne())
+  skip_without_neuralne()
   found <- report()$found
   expect_true(found$works)
   expect_named(found$versions, c("python", "neuralne", "torch"))

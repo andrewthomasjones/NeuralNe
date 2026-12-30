@@ -179,8 +179,7 @@ test_that("neuralne that a user's own Python finds through PYTHONPATH is used", 
 })
 
 test_that("the real Python package answers", {
-  skip_on_cran()
-  skip_if_not(has_neuralne(), "neuralne is not installed")
+  skip_without_neuralne()
   folder <- withr::local_tempdir()
   expect_identical(call_python("cached_models", list(cache_dir = folder))$bytes, list())
   expect_error(call_python("check_data", list(files = "none.gen")), class = "NeuralNe_error_file_not_found")

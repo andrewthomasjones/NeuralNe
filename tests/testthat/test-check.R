@@ -17,8 +17,7 @@ test_that("the data check is a data frame, with NA for what doesn't apply", {
 })
 
 test_that("the real Python package checks data that NeuralNe simulated", {
-  skip_on_cran()
-  skip_if_not(has_neuralne(), "neuralne is not installed")
+  skip_without_neuralne()
   file <- withr::local_tempfile(fileext = ".gen")
   simulate_pop(100L, 10L, 40L, path = file)
   table <- check_data(file, n = 20L)

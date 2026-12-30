@@ -286,6 +286,9 @@ are what a contributor waits for, and the habits carry to private projects. Work
 
 - PRs run **one job on Linux** with a set of steps for each half, run when that
   half changed; the full OS/version matrix and slow tests run weekly and on demand.
+- **R with the real Python package** is a job of its own (`end-to-end.yml`), in which no test may be
+  skipped: on Linux for a PR that changes what the two halves say to each other or is labelled
+  `end-to-end`, and on all three systems weekly and before a release.
 - A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI: the git hooks
   ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
   (`.github/scripts/ci-changes.sh`).
@@ -362,6 +365,8 @@ Rscript -e 'covr::package_coverage()'        # coverage
 (cd python && uv sync)                       # the Python environment (also first, in every new worktree)
 (cd python && uv run --frozen ruff check . && uv run --frozen ruff format --check .)
 (cd python && uv run --frozen pytest --cov)  # Python tests and coverage (faster: OMP_NUM_THREADS=1 and -n 4)
+Rscript .github/scripts/end-to-end.R python/.venv/bin/python  # R with the real Python package, about 2.5 minutes
+Rscript .github/scripts/without-python.R     # the tests and examples as on CRAN, where nothing may start Python
 dev/hooks/check-docs.sh                      # living documents
 dev/hooks/test-guard.sh                      # after editing anything in dev/hooks/ or .github/scripts/
 dev/private.sh status                        # git for the private companion repo (process files)

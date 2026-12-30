@@ -1,6 +1,6 @@
 # The standard R CMD check matrix from r-lib/actions (check-standard), run by hand: before a
 # release, or to refresh the README badge. It also tries install_neuralne() for real
-# (try-install.yml). weekly.yml runs the same matrix on a schedule and ci.yml checks each PR on
+# (try-install.yml), and R with the real Python package (end-to-end.yml). weekly.yml runs the same matrix on a schedule and ci.yml checks each PR on
 # Linux, so this doesn't run on its own.
 name: R-CMD-check
 
@@ -51,3 +51,6 @@ jobs:
 
   try-install:
     uses: ./.github/workflows/try-install.yml
+
+  end-to-end:
+    uses: ./.github/workflows/end-to-end.yml
