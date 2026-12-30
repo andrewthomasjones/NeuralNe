@@ -78,8 +78,7 @@ require_python <- function(call = rlang::caller_env()) {
     )
   }
   if (!has_neuralne(call)) {
-    # Before the first release there is nothing to offer.
-    if (rlang::is_interactive() && !is.null(python_release)) {
+    if (rlang::is_interactive()) {
       wanted <- what_to_install(call = call)
       check_system(call = call)
       cli::cli_inform(c("NeuralNe needs its Python package, which is not installed yet.", own_python_hint))
