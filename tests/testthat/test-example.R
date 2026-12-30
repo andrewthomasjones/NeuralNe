@@ -8,7 +8,8 @@ test_that("the result that comes with the package is as estimate_ne() gives now"
   expect_s3_class(result, "ne_estimates")
   expect_named(result, names(estimates()))
   found <- result$estimates
-  expect_true(found$lower_95 < 100.0 && found$upper_95 > 100.0) # the Ne it was simulated with
+  expect_lt(found$lower_95, 100.0) # the Ne it was simulated with
+  expect_gt(found$upper_95, 100.0)
   expect_identical(result$files$file, "lake.gen")
   expect_false(is.null(result$checks))
   expect_identical(nrow(summary(result)), 1L)
@@ -19,7 +20,7 @@ test_that("the result that comes with the package is as estimate_ne() gives now"
 
 test_that("nothing of the machine they were made on is in the example files", {
   record <- readLines(example_file(file.path("model", "meta.json")), warn = FALSE)
-  result <- paste(deparse(readRDS(example_file("estimates.rds"))), collapse = "")
+  result <- deparse1(readRDS(example_file("estimates.rds")))
   expect_no_match(paste(record, collapse = ""), "/Users/|/home/|/private/|cpu_model")
   expect_no_match(result, "/Users/|/home/|/private/")
 })

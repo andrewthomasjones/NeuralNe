@@ -3,7 +3,8 @@
 #   Rscript inst/scripts/example.R path/to/python
 # Python must have the version of neuralne that the package is made for.
 # It comes with the package as the source of model.pt, which holds nothing but the network's weights.
-options(NeuralNe.python = commandArgs(trailingOnly = TRUE)[1L]) # as given: a link leads out of its environment
+# As given, since a link leads out of its environment.
+withr::local_options(NeuralNe.python = commandArgs(trailingOnly = TRUE)[1L], .local_envir = globalenv())
 pkgload::load_all(quiet = TRUE)
 
 folder <- file.path("inst", "extdata")

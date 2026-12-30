@@ -114,7 +114,7 @@ as \code{model}.
 file <- system.file("extdata", "lake.gen", package = "NeuralNe")
 \donttest{
 # Far too short a training for real data, which takes some minutes or more
-models <- train_ne_model(file, max_time = 5, cache_dir = tempfile())
+models <- train_ne_model(file, max_time = 5, cores = 1, cache_dir = tempfile())
 estimate_ne(file, model = models)
 }
 \dontshow{\}) # examplesIf}
