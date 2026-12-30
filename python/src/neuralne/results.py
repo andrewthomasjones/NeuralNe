@@ -255,9 +255,9 @@ class NeEstimate:
 
 
 # FIXME_AI
-@dataclass(frozen=True)
-class SimulatedPop:
-    """Simulated samples from a population, with the Ne they came from.
+@dataclass(frozen=True, kw_only=True, eq=False)  # arrays have no single answer to ==
+class PopSamples:
+    """Genotypes of samples from one population or several.
 
     **AI-written draft, awaiting review.**
 
@@ -266,26 +266,16 @@ class SimulatedPop:
         individuals: For each sample, the individuals' names.
         loci: The loci's names.
         markers: "snps" or "microsatellites".
-        generations: When each sample was taken (empty for one sample).
-        ne: The population size asked for, before any rounding.
-        realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
-            `ne` and is what a method should recover.
-        path: The genepop file written, if one was asked for.
+        generations: When each sample was taken (empty for one sample, or if that isn't known).
+        path: The genepop file they were read from or written to, if any.
     """
 
     genotypes: tuple[np.ndarray, ...]
     individuals: tuple[tuple[str, ...], ...]
     loci: tuple[str, ...]
     markers: str
-    generations: tuple[int, ...]
-    ne: float
-    realized_ne: float
+    generations: tuple[int, ...] = ()
     path: Path | None = None
-
-    def sent_fields(self) -> tuple[str, ...]:
-        """What another program is sent: no genotypes, which can be many, if a file has them."""
-        names = tuple(field.name for field in fields(self))
-        return names if self.path is None else tuple(n for n in names if n != "genotypes")
 
     # FIXME_AI
     def write_genepop(self, path: str | Path) -> Path:
@@ -300,12 +290,52 @@ class SimulatedPop:
             The path.
         """
         # The tag tells whoever reads the file what the loci are, since the alleles may not.
-        title = f"Simulated by neuralne {TAGS[self.markers]}"
+        title = f"{self._title()} {TAGS[self.markers]}"
         names = [list(sample) for sample in self.individuals]
         return write_genepop(
             as_path("path", path),
             GenepopData(title, list(self.loci), list(self.genotypes), names),
         )
+
+    def _title(self) -> str:
+        """The start of the title line of a file they are written to.
+
+        Returns:
+            The text, to which a tag for the marker type is added.
+        """
+        return "Written by neuralne"
+
+
+# FIXME_AI
+@dataclass(frozen=True, kw_only=True, eq=False)  # arrays have no single answer to ==
+class SimulatedPop(PopSamples):
+    """Simulated samples from a population, with the Ne they came from.
+
+    **AI-written draft, awaiting review.**
+
+    Has what `PopSamples` has, and:
+
+    Attributes:
+        ne: The population size asked for, before any rounding.
+        realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
+            `ne` and is what a method should recover.
+    """
+
+    ne: float
+    realized_ne: float
+
+    def sent_fields(self) -> tuple[str, ...]:
+        """What another program is sent: no genotypes, which can be many, if a file has them."""
+        names = tuple(field.name for field in fields(self))
+        return names if self.path is None else tuple(n for n in names if n != "genotypes")
+
+    def _title(self) -> str:
+        """The start of the title line of a file they are written to.
+
+        Returns:
+            The text, to which a tag for the marker type is added.
+        """
+        return "Simulated by neuralne"
 
 
 def posterior_quantiles(

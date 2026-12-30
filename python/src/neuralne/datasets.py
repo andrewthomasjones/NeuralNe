@@ -131,6 +131,8 @@ def read_datasets(
     """
     paths = _paths(files)
     labels = _labels(paths)
+    for path in paths:
+        _check_exists(path)
     read = [(label, read_genepop(path)) for label, path in zip(labels, paths, strict=True)]
     if generations is not None:
         label = ", ".join(labels)
@@ -150,6 +152,41 @@ def read_datasets(
             one = replace(data, populations=[block], names=[names])
             out.append(Dataset(label, one, (), 0.0, files=(path,), population=k + 1))
     return out
+
+
+def read_whole(path: Path, markers: Markers = "auto") -> GenepopData:
+    """Read one file as it is, with its marker type settled.
+
+    Args:
+        path: The file.
+        markers: As for `load_datasets`.
+
+    Returns:
+        Every population in it.
+
+    Raises:
+        FileNotFoundError: If there is no such file.
+        ValueError: If it can't be read as genepop, or its marker type isn't clear.
+    """
+    _check_exists(path)
+    data = read_genepop(path)
+    with about(path.name):
+        return _marked(data, path.name, [data.title], markers)
+
+
+def _check_exists(path: Path) -> None:
+    """Say plainly that a file is not there.
+
+    Args:
+        path: The file.
+
+    Raises:
+        FileNotFoundError: If there is none, or it is a folder.
+    """
+    if path.is_dir():
+        raise FileNotFoundError(f"{path} is a folder, not a file")
+    if not path.exists():
+        raise FileNotFoundError(f"there is no file {path}")
 
 
 def _paths(files: str | Path | Sequence[str | Path]) -> list[Path]:
