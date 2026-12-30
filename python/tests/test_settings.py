@@ -1,5 +1,4 @@
 import sys
-import tempfile
 from dataclasses import replace
 from multiprocessing.connection import arbitrary_address
 from pathlib import Path
@@ -211,9 +210,19 @@ def test_a_temporary_folder_with_a_long_path_is_refused(
             check_computer(TrainingOptions(), 2)
 
 
+def test_a_temporary_folder_is_measured_in_bytes_though_python_counts_characters(monkeypatch):
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("multiprocessing.util._SUN_PATH_MAX", 108, raising=False)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: "/" + "é" * 50)  # 51 characters, 101 bytes
+    with pytest.raises(OSError, match="Set the environment variable TMPDIR"):
+        check_computer(TrainingOptions(), 2)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such sockets")
 def test_the_longest_temporary_folder_leaves_room_for_pythons_socket():
-    own = len(arbitrary_address("AF_UNIX")) - len(tempfile.gettempdir())
+    address = Path(arbitrary_address("AF_UNIX"))
+    own = len(str(address)) - len(str(address.parents[1]))  # its folder is Python's too
+    assert own > 20
     assert MAX_TEMPORARY_FOLDER["linux"] + own <= 107
 
 
