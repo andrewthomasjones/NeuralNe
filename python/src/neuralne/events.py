@@ -74,6 +74,8 @@ class Progress:
             when it stops improving.
         elapsed: Seconds of training so far, or None.
         loss: The latest validation loss (lower is better), or None.
+        differs: Before a model is trained although others are kept: the settings that stop the
+            closest of them from being used, with commas between them. Else None.
     """
 
     label: str
@@ -85,6 +87,7 @@ class Progress:
     population: int | None = None
     number: int = 1
     count: int = 1
+    differs: str | None = None
 
 
 class WorkerStoppedError(RuntimeError):
@@ -179,6 +182,8 @@ IGNORED = {
 }
 
 _PROGRESS: dict[str, Callable[..., dict[str, Any]]] = {
+    "No trained model fits": lambda home, differs: {
+        "stage": "simulating", "done": 0, "differs": differs},
     "Fitting %s for design": lambda *_: {"stage": "simulating", "done": 0},
     "Simulated batch %d of": lambda batch, total: {
         "stage": "simulating", "done": batch, "total": total},

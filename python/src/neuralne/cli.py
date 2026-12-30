@@ -127,11 +127,12 @@ def _cache(options: dict[str, Any]) -> None:
     """Show or clear the cache.
 
     Args:
-        options: `cache_dir`, and `clear`.
+        options: `cache_dir`, and `clear`: the kinds of files to delete, or none for all.
     """
     folder = options.get("cache_dir")
-    if options.get("clear"):
-        print(f"freed {neuralne.clear_cache(folder) / 1e6:.1f} MB")
+    if "clear" in options:
+        kinds = {"what": options["clear"]} if options["clear"] else {}
+        print(f"freed {neuralne.clear_cache(folder, **kinds) / 1e6:.1f} MB")
         return
     models = neuralne.cached_models(folder)
     print(models.map(_as_text).to_csv(sep="\t", index=False), end="")
@@ -211,6 +212,10 @@ def _show_progress(progress: neuralne.Progress) -> None:
         progress: The progress.
     """
     if not sys.stderr.isatty():
+        if progress.differs:
+            print(f"neuralne: {progress.label}: no trained model fits, the closest differs in: "
+                  f"{progress.differs}", file=sys.stderr, flush=True)  # fmt: skip
+            return
         first = not progress.done and progress.total is None
         if progress.stage == "trained" or first:
             print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)
@@ -386,7 +391,8 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     simulate.add_argument("--seed", type=int, help="seed of the simulation")
 
     cache = commands.add_parser("cache", help="list or clear what is kept", **unset)
-    cache.add_argument("--clear", action="store_true", help="delete it all")
+    cache.add_argument("--clear", nargs="*", metavar="KIND",
+                       help="delete all, or only models, simulations or checkpoints")  # fmt: skip
     cache.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where it is kept")
 
     run = commands.add_parser("run", help="for other programs: carry out a JSON request")

@@ -105,6 +105,18 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
     assert {p.label for p in seen} == {"a.gen"}
 
 
+def test_progress_says_why_no_trained_model_fits(tmp_path, quick):
+    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
+    seen = []
+    for prior in ((10, 1000), (10, 900)):
+        neuralne.train_ne_model(path, prior=prior, training=quick, cache_dir=tmp_path, cores=1,
+                                progress=seen.append)  # fmt: skip
+    # The first had no other model to compare with.
+    assert [p.differs for p in seen if p.differs] == ["prior"]
+    (told,) = [p for p in seen if p.differs]
+    assert (told.stage, told.done, told.label) == ("simulating", 0, "a.gen")
+
+
 def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
     counts = np.random.default_rng(1).integers(0, 3, (2, 10, 30)).astype(np.int8)
     counts[1, 3, :20] = -1
@@ -131,7 +143,7 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
     out_of_time = replace(model, meta={**model.meta, "result": result})
     _, found = caught(neuralne.estimate_ne, path, model=out_of_time, cores=1)
     (warning,) = [w for w in found if w.code == "training_cut_short"]
-    assert "reached max_time" in warning.message
+    assert "reached max_time before its loss levelled off" in warning.message
 
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):

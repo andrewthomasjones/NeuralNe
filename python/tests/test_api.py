@@ -481,6 +481,76 @@ def test_a_script_without_a_guard_is_told_so(tmp_path):
     assert "WorkerStoppedError: a process that simulates data stopped" in done.stderr
 
 
+def test_odd_names_that_a_genepop_file_can_hold_read_back_the_same(tmp_path):
+    codes = np.array([[[1, 2], [0, 0]], [[7, 120], [3, 3]], [[1, 1], [3, 4]]])
+    samples = neuralne.PopSamples(
+        genotypes=(codes,), individuals=(("", "pop1", "a b"),), loci=("popular", "Loc 2"),
+        markers="microsatellites",
+    )  # fmt: skip
+    back = neuralne.read_genepop(samples.write_genepop(tmp_path / "odd.gen"))
+    assert (back.individuals, back.loci) == (samples.individuals, samples.loci)
+    np.testing.assert_array_equal(back.genotypes[0], codes)
+
+
+def test_the_step_kept_is_the_best_and_not_the_last():
+    meta = {"result": {"best_step": 200}, "history": {"step": [100, 200, 300]}}
+    assert neuralne.NeModel(Path("m"), meta).kept_step == 200
+
+
+def test_check_data_keeps_pytorch_to_two_threads(simulated, monkeypatch):
+    used = []
+    check = api.prior_predictive_check
+    monkeypatch.setattr(
+        api, "prior_predictive_check",
+        lambda *a, **k: used.append(torch.get_num_threads()) or check(*a, **k),
+    )  # fmt: skip
+    before = torch.get_num_threads()
+    torch.set_num_threads(3)
+    try:
+        neuralne.check_data(simulated.path, n=5)
+        assert (used, torch.get_num_threads()) == ([2], 3)
+    finally:
+        torch.set_num_threads(before)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"loci": ("a", "Pop")}, "can't be named 'Pop'"),
+        ({"loci": ("a", "b,c")}, "can't be named 'b,c'"),
+        ({"loci": ("a", "b", "c")}, "do not match"),
+        ({"loci": ("a", "pop a")}, "can't be named 'pop a'"),
+        ({"loci": ("a", " b")}, "can't be named ' b'"),
+        ({"loci": ("a", "")}, "can't be named ''"),
+        ({"loci": ("a", "b\u2028c")}, "can't be named"),
+        ({"loci": ()}, "must be a locus"),
+        ({"individuals": ()}, "names of individuals"),
+        ({"individuals": (("i", "Pop 3"),)}, "individual can't be named 'Pop 3'"),
+        ({"individuals": (("i", "pop"),)}, "individual can't be named 'pop'"),
+        ({"individuals": (("i", "j "),)}, "individual can't be named 'j '"),
+        ({"individuals": (("i", "j\rk"),)}, "individual can't be named"),
+        ({"genotypes": (np.ones((0, 2, 2), int),), "individuals": ((),)}, "individuals in each"),
+        ({"genotypes": (np.array([[[1, 0], [1, 1]]] * 2),)}, "both of its alleles"),
+        ({"genotypes": (np.array([[[1, 2], [1, 1]], [[1, 3], [1, 1]]]),)}, "locus 'a' has more"),
+        ({"markers": "SNP"}, "markers must be"),
+        ({"genotypes": (np.full((2, 2, 2), 1000),)}, "from 1 to 999"),
+        ({"genotypes": (np.full((2, 2, 2), -1),)}, "from 1 to 999"),
+        ({"genotypes": (np.full((2, 2, 2), 1.5),)}, "whole numbers"),
+    ],
+)
+def test_samples_that_would_not_read_back_are_not_written(tmp_path, change, message):
+    samples = neuralne.PopSamples(
+        genotypes=(np.ones((2, 2, 2), int),), individuals=(("i", "j"),), loci=("a", "b"),
+        markers="snps",
+    )  # fmt: skip
+    assert samples.write_genepop(tmp_path / "good.gen").exists()
+    missing = np.array([[[0, 0], [2, 1]], [[1, 2], [0, 0]]])  # is not a third allele
+    assert replace(samples, genotypes=(missing,)).write_genepop(tmp_path / "good.gen").exists()
+    with pytest.raises(ValueError, match=message):
+        replace(samples, **change).write_genepop(tmp_path / "bad.gen")
+    assert not (tmp_path / "bad.gen").exists()
+
+
 def test_check_data_compares_with_matching_simulations(simulated):
     table = neuralne.check_data(simulated.path, n=30, seed=1)
     assert set(table["dataset"]) == {"one.gen"}

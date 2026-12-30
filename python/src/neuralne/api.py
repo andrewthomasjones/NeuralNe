@@ -71,6 +71,7 @@ T = TypeVar("T")
 
 # Reasons to stop training that are limits the user set, not a finished model.
 CUT_SHORT = ("max_time", "max_steps")
+CHECK_THREADS = 2  # PyTorch's, in check_data, which has no `cores`: CRAN allows two in its checks
 
 # A mixture of normals always has some probability beyond the prior's limits. Any that would show
 # in the percentage given is worth a warning.
@@ -318,7 +319,7 @@ def check_data(
     seed, n = check_seed(seed), whole("n", n, 1)
     settings = ModelSettings(sampling, missing_range, linkage, prior, founders=founders)
     tables = []
-    with listening():
+    with listening(), _threads(CHECK_THREADS):
         for dataset in load_datasets(files, generations, maf, missing_cutoff, markers):
             plan = plan_model(dataset, settings)
             seen = dataset.seen
@@ -721,15 +722,14 @@ def _train(
 
 
 def _warn_if_cut_short(model: NeModel) -> None:
-    """Warn if a limit stopped a model's training before it was finished.
+    """Warn if a limit stopped a model's training before it had finished by itself.
 
     Args:
         model: The model.
     """
     if model.stop_reason in CUT_SHORT:
-        warn("training_cut_short", f"training reached {model.stop_reason} while it was still "
-             "improving: the estimate may be less precise than it could be, so allow "
-             "more")  # fmt: skip
+        warn("training_cut_short", f"training reached {model.stop_reason} before its loss "
+             "levelled off: allowing more may make the estimate more precise")  # fmt: skip
 
 
 def _warn_if_cut_at_prior(shares: tuple[float, float], prior: tuple[float, float]) -> None:

@@ -20,7 +20,7 @@ WARNING_CODES = {
     "no_change_statistic": "the data check has no statistic for change between samples",
     "posterior_cut_at_prior": "part of the posterior lay outside the prior's limits",
     "slow_simulation": "training had to wait for simulations",
-    "training_cut_short": "training reached a limit while it was still improving",
+    "training_cut_short": "training reached a limit before its loss levelled off",
     "training_resumed": "an interrupted training run was continued",
 }
 
