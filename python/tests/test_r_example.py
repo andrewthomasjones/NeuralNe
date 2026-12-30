@@ -17,6 +17,6 @@ def test_the_model_in_the_r_package_estimates(tmp_path: Path) -> None:
         tmp_path: Folder for the cache.
     """
     (result,) = neuralne.estimate_ne(
-        EXAMPLE / "lake.gen", model=EXAMPLE / "model", cache_dir=tmp_path
+        EXAMPLE / "simulated.gen", model=EXAMPLE / "model", cache_dir=tmp_path
     )
     assert result.estimate == pytest.approx(103, rel=0.02)

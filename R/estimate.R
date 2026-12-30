@@ -102,7 +102,7 @@
 #'   its models were trained, and [train_control()] for more training options.
 #' @examplesIf NeuralNe:::has_neuralne()
 #' # Simulated data, of a population with an Ne of about 100
-#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#' file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 #'
 #' # With a small model that comes with the package, for these data only
 #' model <- system.file("extdata", "model", package = "NeuralNe")

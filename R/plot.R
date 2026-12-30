@@ -20,7 +20,7 @@ colours <- c(
 #' @param x A result of [estimate_ne()].
 #' @param ... Not used.
 #' @return A ggplot object, which can be changed, as in
-#'   `plot(x) + ggplot2::labs(title = "Lake Alba")`, and saved with
+#'   `plot(x) + ggplot2::labs(title = "My population")`, and saved with
 #'   [ggplot2::ggsave()]. In a loop or a function, `print()` it.
 #' @seealso `x$posteriors` and `x$mixtures`, described in [estimate_ne()], to
 #'   make a plot of your own.

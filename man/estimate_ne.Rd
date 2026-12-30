@@ -157,7 +157,7 @@ The computing is done in 'Python': run \code{\link[=install_neuralne]{install_ne
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
 # Simulated data, of a population with an Ne of about 100
-file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 
 # With a small model that comes with the package, for these data only
 model <- system.file("extdata", "model", package = "NeuralNe")

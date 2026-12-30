@@ -36,7 +36,7 @@ looking at the data.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 read_genepop(file)
 \dontshow{\}) # examplesIf}
 }

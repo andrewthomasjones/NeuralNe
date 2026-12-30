@@ -10,7 +10,7 @@ withr::local_options(NeuralNe.python = commandArgs(trailingOnly = TRUE)[1L], .lo
 pkgload::load_all(quiet = TRUE)
 
 folder <- file.path("inst", "extdata")
-data <- file.path(folder, "lake.gen")
+data <- file.path(folder, "simulated.gen")
 simulated <- simulate_pop(ne = 100L, sample_size = 40L, n_loci = 300L, seed = 1L, path = data)
 print(simulated)
 
@@ -34,5 +34,5 @@ print(diagnostics(result))
 # Paths of the machine it was made on would mean nothing to others.
 result$files$file <- basename(data)
 result$models[[1L]]$directory <- basename(model)
-result$call <- quote(estimate_ne("lake.gen", model = "model", check = TRUE))
+result$call <- quote(estimate_ne("simulated.gen", model = "model", check = TRUE))
 saveRDS(result, file.path(folder, "estimates.rds"), version = 2L)

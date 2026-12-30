@@ -111,7 +111,7 @@ as \code{model}.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 \donttest{
 # Far too short a training for real data, which takes some minutes or more
 models <- train_ne_model(file, max_time = 5, cores = 1, cache_dir = tempfile())

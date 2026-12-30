@@ -102,10 +102,10 @@ test_that("a model with one check is drawn without a message", {
 })
 
 test_that("long names take several lines", {
-  shown <- wrapped(c("a.gen", "upper_lake_2024.gen, population 12"))
-  expect_identical(shown, c("a.gen", "upper_lake_2024.gen,\npopulation 12"))
-  long <- "White_shark_eastern_Australia_2010_to_2023_filtered.gen"
-  expect_identical(wrapped(long), "White_shark_eastern_\nAustralia_2010_to_2023_\nfiltered.gen")
+  shown <- wrapped(c("a.gen", "simulated_sample.gen, population 12"))
+  expect_identical(shown, c("a.gen", "simulated_sample.gen,\npopulation 12"))
+  long <- "simulated_population_with_a_very_long_name.gen"
+  expect_identical(wrapped(long), "simulated_population_\nwith_a_very_long_name.\ngen")
 })
 
 test_that("numbers on the axes are written out", {

@@ -14,7 +14,7 @@ test_that("the result that comes with the package is as estimate_ne() gives now"
   found <- result$estimates
   expect_lt(found$lower_95, 100.0) # the Ne it was simulated with
   expect_gt(found$upper_95, 100.0)
-  expect_identical(result$files$file, "lake.gen")
+  expect_identical(result$files$file, "simulated.gen")
   expect_false(is.null(result$checks))
   expect_identical(nrow(summary(result)), 1L)
   expect_false(is.na(diagnostics(result)$kept_step))
@@ -26,7 +26,7 @@ test_that("the example data are those that the model and the result were made fo
   # Written again, as Git may have changed the ends of the lines on Windows.
   copy <- withr::local_tempfile()
   connection <- file(copy, "wb")
-  writeLines(readLines(example_file("lake.gen")), connection)
+  writeLines(readLines(example_file("simulated.gen")), connection)
   close(connection)
   expect_identical(unname(tools::md5sum(copy)), "183e8e016ae596a73ae1ae1a4cfb4657")
 })
@@ -41,7 +41,7 @@ test_that("nothing of the machine they were made on is in the example files", {
 test_that("the small model gives the same estimate again", {
   skip_without_neuralne()
   again <- estimate_ne(
-    example_file("lake.gen"), model = example_file("model"), cache_dir = withr::local_tempdir(), verbose = FALSE
+    example_file("simulated.gen"), model = example_file("model"), cache_dir = withr::local_tempdir(), verbose = FALSE
   )
   # To a part in a thousand, as sums differ a little between machines.
   expect_equal(again$estimates$estimate, readRDS(example_file("estimates.rds"))$estimates$estimate, tolerance = 1e-3)

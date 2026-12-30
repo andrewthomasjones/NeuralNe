@@ -13,7 +13,7 @@
 }
 \value{
 A ggplot object, which can be changed, as in
-\code{plot(x) + ggplot2::labs(title = "Lake Alba")}, and saved with
+\code{plot(x) + ggplot2::labs(title = "My population")}, and saved with
 \code{\link[ggplot2:ggsave]{ggplot2::ggsave()}}. In a loop or a function, \code{print()} it.
 }
 \description{

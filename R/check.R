@@ -31,7 +31,7 @@
 #'   - `fb`: change in allele frequencies between samples (SNPs)
 #'   - `kin`: closest relationship to the earlier sample, on average (SNPs)
 #' @examplesIf NeuralNe:::has_neuralne()
-#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#' file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 #' check_data(file)
 #' @export
 check_data <- function(
