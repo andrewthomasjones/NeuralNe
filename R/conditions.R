@@ -41,6 +41,8 @@
 #'   loss levelled off
 #' - `NeuralNe_warning_training_resumed`: an interrupted training run was
 #'   continued
+#' - `NeuralNe_warning_unusual_heterozygosity`: an individual's heterozygosity is
+#'   far from that expected
 #'
 #' A warning also holds its `code` (the class without `NeuralNe_warning_`), and
 #' the `label` and `population` of the data that it is about, if any.

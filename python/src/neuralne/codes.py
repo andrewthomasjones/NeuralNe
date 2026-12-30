@@ -23,6 +23,7 @@ WARNING_CODES = {
     "slow_simulation": "training had to wait for simulations",
     "training_cut_short": "training reached a limit before its loss levelled off",
     "training_resumed": "an interrupted training run was continued",
+    "unusual_heterozygosity": "an individual's heterozygosity is far from that expected",
 }
 
 # What can go wrong in a request from another program (`neuralne run`).

@@ -12,6 +12,7 @@ import numpy as np
 
 from neuralne.checks import as_path, choice, number, several, whole
 from neuralne.events import about, warn
+from neuralne.individuals import UnusualIndividual, unusual_individuals
 from neuralne.io import GenepopData, is_microsat, read_genepop, to_alleles, to_counts
 from neuralne.io.describe import drop_near_empty
 from neuralne.io.genepop import read_text
@@ -36,6 +37,8 @@ _WRITTEN = {"microsatellites": r"\[\s*microsat(ellite)?s?\s*\]", "snps": r"\[\s*
 # genotypes.
 _FEWEST_HOMOZYGOTES = 0.1
 _ENOUGH_GENOTYPES = 100
+# Individuals that a warning names; it counts the others.
+_MOST_NAMED = 10
 
 
 @dataclass(frozen=True)
@@ -550,4 +553,29 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
                 people = "individual" if len(out) == 1 else "individuals"
                 warn("individuals_dropped", f"left out {len(out)} {people}{sample}, missing over "
                      f"{missing_cutoff:.0%} of their loci: {', '.join(out)}")  # fmt: skip
+        for k, (block, people) in enumerate(zip(kept.populations, kept.names, strict=True)):
+            _warn_of_unusual(unusual_individuals(block, people), k + 1 if len(names) > 1 else None)
     return replace(dataset, data=kept, maf=maf, dropped=names, missing_cutoff=missing_cutoff)
+
+
+def _warn_of_unusual(unusual: Sequence[UnusualIndividual], sample: int | None) -> None:
+    """Name individuals whose heterozygosity is far from that expected.
+
+    Args:
+        unusual: Those found in one sample.
+        sample: The sample's number, or None if it is the only one.
+    """
+    if not unusual:
+        return
+    each = [
+        f"{one.name} ({one.observed:.0%} of genotypes, {one.expected:.0%} expected)"
+        for one in unusual[:_MOST_NAMED]
+    ]
+    if len(unusual) > _MOST_NAMED:
+        each.append(f"and {len(unusual) - _MOST_NAMED} more")
+    where = f" in sample {sample}" if sample else ""
+    # No cause is suggested: genotypes alone don't show it.
+    warn("unusual_heterozygosity", f"heterozygosity far from that expected{where}: "
+         f"{', '.join(each)}. The reason can't be told from the genotypes. These individuals are "
+         "kept, but a few of them can change the estimate: compare it with one made without "
+         "them")  # fmt: skip
