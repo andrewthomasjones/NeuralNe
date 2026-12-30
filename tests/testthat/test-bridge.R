@@ -83,6 +83,9 @@ test_that("Python is stopped when the call is interrupted", {
   expect_identical(stopped, "stopped")
   pids <- as.integer(c(readLines(pid_file), readLines(paste0(pid_file, "-child"))))
   expect_length(pids, 2L)
+  # Windows ends a program a moment after it is told to. Left alone, these would run for a minute.
+  deadline <- Sys.time() + 10.0
+  while (any(pids %in% ps::ps_pids()) && Sys.time() < deadline) Sys.sleep(0.05)
   expect_false(any(pids %in% ps::ps_pids()))
 })
 
