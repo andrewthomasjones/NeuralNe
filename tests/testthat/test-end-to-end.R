@@ -1,5 +1,5 @@
 # R and the real Python package together, as a user would use them, on the example data.
-lake <- function() system.file("extdata", "lake.gen", package = "NeuralNe", mustWork = TRUE)
+example <- function() system.file("extdata", "simulated.gen", package = "NeuralNe", mustWork = TRUE)
 
 # The least training that gives a model.
 quick <- function() {
@@ -24,11 +24,11 @@ test_that("a model is trained, warned of, kept, and used again", {
   skip_without_neuralne()
   cache <- withr::local_tempdir()
   ask <- function(...) {
-    return(watch(estimate_ne(lake(), training = quick(), cores = 1L, cache_dir = cache, ...)))
+    return(watch(estimate_ne(example(), training = quick(), cores = 1L, cache_dir = cache, ...)))
   }
   first <- ask(check = TRUE)
-  expect_match(first$said, "lake.gen: training", fixed = TRUE, all = FALSE)
-  expect_match(first$said, "lake.gen: trained in", fixed = TRUE, all = FALSE)
+  expect_match(first$said, "simulated.gen: training", fixed = TRUE, all = FALSE)
+  expect_match(first$said, "simulated.gen: trained in", fixed = TRUE, all = FALSE)
   expect_contains(first$warned, "training_cut_short")
   expect_gt(nrow(first$result$checks), 0L)
   expect_false(first$result$models[[1L]]$reused)
@@ -42,7 +42,7 @@ test_that("a model is trained, warned of, kept, and used again", {
   # The same by hand: the kept model is listed, loaded and given.
   kept <- ne_cache_models(cache)
   expect_identical(nrow(kept), 1L)
-  given <- watch(estimate_ne(lake(), model = load_ne_model(kept$directory), cache_dir = cache))
+  given <- watch(estimate_ne(example(), model = load_ne_model(kept$directory), cache_dir = cache))
   expect_identical(given$result$estimates, first$result$estimates)
 
   # Another prior needs another model, and why is said.
@@ -54,7 +54,7 @@ test_that("two sessions can train the same model in one cache at once", {
   skip_without_neuralne()
   folder <- withr::local_tempdir()
   request <- list(
-    files = lake(), training = unclass(quick()), cores = 1L, cache_dir = file.path(folder, "cache")
+    files = example(), training = unclass(quick()), cores = 1L, cache_dir = file.path(folder, "cache")
   )
   runs <- lapply(1L:2L, function(i) {
     files <- file.path(folder, paste0(c("request", "result", "log"), i))

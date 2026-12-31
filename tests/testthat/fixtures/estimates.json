@@ -1,9 +1,9 @@
 [
  {
-  "label": "north.gen, population 2",
+  "label": "c.gen, population 2",
   "population": 2,
   "files": [
-   "north.gen"
+   "c.gen"
   ],
   "estimate": 125.55,
   "intervals": [

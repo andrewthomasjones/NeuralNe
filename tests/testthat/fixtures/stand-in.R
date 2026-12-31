@@ -29,7 +29,7 @@ switch(
     send(list(ok = TRUE, value = 1L))
   },
   warn = send(list(ok = TRUE, value = "done", warnings = list(
-    list(code = "loci_dropped", label = "north", population = 0L, message = "3 loci {dropped}"),
+    list(code = "loci_dropped", label = "c", population = 0L, message = "3 loci {dropped}"),
     list(code = "small_sample", label = NULL, population = NULL, message = "few individuals")
   ))),
   fail = {
@@ -37,7 +37,7 @@ switch(
     quit(status = 1L)
   },
   estimate_ne = {
-    say("@neuralne {\"event\":\"progress\",\"label\":\"north.gen, population 2\",\"stage\":\"trained\",",
+    say("@neuralne {\"event\":\"progress\",\"label\":\"c.gen, population 2\",\"stage\":\"trained\",",
         "\"done\":300,\"elapsed\":65,\"number\":1,\"count\":2}")
     # The request goes in the first model's folder, for the test to read.
     value <- jsonlite::fromJSON(file.path(dirname(script), "estimates.json"), simplifyVector = FALSE)

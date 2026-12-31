@@ -2,12 +2,12 @@ test_that("a request reaches Python with exact numbers, nulls and text", {
   local_stand_in()
   withr::local_envvar(OMP_NUM_THREADS = "1")
   out <- call_python("echo", list(
-    files = I("caf\u00e9.gen"), generations = NULL, seed = 1L, share = 0.1 + 0.2, top = Inf, flag = TRUE
+    files = I("\u00e9.gen"), generations = NULL, seed = 1L, share = 0.1 + 0.2, top = Inf, flag = TRUE
   ))
   version <- utils::packageVersion("NeuralNe")
   expect_identical(out$request, paste0(
     "{\"format\":1,\"caller\":\"NeuralNe ", version, "\",\"function\":\"echo\",\"arguments\":",
-    "{\"files\":[\"caf\u00e9.gen\"],\"generations\":null,\"seed\":1,",
+    "{\"files\":[\"\u00e9.gen\"],\"generations\":null,\"seed\":1,",
     "\"share\":0.30000000000000004,\"top\":\"Inf\",\"flag\":true}}"
   ))
   expect_identical(out$threads, "unset")
@@ -40,7 +40,7 @@ test_that("Python's warnings become classed warnings", {
   })
   expect_identical(value, "done")
   expect_s3_class(given$loci_dropped, "NeuralNe_warning_loci_dropped")
-  expect_identical(conditionMessage(given$loci_dropped), "north: 3 loci {dropped}")
+  expect_identical(conditionMessage(given$loci_dropped), "c: 3 loci {dropped}")
   expect_identical(given$loci_dropped$population, 0L)
   expect_s3_class(given$small_sample, "NeuralNe_warning_small_sample")
   expect_identical(conditionMessage(given$small_sample), "few individuals")

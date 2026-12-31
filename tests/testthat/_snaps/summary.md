@@ -5,7 +5,7 @@
     Output
       Contemporary effective population size (Ne)
       
-      north.gen, population 2
+      c.gen, population 2
         posterior median:     126
         99.5 % interval:      12.7 to 1,430
         50 % interval:        47.2 to 337

@@ -60,14 +60,14 @@ trained for them. With that model an estimate takes seconds:
 ```r
 library(NeuralNe)
 
-file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 model <- system.file("extdata", "model", package = "NeuralNe")
 result <- estimate_ne(file, model = model)
 result
 #> Contemporary effective population size (Ne): posterior median and credible interval
 #>
-#>   dataset estimate lower_95 upper_95
-#>  lake.gen      103     71.4      163
+#>        dataset estimate lower_95 upper_95
+#>  simulated.gen      103     71.4      163
 ```
 
 `plot(result)` draws the posterior, and `summary(result)` says more about the data and the model.

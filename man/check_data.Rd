@@ -98,7 +98,7 @@ the data don't suit the model's assumptions, or that a setting is wrong.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
-file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 check_data(file)
 \dontshow{\}) # examplesIf}
 }

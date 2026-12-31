@@ -291,9 +291,9 @@ def test_low_diversity_microsatellites_must_be_named(tmp_path):
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
 def test_accented_names_are_read_whatever_the_encoding(tmp_path, encoding):
     path = tmp_path / "é.gen"
-    path.write_bytes("Pêche\nlocé\nPop\nRené , 0102\nZoë , 0101\n".encode(encoding))
+    path.write_bytes("Titre accentué\nlocé\nPop\né1 , 0102\në2 , 0101\n".encode(encoding))
     data = read_genepop(path)
-    assert (data.title, data.loci, data.names) == ("Pêche", ["locé"], [["René", "Zoë"]])
+    assert (data.title, data.loci, data.names) == ("Titre accentué", ["locé"], [["é1", "ë2"]])
     assert read_genepop(write_genepop(tmp_path / "again.gen", data)).names == data.names
     table = tmp_path / "map.csv"
     table.write_bytes("locus,chromosome,position\nlocé,1,2.5\n".encode(encoding))
@@ -303,5 +303,5 @@ def test_accented_names_are_read_whatever_the_encoding(tmp_path, encoding):
 
 def test_bytes_of_no_known_encoding_are_replaced(tmp_path):
     path = tmp_path / "odd.gen"
-    path.write_bytes(b"caf\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
-    assert read_genepop(path).title == "café \ufffd"
+    path.write_bytes(b"\xe9 \x81\nL1\nPop\na , 0102\n")  # 0x81 is nothing in cp1252
+    assert read_genepop(path).title == "é \ufffd"

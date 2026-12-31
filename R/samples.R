@@ -21,7 +21,7 @@
 #' @seealso [write_genepop()] to save samples that you changed, and
 #'   [simulate_pop()] to make a file to try.
 #' @examplesIf NeuralNe:::has_neuralne()
-#' file <- system.file("extdata", "lake.gen", package = "NeuralNe")
+#' file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 #' read_genepop(file)
 #' @export
 read_genepop <- function(path, markers = "auto") {
