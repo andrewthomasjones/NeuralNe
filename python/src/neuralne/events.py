@@ -176,7 +176,7 @@ IGNORED = {
     "Training stream uses VALIDATION_SEED": "check_seed refuses that seed",
     "Replay after a resume": "a detail of resuming",
     "Could not save pool part %s": "another session has the simulations already",
-    "Removing %s, left by a run": "a detail of saving",
+    "Saving without the lock on %s": "a detail of saving",
     "Cannot deregister DataLoader workers": "a detail of stopping",
     "Skipping dataset %d of seed %d": "logged in another process; training goes on without it",
     "Could not read CPU model": "only a record of the computer",
