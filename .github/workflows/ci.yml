@@ -60,7 +60,7 @@ jobs:
       - name: Shellcheck the CI scripts
         run: shellcheck .github/scripts/*.sh
       - name: Test the CI scripts
-        run: .github/scripts/test-ci-changes.sh && .github/scripts/test-run-together.sh && python3 .github/scripts/test-check-ai-flags.py && python3 .github/scripts/test-docs-parity.py
+        run: .github/scripts/test-ci-changes.sh && .github/scripts/test-run-together.sh && python3 .github/scripts/test-check-ai-flags.py && python3 .github/scripts/test-docs-parity.py && python3 .github/scripts/test-check-links.py
       - name: AI-written documentation is marked
         run: python3 .github/scripts/check-ai-flags.py
       - name: The two packages describe their arguments alike

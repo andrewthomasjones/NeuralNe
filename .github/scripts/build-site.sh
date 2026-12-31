@@ -6,12 +6,12 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 rm -rf docs docs-python
-(cd python && uv run --frozen --group docs python ../.github/scripts/python-docs.py ../docs-python) &
+(cd python && exec uv run --frozen --group docs python ../.github/scripts/python-docs.py ../docs-python) &
 python=$!
 # pkgdown makes a page of every Markdown file in the top folder, and has no list of files to leave out:
 # so it gets a copy without AGENTS.md, which is for people working on the code.
 copy=.cache/site-source
-trap 'kill "$python" 2>/dev/null && wait "$python"; rm -rf docs-python "$copy"' EXIT
+trap '{ kill "$python" && wait "$python"; } 2>/dev/null || true; rm -rf docs-python "$copy"' EXIT
 rm -rf "$copy" && mkdir -p "$copy"
 git ls-files -z --cached --others --exclude-standard -- . ':!AGENTS.md' ':!paper' ':!python' \
   | while IFS= read -r -d '' file; do if [[ -e "$file" ]]; then printf '%s\0' "$file"; fi; done \

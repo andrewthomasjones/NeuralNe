@@ -5,7 +5,8 @@ Descriptions that differ only in how each language writes things (`NULL` or None
 as the same. Others may differ on purpose: each such pair is recorded in .github/docs-parity.json, by
 a digest of both texts. This fails when a text of a recorded pair changes or a new pair differs: change
 the other package's text too, or, if they should differ, record it with --accept. It also fails when Python
-has an argument that R describes, and says nothing about it (for R, `R CMD check` sees to that).
+has an argument that R describes, and says nothing about it (for R, `R CMD check` sees to that), and when
+a recorded argument is no longer found.
 
 A test in R compares the names and the defaults (tests/testthat/test-estimate.R).
 
@@ -126,11 +127,16 @@ def main(arguments):
         print("docs-parity: described in R and not in Python: " + "; ".join(missing))
         return 1
     if accept:
-        record.write_text(json.dumps(differ, indent=2) + "\n", encoding="utf-8")
+        # Those that agree are listed too (null), so that one that is no longer found is noticed.
+        pairs = {" ".join(key): differ.get(" ".join(key)) for key in shared}
+        record.write_text(json.dumps(pairs, indent=2) + "\n", encoding="utf-8")
         print(f"docs-parity: recorded {len(differ)} pair(s) that differ")
         return 0
     known = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
-    problems = 0
+    lost = sorted(known.keys() - {" ".join(key) for key in shared})
+    for name in lost:
+        print(f"docs-parity: {name.replace(' ', '(), `')}`: no longer found in both; if it was removed, use --accept")
+    problems = len(lost)
     for key in shared:
         name = " ".join(key)
         if name not in differ or known.get(name) == differ[name]:

@@ -301,9 +301,9 @@ are what a contributor waits for, and the habits carry to private projects. Work
   PR that changes what is on it, and weekly. It is not published: that needs Andrew's yes.
 - **R's and Python's help agree**: `docs-parity.py` fails when the description of an argument that both
   have changes in one only. Change the other too, or record the difference with `--accept`.
-- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI but that job, for
-  README.md, and the website build: the git hooks ran its checks. A docs-only push to a PR whose last
-  push passed repeats no code steps (`.github/scripts/ci-changes.sh`).
+- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI but the
+  end-to-end job, for README.md, and the website build: the git hooks ran its checks. A docs-only push
+  to a PR whose last push passed repeats no code steps (`.github/scripts/ci-changes.sh`).
 - A push to `main` runs no CI, since the PR's run already tested the merge result (an R package's
   only refreshes the package cache); the weekly run checks `main`.
 - `concurrency` cancels a PR's superseded runs only; runs on `main` are never cancelled.

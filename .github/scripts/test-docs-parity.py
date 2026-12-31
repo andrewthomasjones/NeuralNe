@@ -22,6 +22,7 @@ WHOLE = [
     ("the same as another, in both", R.format("A disk.") + OTHER,
      PYTHON.format("A disk.") + "\n\n" + PYTHON.format("As for `read_it`.").replace("def read_it", "def other"),
      0, "2 shared arguments, 0 that differ"),
+    ("no longer read", R.format("A path.").replace("read_it", "other"), BOTH, 1, "read_it(), `x`: no longer found"),
     ("not described in Python", R.format("A disk."), "def read_it(x):\n    \"\"\"Title.\"\"\"\n", 1, "not in Python: read_it(), `x`"),
 ]
 
@@ -53,6 +54,7 @@ def main():
         ("changed in Python", "A file.", "A folder.", [], 1, "changed in Python\n"),
         ("changed in both", "A disk.", "A folder.", [], 1, "changed in both\n"),
         ("made the same", "A disk.", "A disk.", [], 0, "0 that differ"),
+        ("the same, recorded", "A disk.", "A disk.", ["--accept"], 0, "recorded 0"),
     ]
     failed = 0
     with tempfile.TemporaryDirectory() as root:
