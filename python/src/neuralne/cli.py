@@ -344,7 +344,8 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     data.add_argument("--missing-range", nargs=2, type=float, metavar=("LOW", "HIGH"),
                       help="rates of missing genotypes to train over")  # fmt: skip
     data.add_argument("--linkage", type=_linkage,
-                      help="unlinked, chromosomes (20 or 8-30) or a map file")  # fmt: skip
+                      help="unlinked, chromosomes (20 or 8-30), or a file with the columns "
+                      "locus, chromosome and, if known, position in cM")  # fmt: skip
     data.add_argument("--prior", nargs=2, type=float, metavar=("LOW", "HIGH"),
                       help="smallest and largest Ne considered")  # fmt: skip
     data.add_argument("--maf", type=float, help="leave out loci with a rarer allele below this")

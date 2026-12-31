@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from neuralne.events import WorkerStoppedError
 from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
 from neuralne.settings import check_seed
+from neuralne.simulate import SimulationError
 from neuralne.train import CoreBudget
 from neuralne.train.data import VALIDATION_SEED
 from neuralne.train.fit import CALIBRATION_SEED
@@ -316,6 +318,136 @@ def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, opt
     too_few = neuralne.simulate_pop(60, 4, 20, path=tmp_path / "c").path
     with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
         neuralne.estimate_ne(too_few, model=model, cores=1)
+
+
+def test_datasets_that_cannot_be_simulated_are_left_out_with_a_warning(
+    options, tmp_path, monkeypatch
+):
+    """Regression: one such dataset stopped check_data(), while training left it out silently."""
+    data = neuralne.simulate_pop(80, 10, 24, seed=5, path=tmp_path / "a.gen")
+    file = tmp_path / "map.csv"
+    rows = [f"{locus},{i + 1}" for i, locus in enumerate(data.loci)]
+    file.write_text("\n".join(["locus,chromosome", *rows]))
+    asked = {"linkage": file, "prior": (2, 5)}
+
+    def skipped(call):
+        with pytest.warns(neuralne.NeWarning) as raised:
+            made = call()
+        (warning,) = [w.message for w in raised if w.message.code == "simulations_skipped"]
+        found = re.search(r"could not simulate (\d+) of (\d+) datasets", str(warning))
+        return made, int(found[1]), int(found[2])
+
+    table, missing, n = skipped(lambda: neuralne.check_data(data.path, **asked, n=40))
+    assert 0 < missing < n == 40
+    # Quantiles of those left, so finite.
+    assert np.isfinite(table[["q01", "q99"]].to_numpy(float)).all()
+    train = {"training": options, "max_sims": 16, "cache_dir": tmp_path, "cores": 1}
+    _, missing, n = skipped(lambda: neuralne.train_ne_model(data.path, **asked, **train))
+    assert 0 < missing < n == QUICK["n_validation"] + QUICK["n_calibration"]
+
+    def never(*_):
+        raise SimulationError("none passed")
+
+    monkeypatch.setattr("neuralne.datacheck.simulate_indexed", never)
+    with pytest.raises(RuntimeError, match="none passed"):
+        neuralne.check_data(data.path, **asked, n=3)
+
+
+@pytest.fixture(scope="module")
+def mapped(options, tmp_path_factory):
+    """Data, the map of their loci, and an estimate with the model trained on it.
+
+    The map is in another order than the data and irregular, and one locus in the middle does not
+    vary, so that a place given to the wrong locus shows.
+    """
+    folder = tmp_path_factory.mktemp("map")
+    whole = neuralne.simulate_pop(80, 10, 24, linkage=3, seed=5, path=folder / "all.gen")
+    (counts,) = to_counts(read_genepop(whole.path))
+    counts[:, 11] = 2
+    path = neuralne.io.write_genepop(folder / "a.gen", neuralne.io.from_counts([counts]))
+    data = neuralne.read_genepop(path)
+    rng = np.random.default_rng(8)
+    place = rng.choice([0, 0, 0, 1, 1, 2], 24), rng.uniform(0, 90, 24).round(2)
+    rows = [f"{data.loci[j]},{'XYZ'[place[0][j]]},{place[1][j]}" for j in rng.permutation(24)]
+    file = folder / "map.csv"
+    file.write_text("\n".join(["locus,chromosome,position", *rows]))
+    asked = {"linkage": file, "training": options, "max_sims": 16, "cache_dir": folder, "cores": 1}
+    (estimate,) = neuralne.estimate_ne(path, **asked)
+    return data, file, estimate, asked, place
+
+
+def test_an_estimate_on_a_linkage_map(mapped):
+    data, file, estimate, asked, (chromosome, position) = mapped
+    model = estimate.model
+    assert (model.settings["linkage"], model.settings["founders"]) == ("map", "coalescent")
+    samples = to_counts(read_genepop(data.path))
+    direct = NPEEstimator.from_registry(model.directory)
+    right = direct.estimate(samples, locus_map=(chromosome, position / 100)).raw["means_log10"]
+    assert estimate.posterior["means"] == pytest.approx(right, rel=1e-6)
+    shifted = np.roll(chromosome, 1), np.roll(position, 1) / 100
+    wrong = direct.estimate(samples, locus_map=shifted).raw["means_log10"]
+    assert wrong != pytest.approx(right, rel=1e-6)
+    # It is trained on the map of the loci it sees.
+    seen = np.arange(24) != 11
+    assert estimate.dropped_loci == (data.loci[11],)
+    order = np.lexsort((position[seen], chromosome[seen]))
+    simulator = model.meta["simulator"]
+    assert simulator["map_chromosome"] == chromosome[seen][order].tolist()
+    assert simulator["map_position"] == pytest.approx(position[seen][order] / 100)
+    (again,) = neuralne.estimate_ne(data.path, **asked)
+    assert again.model.reused and again.estimate == estimate.estimate
+    (given,) = neuralne.estimate_ne(data.path, model=model, linkage=file, cores=1)
+    assert given.estimate == estimate.estimate
+
+
+def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
+    data, file, estimate, asked, _ = mapped
+
+    def kept_for(linkage):
+        (dataset,) = api.load_datasets(data.path)
+        settings = api.ModelSettings(linkage=linkage, max_sims=16)
+        plan = api.plan_model(dataset, settings, asked["training"])
+        request = api.describe_request(plan, asked["training"], 3600, 0)
+        return api.find_model(asked["cache_dir"], request)
+
+    for linkage in ("unlinked", 3, (2, 5)):
+        with pytest.raises(ValueError, match=r"^a.gen: the model was trained on a linkage map: "):
+            neuralne.estimate_ne(data.path, model=estimate.model, linkage=linkage, cores=1)
+    other = tmp_path / "map.csv"
+    text = file.read_text()
+    lines = text.splitlines()
+    without = "\n".join(line.rpartition(",")[0] for line in lines)
+    moved = "\n".join([*lines[:-1], lines[-1].rpartition(",")[0] + ",95"])
+    for changed in (moved, text.replace(",Z,", ",Y,"), without):
+        assert changed != text
+        other.write_text(changed)
+        with pytest.raises(ValueError, match="was trained on another linkage map than"):
+            neuralne.estimate_ne(data.path, model=estimate.model, linkage=other, cores=1)
+        assert kept_for(other) is None
+    assert kept_for(file).directory == estimate.model.directory
+    other.write_text("\n".join(lines[:-1]))
+    for asked_for in ({"model": estimate.model}, {"training": asked["training"]}):
+        with pytest.raises(ValueError, match="1 of 24 loci are not in"):
+            neuralne.estimate_ne(data.path, linkage=other, cores=1, **asked_for)
+    with pytest.raises(ValueError, match="1 of 24 loci are not in"):
+        neuralne.check_data(data.path, linkage=other, n=5)
+
+
+def test_the_check_simulates_on_the_map(tmp_path):
+    """Loci close together are inherited together, which shows in the simulations' r2."""
+    data = neuralne.simulate_pop(60, 40, 40, seed=5, path=tmp_path / "a.gen")
+    middle = []
+    for name, place in (
+        ("apart", lambda j: (j % 10, 25 * (j // 10))),
+        ("together", lambda j: (1, j / 4)),
+    ):
+        rows = ["{},c{},{}".format(locus, *place(j)) for j, locus in enumerate(data.loci)]
+        file = tmp_path / f"{name}.csv"
+        file.write_text("\n".join(["locus,chromosome,position", *rows]))
+        table = neuralne.check_data(data.path, linkage=file, prior=(30, 200), n=40)
+        middle.append(table.set_index("statistic").loc["r2[1]", "q50"])
+    apart, together = middle
+    assert together > 2 * apart
 
 
 def test_saved_mixture_weights_add_up_to_one():

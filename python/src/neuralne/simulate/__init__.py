@@ -10,6 +10,7 @@ from neuralne.simulate.wright_fisher import (
     simulate_batch,
     simulate_dataset,
     simulate_indexed,
+    warn_skipped,
 )
 
 __all__ = [
@@ -23,4 +24,5 @@ __all__ = [
     "simulate_batch",
     "simulate_dataset",
     "simulate_indexed",
+    "warn_skipped",
 ]

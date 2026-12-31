@@ -104,6 +104,9 @@ LINKED_FIRST_PASS_RATE = 0.25  # first-chunk guess for linked loci (about the MA
 SAMPLING_PLANS = ("I", "II")  # the temporal methods' sampling plans (module docstring)
 
 
+MAP_BUDGET = 5  # times max_loci_factor, for loci on a known map
+
+
 class SimulationError(RuntimeError):
     """Raised when a dataset cannot reach the requested number of passing loci."""
 
@@ -1069,7 +1072,8 @@ def simulate_dataset(
     )
     per_transition = transition_ne(pedigree)
 
-    budget = config.max_loci_factor * design.n_loci
+    # On a map a chromosome with few loci can need many times more candidates than the rest.
+    budget = config.max_loci_factor * design.n_loci * (MAP_BUDGET if config.has_map else 1)
     kept: list[list[np.ndarray]] = [[] for _ in range(design.n_samples)]
     n_kept = n_simulated = 0
     # Linked chunks cannot be topped up (each retry is a new genome and, with coalescent
@@ -1078,6 +1082,7 @@ def simulate_dataset(
     if config.has_map:
         map_counts = np.bincount(config.map_chromosome, minlength=config.chromosomes)
         map_rates = np.full(len(map_counts), LINKED_FIRST_PASS_RATE)
+        per_locus = 0
     while n_kept < design.n_loci:
         if n_simulated >= budget:
             raise SimulationError(
@@ -1090,7 +1095,9 @@ def simulate_dataset(
         if config.has_map:
             # Every chromosome must reach its own count, so size from the worst one; each
             # data locus spawns the same number of candidates, so the chunk is a multiple of L.
-            per_locus = _candidates_per_locus(map_counts, map_rates)
+            # At most twice as many each time: one chromosome can fall short by bad luck.
+            wanted = _candidates_per_locus(map_counts, map_rates)
+            per_locus = min(wanted, 2 * per_locus) if per_locus else wanted
             chunk = min(per_locus, (budget - n_simulated) // design.n_loci) * design.n_loci
         if config.chromosomes and chunk < design.n_loci:
             # A linked chunk this small can never hold L passing loci: fail now rather than
@@ -1188,7 +1195,9 @@ def _candidates_per_locus(counts: np.ndarray, rates: np.ndarray) -> int:
 def _chosen_on_map(
     mask: np.ndarray, linkage: LinkageMap, counts: np.ndarray, rng: np.random.Generator
 ) -> tuple[np.ndarray | None, np.ndarray]:
-    """Passing candidates to keep: the data's number on each chromosome, at random.
+    """Passing candidates to keep: the data's number on each chromosome.
+
+    With positions, the closest to each data locus (`_closest_passing`); without, at random.
 
     Args:
         mask: (candidates,) loci passing the filters.
@@ -1206,11 +1215,63 @@ def _chosen_on_map(
     rates = np.maximum(passing_counts / np.maximum(candidates, 1), 1e-9)
     if (passing_counts < counts).any():
         return None, rates
+    if linkage.near is not None:
+        return rng.permutation(_closest_passing(mask, linkage, rng)), rates
     chosen = [
         rng.choice(np.flatnonzero(mask & (linkage.chromosome == c)), n_c, replace=False)
         for c, n_c in enumerate(counts)
     ]
     return rng.permutation(np.concatenate(chosen)), rates
+
+
+def _closest_passing(mask: np.ndarray, linkage: LinkageMap, rng: np.random.Generator) -> np.ndarray:
+    """The passing candidate closest to each data locus, none used twice.
+
+    As Quinto-Cortés et al. (2018) match simulated sites to those of a SNP array: the frequency
+    filter first, then the closest of the sites that pass. A program based on theirs
+    (github.com/agladstein/SimPrily) uses no site twice either. Ours differs from theirs in that:
+
+    - the filter is the one on the samples' own frequencies, not a cut-off in a discovery panel;
+    - distances are genetic, not physical;
+    - candidates lie only around the data loci (`place_on_map`), not all along a region, so a locus
+      with none that passes takes one of a neighbour's;
+    - when too few pass, more candidates are drawn for the same pedigree, not a new simulation;
+    - loci with a passing candidate of their own go first, and the rest follow at random (the
+      paper gives no order; the program goes along the chromosome).
+
+    Args:
+        mask: (candidates,) loci passing the filters, enough of them on every chromosome.
+        linkage: The candidates' map, with the data loci they were placed around.
+        rng: Random generator.
+
+    Returns:
+        (data loci,) indices of candidates, all different.
+    """
+    n_loci = len(linkage.near)
+    own = mask.reshape(n_loci, -1)
+    per_locus = own.shape[1]
+    distance = np.abs(linkage.position.reshape(n_loci, -1) - linkage.near[:, None])
+    chosen = np.argmin(np.where(own, distance, np.inf), axis=1) + np.arange(n_loci) * per_locus
+    without = np.flatnonzero(~own.any(axis=1))
+    free = mask.copy()
+    free[np.delete(chosen, without)] = False
+    for locus in rng.permutation(without):
+        left = np.flatnonzero(free & (linkage.chromosome == linkage.chromosome[locus * per_locus]))
+        chosen[locus] = left[np.argmin(np.abs(linkage.position[left] - linkage.near[locus]))]
+        free[chosen[locus]] = False
+    return chosen
+
+
+def warn_skipped(skipped: int, n: int) -> None:
+    """Warn that some datasets could not be simulated.
+
+    Args:
+        skipped: How many.
+        n: Of how many.
+    """
+    if skipped:
+        logger.warning("Could not simulate %d of %d datasets: too few loci pass the filters",
+                       skipped, n)  # fmt: skip
 
 
 def simulate_batch(

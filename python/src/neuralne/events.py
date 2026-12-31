@@ -127,8 +127,6 @@ def _dropped(why: str) -> Callable[..., str]:
 
 # Start of the log message: the code, and the user's version of the message from its values.
 WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
-    "%d of %d loci are not in %s": ("loci_not_in_map", lambda n, total, path: (
-        f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped(
         "with no variation, or with a rarer allele below the frequency filter")),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),
@@ -138,6 +136,9 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
     "Missing-call rate %.3f is outside": ("missing_rate_outside_model", lambda rate, _: (
         f"{rate:.1%} of genotypes are missing, too far from the rate the model was trained for: "
         "train a model for these data")),
+    "Could not simulate %d of %d": ("simulations_skipped", lambda skipped, n: (
+        f"could not simulate {skipped} of {n} datasets, most of them with a small Ne, as too few "
+        "of their loci varied enough: they were left out")),
     "Training waited for simulations": ("slow_simulation", lambda percent, *_: (
         f"training waited for simulations {percent:.0f}% of the time: more cores, or a number for "
         "max_sims, would make it faster")),
@@ -166,6 +167,7 @@ IGNORED = {
     "%d missing genotype(s): the model was": "_estimate says it, unless they are very few",
     "Simulated %d loci to keep": "for one dataset of many; slow_simulation says if it matters",
     "Every locus has at most two alleles": "load_datasets stops at such data",
+    "%d of %d loci are not in %s": "not used by the public functions",
     "No git commit available": "installed copies have none",
     "Training from a checkout with": "for research runs from a checkout",
     "%d chromosomes is outside": "for networks the public functions don't train",

@@ -25,5 +25,13 @@
 * Microsatellite data in which no locus varies get an error that says so.
 * Files from `write_genepop()`, and the example file, can be read by graph4lg, which took each genotype for that of the
   next locus. They now hold `name, 0101`, not `name , 0101`. Names of individuals that contain a space still confuse it.
+* `linkage` in `estimate_ne()`, `train_ne_model()` and `check_data()` takes a linkage map and uses it in full: each
+  locus's chromosome and, if the file has them, positions in cM. Before, the file only gave the number of chromosomes;
+  for that, give the number. It is an error if a locus of the data is not in the map or not placed on a chromosome
+  (none given, `NA` or 0), or if a position is above 1000 cM, as base pairs would be. The warning
+  `NeuralNe_warning_loci_not_in_map` is gone.
+* Datasets that can't be simulated, as too few of their loci vary, are left out of `check_data()`, which used to stop,
+  and of training, with the warning `NeuralNe_warning_simulations_skipped`. It happens with linked loci (a linkage
+  map, or with a high `maf` also a number of chromosomes) when `prior` allows a very small Ne.
 * Two sessions that train the same model at the same time no longer damage it.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

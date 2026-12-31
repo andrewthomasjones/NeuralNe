@@ -25,7 +25,6 @@
 #'   missing genotypes
 #' - `NeuralNe_warning_loci_dropped`: loci were left out, as they don't vary or
 #'   have a rare allele below the filter
-#' - `NeuralNe_warning_loci_not_in_map`: some loci are not in the linkage map
 #' - `NeuralNe_warning_marker_tag_ignored`: the file's tag and `markers` disagree
 #'   about what the loci are
 #' - `NeuralNe_warning_missing_rate_outside_model`: more or fewer genotypes are
@@ -36,6 +35,8 @@
 #'   change between samples
 #' - `NeuralNe_warning_posterior_cut_at_prior`: part of the posterior lay outside
 #'   the prior's limits
+#' - `NeuralNe_warning_simulations_skipped`: some datasets could not be
+#'   simulated, and were left out
 #' - `NeuralNe_warning_slow_simulation`: training had to wait for simulations
 #' - `NeuralNe_warning_training_cut_short`: training reached a limit before its
 #'   loss levelled off
