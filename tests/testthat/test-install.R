@@ -200,20 +200,30 @@ test_that("removing old installs is said, unless NeuralNe is to be quiet", {
   withr::local_options(NeuralNe.verbose = TRUE)
   expect_message(remove_old_installs(home), "Removing 1 old install of the Python package")
   fake_install(home, "ne-3", days_old = 3.0)
-  withr::local_options(NeuralNe.verbose = FALSE)
-  expect_no_message(remove_old_installs(home))
+  expect_no_message(remove_old_installs(home, verbose = FALSE))
   expect_setequal(list.files(home), c("current.txt", "ne-1"))
 })
 
-test_that("an install is told from the user's own Python, also once it was replaced", {
+test_that("Python starts from an install without its mark, which is written again", {
   home <- local_home()
-  replaced <- fake_install(home, "ne-1")
-  fake_install(home, "ne-2", current = TRUE)
-  expect_identical(install_of(python_in(replaced)), replaced)
-  expect_null(install_of(file.path(home, "bin", "python3")))
-  expect_null(install_of("python"))
-  file.remove(file.path(replaced, "used"))
-  expect_null(install_of(python_in(replaced)))
+  local_stand_in()
+  rscript <- getOption("NeuralNe.python")
+  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  local_mocked_bindings(python_command = function(python, ours) c(rscript, "--vanilla", script))
+  # As in the default home on Windows, whose path holds other slashes than R writes.
+  if (on_windows()) home <- normalizePath(home, winslash = "\\")
+  withr::local_options(NeuralNe.python = NULL, NeuralNe.python_home = home)
+  mark <- file.path(fake_install(home, "ne-1", current = TRUE), "used")
+  file.remove(mark)
+  expect_type(call_python("echo", list(x = 1L)), "list")
+  expect_true(file.exists(mark))
+})
+
+test_that("each step of an install marks it as in use", {
+  folder <- fake_install(local_home(), "ne-1", days_old = 3.0)
+  local_mocked_bindings(uv_run_tool = function(...) character(), .package = "reticulate")
+  run_uv("--version", folder, NULL)
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(file.path(folder, "used")), units = "hours")), 1.0)
 })
 
 test_that("an install that can't be removed whole keeps its mark, to be tried again", {

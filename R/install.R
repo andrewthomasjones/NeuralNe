@@ -212,7 +212,7 @@ install <- function(
   }
   done <- TRUE
   unlink(file.path(folder, "downloads"), recursive = TRUE)
-  remove_old_installs(home)
+  remove_old_installs(home, verbose)
   if (verbose) cli::cli_progress_done()
   return(python)
 }
@@ -311,7 +311,7 @@ mark_used <- function(folder) {
 # take days. `folder` is the install it started with: another session may have made a new one since.
 while_in_use <- function(folder, on_wait = NULL) {
   if (is.null(folder)) {
-    return(on_wait) # the user's own Python, which is never removed
+    return(on_wait) # the user's own Python
   }
   last <- new.env()
   last$marked <- Sys.time()
@@ -327,7 +327,7 @@ while_in_use <- function(folder, on_wait = NULL) {
 
 # Remove installs that were replaced or cut short, unless a session may still be using one. The
 # user chooses the home, which may hold other things: only a folder with our name and mark is ours.
-remove_old_installs <- function(home) {
+remove_old_installs <- function(home, verbose = getOption("NeuralNe.verbose", TRUE)) {
   folders <- list.files(home, pattern = "^ne-[0-9a-f]+$", full.names = TRUE)
   # Not those of another user, which would be tried in vain each time Python starts, nor links, which
   # may lead anywhere.
@@ -336,7 +336,7 @@ remove_old_installs <- function(home) {
   used <- file.mtime(file.path(folders, "used"))
   old <- difftime(Sys.time(), used, units = "days") > in_use_days
   old <- folders[old & basename(folders) != basename(current_install(home))]
-  if (length(old) > 0L && isTRUE(getOption("NeuralNe.verbose", TRUE))) {
+  if (length(old) > 0L && isTRUE(verbose)) {
     cli::cli_inform("Removing {length(old)} old install{?s} of the Python package, to free disk space.")
   }
   for (folder in old) {
