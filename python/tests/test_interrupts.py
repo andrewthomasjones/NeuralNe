@@ -28,6 +28,7 @@ def leave_or_stop(lock, *error):
     return leave(lock, *error)
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # ignored in a shell's background
     threading.Condition.__exit__ = leave_or_stop
     stream = SimulationStream(SamplingDesign((10,), 20), seed=0, batch_size=4, n_batches=50)
     try:
@@ -52,12 +53,26 @@ def test_an_interrupt_that_leaves_a_queue_locked_still_stops_the_run(tmp_path, m
 
 def test_interrupts_are_held_and_then_delivered():
     steps = []
-    before = signal.getsignal(signal.SIGINT)
-    with pytest.raises(KeyboardInterrupt), _interrupts_held():
-        signal.raise_signal(signal.SIGINT)
-        steps.append("done")
-    assert steps == ["done"]
-    assert signal.getsignal(signal.SIGINT) is before
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt), _interrupts_held():
+            signal.raise_signal(signal.SIGINT)
+            steps.append("done")
+        assert steps == ["done"]
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_an_interrupt_that_is_ignored_stays_ignored():
+    """As in a job that a shell runs in the background."""
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        with _interrupts_held():
+            signal.raise_signal(signal.SIGINT)
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)
 
 
 def test_nothing_is_held_in_another_thread():
@@ -84,6 +99,7 @@ class Cleared:
         os.kill(os.getpid(), getattr(signal, sys.argv[2]))
         sum(range(1000))  # Python sees to the signal here
 
+signal.signal(getattr(signal, sys.argv[2]), signal.SIG_DFL)  # ignored in a shell's background
 remote.interrupt_when_stopped()
 event = Progress("a", population=None, number=1, count=1, stage="simulating", done=0)
 show = {"cli": cli, "remote": remote}[sys.argv[1]]._show_progress
