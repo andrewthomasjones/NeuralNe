@@ -33,6 +33,7 @@ neuralne = "neuralne.cli:main"
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "pytest-xdist", "ruff"]
+docs = ["pdoc>=16"]  # not installed by default
 release = ["twine"]  # not installed by default
 
 [build-system]

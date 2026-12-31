@@ -297,9 +297,13 @@ are what a contributor waits for, and the habits carry to private projects. Work
   and README.md's code, where the only tests that may be skipped are those not meant for the system.
   It runs on Linux for a PR that changes the code of either half, R's tests, the example data or
   README.md, or is labelled `end-to-end`, and on all three systems weekly and before a release.
-- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI but that job, for
-  README.md: the git hooks ran its checks. A docs-only push to a PR whose last push passed repeats no code steps
-  (`.github/scripts/ci-changes.sh`).
+- **The website** (pkgdown, with the Python package's pages under `python/`) is built by `site.yml` for a
+  PR that changes what is on it, and weekly. It is not published: that needs Andrew's yes.
+- **R's and Python's help agree**: `docs-parity.py` fails when the description of an argument that both
+  have changes in one only. Change the other too, or record the difference with `--accept`.
+- A docs-only PR (Markdown, `literature/`, `.claude/`, `dev/reviews/`) runs no CI but the
+  end-to-end job, for README.md, and the website build: the git hooks ran its checks. A docs-only push
+  to a PR whose last push passed repeats no code steps (`.github/scripts/ci-changes.sh`).
 - A push to `main` runs no CI, since the PR's run already tested the merge result (an R package's
   only refreshes the package cache); the weekly run checks `main`.
 - `concurrency` cancels a PR's superseded runs only; runs on `main` are never cancelled.
@@ -370,6 +374,8 @@ Rscript -e 'pkgload::load_all(attach_testthat = FALSE); lintr::lint_package()'  
 Rscript -e 'devtools::check()'               # R CMD check
 Rscript -e 'covr::package_coverage()'        # coverage
 .github/scripts/check-ai-flags.py            # AI-written documentation still to check (0 before release)
+.github/scripts/docs-parity.py               # R's and Python's help agree (--accept records a difference)
+.github/scripts/build-site.sh                # the website, in docs/ (needs pandoc and uv), about 1.5 minutes
 (cd python && uv sync)                       # the Python environment (also first, in every new worktree)
 (cd python && uv run --frozen ruff check . && uv run --frozen ruff format --check .)
 (cd python && uv run --frozen pytest --cov)  # Python tests and coverage (faster: OMP_NUM_THREADS=1 and -n 4)

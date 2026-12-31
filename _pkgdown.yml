@@ -1,0 +1,50 @@
+# The website: .github/scripts/build-site.sh builds it in docs/. It is not published yet.
+template:
+  bootstrap: 5
+
+navbar:
+  structure:
+    left: [intro, reference, articles, python, news]
+    right: [search, github]
+  components:
+    python:
+      text: Python
+      href: python/index.html
+
+articles:
+  - title: Articles
+    navbar: ~
+    contents:
+      - samples-over-time
+      - linkage
+      - checks
+
+reference:
+  - title: Estimate Ne
+    contents:
+      - estimate_ne
+      - train_control
+      - ne_estimates
+      - summary.ne_estimates
+      - plot.ne_estimates
+  - title: Samples
+    contents:
+      - read_genepop
+      - write_genepop
+      - simulate_pop
+  - title: Models and checks
+    contents:
+      - train_ne_model
+      - load_ne_model
+      - plot.ne_model
+      - diagnostics
+      - check_data
+  - title: Installation and cache
+    contents:
+      - install_neuralne
+      - neuralne_sitrep
+      - ne_cache_dir
+      - ne_cache
+  - title: Warnings and errors
+    contents:
+      - NeuralNe_conditions

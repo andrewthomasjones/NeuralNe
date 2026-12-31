@@ -29,3 +29,6 @@
 ^CONTRIBUTING\.md$
 ^CODE_OF_CONDUCT\.md$
 ^\.git$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$

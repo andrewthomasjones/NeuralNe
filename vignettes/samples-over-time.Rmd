@@ -1,0 +1,26 @@
+---
+title: "Samples taken over time"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Samples taken over time}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+> **AI-written draft, awaiting review.**
+
+## The data
+
+*To be written.*
+
+## How the samples were taken
+
+*To be written.*
+
+## Estimate Ne
+
+*To be written.*
+
+## Read the result
+
+*To be written.*

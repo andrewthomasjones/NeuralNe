@@ -1,0 +1,22 @@
+---
+title: "Linked loci and linkage maps"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Linked loci and linkage maps}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+> **AI-written draft, awaiting review.**
+
+## A number of chromosomes
+
+*To be written.*
+
+## A linkage map
+
+*To be written.*
+
+## Estimate Ne
+
+*To be written.*

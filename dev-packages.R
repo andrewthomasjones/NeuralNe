@@ -3,4 +3,5 @@
 # testthat and withr through DESCRIPTION.
 library(covr)
 library(devtools)
+library(pkgdown)
 library(roxygen2)

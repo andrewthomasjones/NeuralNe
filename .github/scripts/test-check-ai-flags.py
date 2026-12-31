@@ -30,13 +30,20 @@ CASES = [
     ("Python: stray tag", "python/src/a.py", f"x = 1\n{TAG}y = 2\n", 2, 0),
     ("Python: empty file", "python/src/a.py", "", None, 0),
 ]
+# (what, file, text, what is said)
+PAGES = [
+    ("README: flagged", "README.md", f"# A\n\n> **{SAYS}**\n", "1 AI-written page(s)"),
+    ("README: checked", "README.md", "# A\n", "0 AI-written page(s)"),
+    ("vignette: two sections empty", "vignettes/a.Rmd", "## A\n\n*To be written.*\n\n## B\n\n*To be written.*\n", "2 section(s)"),
+    ("vignette: written", "vignettes/a.Rmd", "## A\n\nText.\n", "0 section(s)"),
+]
 
 
 def run(file, source):
     """Run the check on a throwaway project holding one file; return its exit status and output."""
     with tempfile.TemporaryDirectory() as root:
         path = Path(root, file)
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8")
         done = subprocess.run([sys.executable, SCRIPT, root], capture_output=True, text=True, check=False)
         return done.returncode, done.stdout + done.stderr
@@ -53,7 +60,13 @@ def main():
         if not good:
             print(f"FAIL: {what}: exit {status}\n{output}")
             failed += 1
-    print(f"test-check-ai-flags: {len(CASES) - failed} of {len(CASES)} cases passed")
+    for what, file, source, said in PAGES:
+        status, output = run(file, source)
+        if status != 0 or said not in output:
+            print(f"FAIL: {what}: exit {status}\n{output}")
+            failed += 1
+    cases = len(CASES) + len(PAGES)
+    print(f"test-check-ai-flags: {cases - failed} of {cases} cases passed")
     return 1 if failed else 0
 
 
