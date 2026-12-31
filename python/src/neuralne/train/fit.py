@@ -508,7 +508,6 @@ def simulated_pool(
     # Simulated in chunks, each saved as it completes, so an interrupted pool resumes at its
     # first missing chunk instead of starting over (a linked pool can take hours).
     parts = path.with_suffix(".parts")
-    parts.mkdir(parents=True, exist_ok=True)
     sim_budget = budget.simulation_only()
     chunk_size = POOL_ROUNDS * max(1, sim_budget.sim_workers)
     batches = []
@@ -536,8 +535,11 @@ def simulated_pool(
         part = parts / f"{first:06d}.pt"
         try:
             save_torch(chunk, part)  # recreates the folder if a run sharing this pool removed it
-        except FileNotFoundError as error:
-            # Removed just now, while saving. Nothing is lost: parts only serve to resume.
+        except OSError as error:
+            # A run that removes the folder while a part is being saved has saved the whole pool
+            # first. Then nothing is lost, since parts only serve to resume.
+            if not path.exists():
+                raise
             logger.warning("Could not save pool part %s: %s", part, error)
         batches += chunk
         logger.info("Simulated pool batches %d-%d of %d", first, len(batches) - 1, n_batches)

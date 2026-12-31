@@ -2,7 +2,10 @@
 
 import contextlib
 import io
+import logging
 import os
+import shutil
+import sys
 import time
 import uuid
 from collections.abc import Iterator
@@ -11,9 +14,11 @@ from typing import Any
 
 import torch
 
+logger = logging.getLogger(__name__)
+
 RENAME_WAITS = (0.05, 0.1, 0.2, 0.5, 1.0)  # seconds
 TURN = "saving"  # the folder that says that someone is saving (`one_at_a_time`)
-TURN_WAIT_S = 10.0  # far longer than saving a model takes
+TURN_LIMIT_S = 10.0  # far longer than saving a model takes
 
 
 class DamagedFileError(ValueError):
@@ -112,8 +117,7 @@ def one_at_a_time(folder: str | Path) -> Iterator[None]:
     """Wait for others that are saving files that belong together in a folder, then hold them off.
 
     The turn is a folder of its own, since making one succeeds for only one process on every system.
-    One that is still there after `TURN_WAIT_S` was left by a process that ended while saving, and
-    is taken over.
+    One older than `TURN_LIMIT_S` was left by a process that ended while saving, and is removed.
 
     Args:
         folder: The folder; it must exist.
@@ -122,21 +126,58 @@ def one_at_a_time(folder: str | Path) -> Iterator[None]:
         None, when it is this process's turn.
     """
     turn = Path(folder) / TURN
-    deadline = time.monotonic() + TURN_WAIT_S
-    while True:
-        try:
-            turn.mkdir()
-        except OSError:  # Windows also refuses while the last one is being removed
-            if time.monotonic() > deadline:
-                break
-            time.sleep(0.05)
-        else:
-            break
+    _take(turn)
     try:
         yield
     finally:
-        with contextlib.suppress(OSError):
-            turn.rmdir()
+        shutil.rmtree(turn, ignore_errors=True)
+
+
+def _take(turn: Path) -> None:
+    """Make the folder that says whose turn it is, once no other process has it.
+
+    Args:
+        turn: The folder.
+
+    Raises:
+        OSError: If it can't be made for another reason.
+    """
+    removed = False
+    deadline = time.monotonic() + TURN_LIMIT_S
+    while True:
+        try:
+            turn.mkdir()
+        except FileExistsError:
+            if _age(turn) > TURN_LIMIT_S:
+                if removed:  # in vain: a finished training matters more than the turn
+                    return
+                logger.warning("Removing %s, left by a run that ended while saving", turn)
+                shutil.rmtree(turn, ignore_errors=True)
+                removed = True
+                continue
+        except PermissionError:
+            # Windows gives it while the last turn is being removed; elsewhere it is final.
+            if sys.platform != "win32" or time.monotonic() > deadline:
+                raise
+        else:
+            return
+        time.sleep(0.05)
+
+
+def _age(folder: Path) -> float:
+    """Seconds since a folder was made or changed, by this computer's clock.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        The age; 0 if it has gone. A time ahead of the clock counts as just as far behind it, so
+        that a wrong clock can't make anyone wait for long.
+    """
+    try:
+        return abs(time.time() - folder.stat().st_mtime)
+    except OSError:
+        return 0.0
 
 
 def save_torch(obj: Any, path: str | Path) -> None:

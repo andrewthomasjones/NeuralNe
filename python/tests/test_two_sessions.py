@@ -1,8 +1,11 @@
 """Two sessions that train at the same time, and so share a cache folder."""
 
 import logging
+import os
 import shutil
+import sys
 import threading
+import time
 
 import pandas as pd
 import pytest
@@ -39,28 +42,78 @@ def saved(folder):
 def test_a_models_weights_and_record_are_of_one_session(tmp_path, monkeypatch):
     """Regression: the record of a long training could end up beside weights of a short one."""
     second = threading.Thread(target=save, args=(tmp_path, 2))
-    save_torch = registry.save_torch
+    save_text = registry.save_text
 
-    def save_then_let_the_other_try(weights, path):
-        save_torch(weights, path)
+    def let_the_other_try_first(record, path):
         if threading.current_thread() is not second:
             second.start()
             second.join(timeout=0.5)
+        save_text(record, path)
 
-    monkeypatch.setattr(registry, "save_torch", save_then_let_the_other_try)
+    monkeypatch.setattr(registry, "save_text", let_the_other_try_first)
     folder = save(tmp_path, 1)
     second.join()
     assert saved(folder) == (2, 2)
     assert sorted(path.name for path in folder.iterdir()) == ["meta.json", "model.pt"]
 
 
-def test_a_session_that_ended_while_saving_holds_up_no_other(tmp_path, monkeypatch):
-    monkeypatch.setattr(files, "TURN_WAIT_S", 0.2)
+@pytest.mark.parametrize("contents", [None, ".DS_Store"])
+def test_a_session_that_ended_while_saving_holds_up_no_other(
+    tmp_path, monkeypatch, caplog, contents
+):
+    monkeypatch.setattr(files, "TURN_LIMIT_S", 0.2)
     folder = save(tmp_path, 1)
     (folder / files.TURN).mkdir()
-    save(tmp_path, 2)
+    if contents:
+        (folder / files.TURN / contents).touch()
+    with caplog.at_level(logging.WARNING):
+        save(tmp_path, 2)
     assert saved(folder) == (2, 2)
     assert not (folder / files.TURN).exists()
+    assert "left by a run that ended while saving" in caplog.text
+
+
+def test_a_turn_that_was_left_is_taken_over_by_one_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "TURN_LIMIT_S", 0.5)
+    (tmp_path / files.TURN).mkdir()
+    inside, most = [], []
+
+    def take_turns():
+        with files.one_at_a_time(tmp_path):
+            inside.append(1)
+            most.append(len(inside))
+            time.sleep(0.4)  # still at it when the other has waited for the limit
+            inside.pop()
+
+    first, later = (threading.Thread(target=take_turns) for _ in range(2))
+    first.start()
+    time.sleep(0.2)
+    later.start()
+    first.join()
+    later.join()
+    assert most == [1, 1]
+
+
+def test_a_turn_that_cannot_be_removed_does_not_stop_a_save(tmp_path, monkeypatch):
+    folder = save(tmp_path, 1)
+    (folder / files.TURN).mkdir()
+    os.utime(folder / files.TURN, (0, 0))
+    monkeypatch.setattr(files.shutil, "rmtree", lambda *_, **__: None)
+    monkeypatch.setattr(files.time, "sleep", lambda _: pytest.fail("waited"))
+    save(tmp_path, 2)
+    assert saved(folder) == (2, 2)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not hasattr(os, "geteuid") or os.geteuid() == 0,
+                    reason="needs a folder that can't be written to")  # fmt: skip
+def test_a_folder_that_cannot_be_written_to_fails_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(files.time, "sleep", lambda _: pytest.fail("waited"))
+    tmp_path.chmod(0o500)
+    try:
+        with pytest.raises(PermissionError), files.one_at_a_time(tmp_path):
+            pass
+    finally:
+        tmp_path.chmod(0o700)
 
 
 def test_a_failed_save_lets_the_next_go_ahead(tmp_path, monkeypatch):
@@ -68,14 +121,16 @@ def test_a_failed_save_lets_the_next_go_ahead(tmp_path, monkeypatch):
         patch.setattr(registry, "save_text", lambda *_: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             save(tmp_path, 1)
-    monkeypatch.setattr(files, "TURN_WAIT_S", 5)
     waits = []
     monkeypatch.setattr(files.time, "sleep", waits.append)
     assert saved(save(tmp_path, 2)) == (2, 2)
     assert waits == []
 
 
-def test_simulations_go_on_when_another_session_removes_the_parts(tmp_path, monkeypatch, caplog):
+@pytest.mark.parametrize("error", [None, FileExistsError, PermissionError])
+def test_simulations_go_on_when_another_session_removes_the_parts(
+    tmp_path, monkeypatch, caplog, error
+):
     """Regression: the other session finishes, and removes the folder a part is being saved in."""
     torch_save = torch.save
     removed = []
@@ -85,7 +140,10 @@ def test_simulations_go_on_when_another_session_removes_the_parts(tmp_path, monk
         parts = list(tmp_path.glob("*.parts"))
         if parts and not removed:
             removed.append(parts[0])
+            torch_save([], parts[0].with_suffix(".pt"))  # which it does first
             shutil.rmtree(parts[0])
+            if error:  # as the system may say it instead, by when the folder goes
+                raise error
 
     monkeypatch.setattr(files.torch, "save", removed_meanwhile)
     monkeypatch.setattr(fit, "POOL_ROUNDS", 1)
