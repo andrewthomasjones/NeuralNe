@@ -410,14 +410,21 @@ def test_stopping_leaves_no_process_behind(folder, linkage, line, way, status):
     request.write_text(json.dumps(asked("train_ne_model", **arguments)))
     command = [sys.executable, "-m", "neuralne", "run", request, result, "--stop-with-parent"]
     # In a session of its own, whose number then finds the workers too.
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True,
-                          start_new_session=True) as process:  # fmt: skip
+    with (folder / "long-errors.txt").open("w+") as errors, \
+         subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                          text=True, start_new_session=True,
+                          env=os.environ | {"PYTHONFAULTHANDLER": "1"}) as process:  # fmt: skip
         try:
             while line not in process.stdout.readline():
                 assert process.poll() is None
             process.stdin.close() if way == "caller gone" else process.terminate()
-            assert process.wait(timeout=30) == status
+            try:
+                assert process.wait(timeout=30) == status
+            except subprocess.TimeoutExpired:
+                process.send_signal(signal.SIGABRT)  # Python then writes what it was doing
+                process.wait(timeout=10)
+                errors.seek(0)
+                pytest.fail(f"still running after 30 s:\n{errors.read()}")
             assert _all_gone(process.pid, seconds=10)
         finally:
             with contextlib.suppress(ProcessLookupError, PermissionError):
