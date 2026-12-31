@@ -20,4 +20,6 @@
   is older than NeuralNe is made for.
 * A genepop file that another program damaged on export, by losing homozygous genotypes, is refused or gets a warning.
 * A genotype with one of its two alleles missing (such as `0200`) is read as missing. The file was refused before.
+* The disk space of an install that `install_neuralne()` replaced is freed when NeuralNe is next used, once it has not been
+  in use for a day. A run of more than a day keeps its install.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

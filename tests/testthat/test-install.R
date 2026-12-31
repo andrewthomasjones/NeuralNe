@@ -205,6 +205,49 @@ test_that("a new install must run, and use this package's message format", {
   expect_error(test_install("py", NULL), "libgomp", class = "NeuralNe_error_install")
 })
 
+test_that("starting Python removes old installs, and marks its own as in use", {
+  home <- local_home()
+  local_stand_in()
+  current <- fake_install(home, "ne-1", current = TRUE, days_old = 3.0)
+  fake_install(home, "ne-2", days_old = 3.0)
+  fake_install(home, "ne-3", days_old = 0.5)
+  rscript <- getOption("NeuralNe.python")
+  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  local_mocked_bindings(python_command = function(python, ours) c(rscript, "--vanilla", script))
+
+  # The user's own Python has nothing to do with the installs.
+  call_python("echo", list(x = 1L))
+  expect_true(dir.exists(file.path(home, "ne-2")))
+
+  withr::local_options(NeuralNe.python = NULL)
+  call_python("echo", list(x = 1L))
+  expect_setequal(list.files(home), c("current.txt", "ne-1", "ne-3"))
+  mark <- file.path(current, "used")
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(mark), units = "hours")), 1.0)
+
+  # And again while it runs, once the mark is old enough.
+  local_mocked_bindings(mark_every = 0L)
+  call_python("progress", on_progress = function(event) Sys.setFileTime(mark, Sys.time() - 86400.0))
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(mark), units = "hours")), 1.0)
+})
+
+test_that("a long run keeps the install it started with marked as in use", {
+  home <- local_home()
+  started_with <- fake_install(home, "ne-1", days_old = 0.5)
+  fake_install(home, "ne-2", current = TRUE) # made by another session since
+  age <- function() as.numeric(difftime(Sys.time(), file.mtime(file.path(started_with, "used")), units = "hours"))
+  waits <- 0L
+  wait <- while_in_use(started_with, function() waits <<- waits + 1L)
+  wait()
+  expect_gt(age(), 11.0)
+  local_mocked_bindings(mark_every = 0L)
+  wait()
+  expect_lt(age(), 1.0)
+  expect_identical(waits, 2L)
+  # Nothing to mark for the user's own Python.
+  expect_null(while_in_use(NULL))
+})
+
 test_that("an install that can't be written to is used without a warning", {
   expect_no_warning(mark_used(file.path(local_home(), "not there")))
 })

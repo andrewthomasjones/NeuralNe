@@ -21,9 +21,10 @@ call_python <- function(
   files <- file.path(folder, c(request = "request.json", result = "result.json", log = "log.txt"))
   names(files) <- c("request", "result", "log")
   write_request(name, arguments, files[["request"]])
+  install <- if (is_ours(python)) current_install()
   process <- start_python(python, files, call)
   on.exit(stop_python(process), add = TRUE)
-  given <- listen(process, on_progress, on_wait)
+  given <- listen(process, on_progress, while_in_use(install, on_wait))
 
   if (!file.exists(files[["result"]])) {
     # The result repeats every warning, but there is none.
@@ -118,7 +119,9 @@ python_environment <- function(ours = TRUE, inherited = Sys.getenv(), r_home = R
 start_python <- function(python, files, call = rlang::caller_env()) {
   ours <- is_ours(python)
   if (ours) {
-    mark_used(current_install())
+    folder <- current_install()
+    mark_used(folder)
+    remove_old_installs(dirname(folder))
   }
   command <- python_command(python, ours)
   process <- tryCatch(

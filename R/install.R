@@ -7,8 +7,9 @@ uv_release <- "uv==0.14.0"
 # Installed files go up to 152 characters below an install's folder, and Windows allows 260 in all.
 longest_windows_home <- 88L
 
-# Another R session may still be using an install for this long after it last started Python.
+# An install is left alone for this long after it was last marked as in use. A run marks its own every hour.
 in_use_days <- 1L
+mark_every <- 3600L # seconds
 
 #FIXME_AI
 #' Install the Python package that NeuralNe uses
@@ -305,11 +306,28 @@ mark_used <- function(folder) {
   return(invisible(NULL))
 }
 
+# What to do while waiting for a run: `on_wait`, and keep the mark of its install fresh, as a run can
+# take days. `folder` is the install it started with: another session may have made a new one since.
+while_in_use <- function(folder, on_wait = NULL) {
+  if (is.null(folder)) {
+    return(on_wait) # the user's own Python, which is never removed
+  }
+  marked <- Sys.time()
+  return(function() {
+    if (difftime(Sys.time(), marked, units = "secs") >= mark_every) {
+      mark_used(folder)
+      marked <<- Sys.time()
+    }
+    if (!is.null(on_wait)) on_wait()
+  })
+}
+
 # Remove installs that were replaced or cut short, unless a session may still be using one. The
 # user chooses the home, which may hold other things: only a folder with our name and mark is ours.
 remove_old_installs <- function(home) {
   folders <- list.files(home, pattern = "^ne-[0-9a-f]+$", full.names = TRUE)
-  folders <- folders[file.exists(file.path(folders, "used"))]
+  # Not those of another user, which would be tried in vain each time Python starts.
+  folders <- folders[file.exists(file.path(folders, "used")) & file.access(folders, 2L) == 0L]
   used <- file.mtime(file.path(folders, "used"))
   old <- difftime(Sys.time(), used, units = "days") > in_use_days
   for (folder in folders[old & basename(folders) != basename(current_install(home))]) {
