@@ -533,9 +533,12 @@ def simulated_pool(
         if len(chunk) != stream.n_batches - first:
             raise RuntimeError(f"pool part from batch {first} has {len(chunk)} batches, "
                                f"expected {stream.n_batches - first}")  # fmt: skip
-        # save_torch recreates the folder: a run sharing this pool may have finished and
-        # removed it.
-        save_torch(chunk, parts / f"{first:06d}.pt")
+        part = parts / f"{first:06d}.pt"
+        try:
+            save_torch(chunk, part)  # recreates the folder if a run sharing this pool removed it
+        except FileNotFoundError as error:
+            # Removed just now, while saving. Nothing is lost: parts only serve to resume.
+            logger.warning("Could not save pool part %s: %s", part, error)
         batches += chunk
         logger.info("Simulated pool batches %d-%d of %d", first, len(batches) - 1, n_batches)
     save_torch(batches, path)

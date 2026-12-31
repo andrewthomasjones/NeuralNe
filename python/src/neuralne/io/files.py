@@ -12,6 +12,8 @@ from typing import Any
 import torch
 
 RENAME_WAITS = (0.05, 0.1, 0.2, 0.5, 1.0)  # seconds
+TURN = "saving"  # the folder that says that someone is saving (`one_at_a_time`)
+TURN_WAIT_S = 10.0  # far longer than saving a model takes
 
 
 class DamagedFileError(ValueError):
@@ -103,6 +105,38 @@ def _rename(partial: Path, path: Path) -> None:
         else:
             return
     os.replace(partial, path)
+
+
+@contextlib.contextmanager
+def one_at_a_time(folder: str | Path) -> Iterator[None]:
+    """Wait for others that are saving files that belong together in a folder, then hold them off.
+
+    The turn is a folder of its own, since making one succeeds for only one process on every system.
+    One that is still there after `TURN_WAIT_S` was left by a process that ended while saving, and
+    is taken over.
+
+    Args:
+        folder: The folder; it must exist.
+
+    Yields:
+        None, when it is this process's turn.
+    """
+    turn = Path(folder) / TURN
+    deadline = time.monotonic() + TURN_WAIT_S
+    while True:
+        try:
+            turn.mkdir()
+        except OSError:  # Windows also refuses while the last one is being removed
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        else:
+            break
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            turn.rmdir()
 
 
 def save_torch(obj: Any, path: str | Path) -> None:
