@@ -3,9 +3,9 @@
 Layout: a title line; locus names, one per line or comma-separated on one line; then one block
 per population, each starting with a line "Pop" (any case), holding lines
 "individual name , genotype genotype ...". A genotype is two alleles written with 2 or 3 digits
-each ("0102", "102105"); "0000" (or "000000") is missing. Several input files of real data
-(NeEstimator, ONeSAMP) use this format; ONeSAMP 3.0 needs SNP alleles coded as bases
-(A=01, C=02, G=03, T=04), so SNPs are written as 01/02 (A/C).
+each ("0102", "102105"); "0000" (or "000000") is missing, and so is a genotype with one allele 0
+("0200"). Several input files of real data (NeEstimator, ONeSAMP) use this format; ONeSAMP 3.0
+needs SNP alleles coded as bases (A=01, C=02, G=03, T=04), so SNPs are written as 01/02 (A/C).
 
 Alleles are kept as integer codes (0 = missing), so the same structures carry microsatellites.
 `to_counts` turns biallelic loci into the 0/1/2 matrices the estimators take; a file with any
@@ -58,7 +58,7 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
         line_no: Line number, for error messages.
 
     Returns:
-        The two allele codes (0 = missing).
+        The two allele codes, both 0 if either allele is missing.
 
     Raises:
         ValueError: If the token is not 4 or 6 digits.
