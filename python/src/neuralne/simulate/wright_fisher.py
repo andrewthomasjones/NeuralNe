@@ -1111,8 +1111,7 @@ def simulate_dataset(
         n_simulated += chunk_samples[0].shape[1]
         if config.has_map:
             # Keep the data's number of loci on every chromosome.
-            placed = bool(config.map_position)
-            chosen, map_rates = _chosen_on_map(mask, linkage, map_counts, rng, placed)
+            chosen, map_rates = _chosen_on_map(mask, linkage, map_counts, rng)
             if chosen is None:
                 continue
             kept = [[s[:, chosen]] for s in chunk_samples]
@@ -1194,24 +1193,17 @@ def _candidates_per_locus(counts: np.ndarray, rates: np.ndarray) -> int:
 
 
 def _chosen_on_map(
-    mask: np.ndarray,
-    linkage: LinkageMap,
-    counts: np.ndarray,
-    rng: np.random.Generator,
-    placed: bool = False,
+    mask: np.ndarray, linkage: LinkageMap, counts: np.ndarray, rng: np.random.Generator
 ) -> tuple[np.ndarray | None, np.ndarray]:
     """Passing candidates to keep: the data's number on each chromosome.
 
-    With positions, one of each data locus's own candidates (`place_on_map`), or if none passes the
-    nearest that is left on its chromosome, so that loci lie as far apart as the data's. Without,
-    any on the chromosome, at random.
+    With positions, the closest to each data locus (`_closest_passing`); without, at random.
 
     Args:
         mask: (candidates,) loci passing the filters.
         linkage: The candidates' map.
         counts: (C,) data loci per chromosome.
         rng: Random generator.
-        placed: Whether the map has positions.
 
     Returns:
         Indices of the kept candidates in random order (so any prefix spans the genome, as
@@ -1223,8 +1215,8 @@ def _chosen_on_map(
     rates = np.maximum(passing_counts / np.maximum(candidates, 1), 1e-9)
     if (passing_counts < counts).any():
         return None, rates
-    if placed:
-        return rng.permutation(_nearest_passing(mask, linkage.chromosome, counts.sum(), rng)), rates
+    if linkage.near is not None:
+        return rng.permutation(_closest_passing(mask, linkage, rng)), rates
     chosen = [
         rng.choice(np.flatnonzero(mask & (linkage.chromosome == c)), n_c, replace=False)
         for c, n_c in enumerate(counts)
@@ -1232,30 +1224,33 @@ def _chosen_on_map(
     return rng.permutation(np.concatenate(chosen)), rates
 
 
-def _nearest_passing(
-    mask: np.ndarray, chromosome: np.ndarray, n_loci: int, rng: np.random.Generator
-) -> np.ndarray:
-    """A passing candidate for each data locus: one of its own, else the nearest still free.
+def _closest_passing(mask: np.ndarray, linkage: LinkageMap, rng: np.random.Generator) -> np.ndarray:
+    """The passing candidate closest to each data locus, none used twice.
+
+    As Quinto-Cortés et al. (2018) match simulated sites to those of a SNP array: the frequency
+    filter first, then the closest of the sites that pass. That none is used twice is from SimPrily,
+    a program based on theirs, which goes along the chromosome; here loci with a passing candidate
+    of their own go first, and the rest follow in random order.
 
     Args:
         mask: (candidates,) loci passing the filters, enough of them on every chromosome.
-        chromosome: (candidates,) their chromosomes.
-        n_loci: Data loci, each with the same number of candidates, in order.
+        linkage: The candidates' map, with the data loci they were placed around.
         rng: Random generator.
 
     Returns:
-        (n_loci,) indices of candidates, all different.
+        (data loci,) indices of candidates, all different.
     """
+    n_loci = len(linkage.near)
     own = mask.reshape(n_loci, -1)
     per_locus = own.shape[1]
-    chosen = np.argmax(rng.random(own.shape) * own, axis=1) + np.arange(n_loci) * per_locus
+    distance = np.abs(linkage.position.reshape(n_loci, -1) - linkage.near[:, None])
+    chosen = np.argmin(np.where(own, distance, np.inf), axis=1) + np.arange(n_loci) * per_locus
     without = np.flatnonzero(~own.any(axis=1))
     free = mask.copy()
     free[np.delete(chosen, without)] = False
     for locus in rng.permutation(without):
-        middle = locus * per_locus + per_locus // 2
-        left = np.flatnonzero(free & (chromosome == chromosome[middle]))
-        chosen[locus] = left[np.argmin(np.abs(left - middle))]
+        left = np.flatnonzero(free & (linkage.chromosome == linkage.chromosome[locus * per_locus]))
+        chosen[locus] = left[np.argmin(np.abs(linkage.position[left] - linkage.near[locus]))]
         free[chosen[locus]] = False
     return chosen
 

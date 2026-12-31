@@ -322,7 +322,7 @@ def test_genome_fields_sort_loci_and_convert_to_morgans():
 
 
 def test_place_on_map_keeps_candidates_in_their_loci_cells():
-    """With positions: each data locus's candidates fall a quarter of the way to the midpoints."""
+    """With positions: candidates fall up to half of the way to the nearer midpoint."""
     from neuralne.simulate.linkage import place_on_map
 
     chromosome = np.array([0, 0, 0, 1])
@@ -331,9 +331,9 @@ def test_place_on_map_keeps_candidates_in_their_loci_cells():
     linkage = place_on_map(chromosome, position, lengths, 500, np.random.default_rng(0))
     assert linkage.n_loci == 2000 and np.all(np.diff(linkage.chromosome) >= 0)
     cells = linkage.position.reshape(4, 500)
-    # A gap of 0.2 between the first two, so 0.025 each side of the first, also away from the
-    # second; none between the tied two. The last is alone, so where it lies does not matter.
-    ends = np.array([[0.075, 0.125], [0.275, 0.3], [0.3, 0.3]])
+    # A gap of 0.2 between the first two, so 0.05 each side of the first; none between the tied
+    # two, though the other side is empty. The last is alone, so where it lies does not matter.
+    ends = np.array([[0.05, 0.15], [0.3, 0.3], [0.3, 0.3]])
     np.testing.assert_allclose(cells[:3].min(axis=1), ends[:, 0], atol=0.001)
     np.testing.assert_allclose(cells[:3].max(axis=1), ends[:, 1], atol=0.001)
     assert np.ptp(cells[3]) == pytest.approx(1, abs=0.02) and cells[3].min() >= 0
@@ -357,31 +357,35 @@ def test_where_positions_start_on_a_chromosome_does_not_matter():
     np.testing.assert_allclose(gaps[0], gaps[1], atol=1e-12)
 
 
-def test_nearest_passing_takes_each_locus_own_candidate_or_the_nearest_left():
-    """One per data locus; a locus with none takes the nearest free one on its chromosome."""
-    from neuralne.simulate.wright_fisher import _nearest_passing
+def test_closest_passing_takes_the_closest_left_on_the_chromosome():
+    """Each data locus's own closest candidate that passes; without one, the closest free one."""
+    from neuralne.simulate.linkage import LinkageMap
+    from neuralne.simulate.wright_fisher import _closest_passing
 
-    chromosome = np.repeat([0, 0, 0, 1], 4)
-    mask = np.zeros(16, bool)
-    mask[[0, 2, 5, 6, 12]] = True  # none of the third locus's, 8 to 11
-    seen = set()
-    for seed in range(50):
-        chosen = _nearest_passing(mask, chromosome, 4, np.random.default_rng(seed))
-        assert mask[chosen].all() and len(set(chosen)) == 4
-        assert chosen[0] in (0, 2) and chosen[1] in (5, 6) and chosen[3] == 12
-        assert chosen[2] == ({5, 6} - {chosen[1]}).pop()
-        seen.add((chosen[0], chosen[1]))
-    assert len(seen) == 4  # among its own, at random
-    # Two with none share what is left on their chromosome, though the next one's is nearer.
-    chromosome = np.repeat([0, 0, 0, 1], 4)
-    mask = np.zeros(16, bool)
-    mask[[0, 1, 2, 12, 13]] = True
-    chosen = _nearest_passing(mask, chromosome, 4, np.random.default_rng(0))
-    assert set(chosen[:3]) == {0, 1, 2}
+    # Three loci at 1, 2 and 9 on one chromosome, and one at 9 on another, four candidates each.
+    around = np.array([-0.4, -0.1, 0.2, 0.3])
+    near = np.array([1.0, 2.0, 9.0, 9.0])
+    position = (near[:, None] + around).ravel()
+    linkage = LinkageMap(np.repeat([0, 0, 0, 1], 4), position, np.array([10.0, 10.0]), near)
+
+    def closest(passing, seed=0):
+        mask = np.zeros(16, bool)
+        mask[passing] = True
+        return _closest_passing(mask, linkage, np.random.default_rng(seed)).tolist()
+
+    assert closest(range(16)) == [1, 5, 9, 13]
+    assert closest([0, 2, 3, 6, 7, 8, 12]) == [2, 6, 8, 12]
+    # The third has none: the closest free one is the second's, not one across at 12, or 5 or 6.
+    assert closest([1, 5, 6, 7, 12, 13]) == [1, 5, 7, 13]
+    # The last two of the first chromosome have none, and share what the first leaves.
+    for seed in range(5):
+        chosen = closest([0, 1, 2, 12, 13], seed)
+        assert chosen[0] == 1 and set(chosen[1:3]) == {0, 2} and chosen[3] == 13
 
 
-def test_linkage_on_a_map_is_as_at_the_datas_positions():
-    """Regression (review): loci bunched together, and r2 between them was twice what it is."""
+@pytest.mark.parametrize("positions", [(0.0, 5.0, 12.0, 20.0), (0.0, 0.05, 0.1, 150.0)])
+def test_linkage_on_a_map_is_as_at_the_datas_positions(positions):
+    """Regression (review): bunched together, r2 was twice as high; in groups, half as high."""
     pytest.importorskip("msprime")
     from neuralne.simulate import wright_fisher
     from neuralne.simulate.linkage import LinkageMap, genome_fields
@@ -396,31 +400,40 @@ def test_linkage_on_a_map_is_as_at_the_datas_positions():
             found.append(r2[same & pairs].mean() - r2[~same & pairs].mean())
         return np.mean(found)
 
-    fields = genome_fields(np.repeat(np.arange(10), 4), np.tile([0.0, 5.0, 12.0, 20.0], 10))
+    fields = genome_fields(np.repeat(np.arange(10), 4), np.tile(positions, 10))
     config = SimulatorConfig(founders="coalescent", maf=0.05, **fields)
     placed = excess(1)
 
     def exactly(chromosome, position, lengths, per_locus, rng):
-        return LinkageMap(np.repeat(chromosome, per_locus), np.repeat(position, per_locus), lengths)
+        at = np.repeat(position, per_locus)
+        return LinkageMap(np.repeat(chromosome, per_locus), at, lengths, position)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(wright_fisher, "place_on_map", exactly)
-        assert placed / excess(2) == pytest.approx(1.15, abs=0.4)  # it was 2.4
+        assert placed / excess(2) == pytest.approx(1.05, abs=0.35)
 
 
-def test_one_locus_on_each_chromosome_can_be_simulated():
-    """Regression (review): 1 in 100 such datasets failed, so 200 for a check nearly always did."""
+def test_a_chromosome_that_falls_short_gets_more_candidates(monkeypatch):
+    """Regression (review): the second try took what was left of the budget, and was the last."""
     pytest.importorskip("msprime")
-    from neuralne.simulate import LogUniformPrior, simulate_indexed
+    from neuralne.simulate import wright_fisher
     from neuralne.simulate.linkage import genome_fields
 
+    tried = []
+
+    def passing(samples, *_):
+        tried.append(samples[0].shape[1] // 40)
+        mask = np.ones(samples[0].shape[1], bool)
+        mask[: tried[-1]] = len(tried) == 4  # none on the first chromosome until the fourth try
+        return mask
+
+    monkeypatch.setattr(wright_fisher, "passing_loci", passing)
     config = SimulatorConfig(
         founders="coalescent", maf=0.05, **genome_fields(np.arange(40), np.zeros(40))
     )
-    dataset = simulate_indexed(
-        SamplingDesign((40,), 40, ()), 5, 551, LogUniformPrior(10, 2000), config
-    )
-    assert dataset.loci_simulated > 50 * 40
+    dataset = simulate_dataset(SamplingDesign((5,), 40, ()), 50, np.random.default_rng(0), config)
+    assert tried == [16, 32, 64, 128]  # 50 for each locus was the most
+    assert dataset.loci_simulated == 40 * sum(tried)
 
 
 def test_config_with_a_map_sets_the_chromosome_number_and_round_trips():
@@ -475,7 +488,7 @@ def test_simulate_dataset_on_a_known_map_keeps_the_data_counts_per_chromosome():
     assert dataset.locus_position.dtype == np.float32
     assert np.all(dataset.locus_position >= 0)
     # In the data's order the loci are close to its positions, but for where a chromosome starts.
-    for c, atol in ((0, 0.1), (1, 0.11), (2, 0)):
+    for c, atol in ((0, 0.05), (1, 0.05), (2, 0)):
         placed = np.sort(dataset.locus_position[dataset.locus_chromosome == c])
         gaps = np.diff(np.sort(position[chromosome == str(c + 1)])) / 100
         np.testing.assert_allclose(np.diff(placed), gaps, atol=atol)
