@@ -81,7 +81,7 @@ test_that("a linkage map is used in full, and must have every locus", {
   skip_without_neuralne()
   folder <- withr::local_tempdir()
   loci <- read_genepop(example())$loci
-  place <- data.frame(locus = loci, chromosome = seq_along(loci) %% 5L, position = seq_along(loci) / 2.0)
+  place <- data.frame(locus = loci, chromosome = seq_along(loci) %% 5L + 1L, position = seq_along(loci) / 2.0)
   map <- file.path(folder, "map.csv")
   utils::write.csv(place, map, row.names = FALSE)
   ask <- function(...) {

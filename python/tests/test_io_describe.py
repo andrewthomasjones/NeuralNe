@@ -51,8 +51,8 @@ def test_read_map_takes_loci_without_a_chromosome_as_not_placed(tmp_path):
     from neuralne.io.describe import read_map
 
     path = tmp_path / "map.csv"
-    for nothing in ("", " ", "NA", "0"):
-        path.write_text(f"locus,chromosome,position\na,1,2\nb,{nothing},\n")
+    for line in ("b,,", "b, ,", "b,NA,", "b,0,", "b"):
+        path.write_text(f"locus,chromosome,position\na,1,2\n{line}\n,,\n,,\n")
         assert read_map(path, ["a"])[0].tolist() == ["1"]
         with pytest.raises(ValueError, match=r"1 of 2 loci .* no chromosome there \(first: 'b'\)"):
             read_map(path, ["a", "b"])

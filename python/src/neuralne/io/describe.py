@@ -328,7 +328,9 @@ def _map_table(map_file: str | Path):
         table = pd.read_csv(text, sep=None, engine="python", dtype=str, keep_default_na=False)
     except (csv.Error, ValueError) as error:
         raise ValueError(f"{map_file} can't be read as a linkage map ({error})") from error
-    table = table.rename(columns=str.strip).apply(lambda column: column.str.strip())
+    # A line can end early, which leaves the rest of it missing rather than empty.
+    table = table.fillna("").rename(columns=str.strip).apply(lambda column: column.str.strip())
+    table = table[(table != "").any(axis=1)]  # a spreadsheet can leave rows of commas alone
     if not {"locus", "chromosome"} <= set(table.columns):
         raise ValueError(f"{map_file} needs a header with columns 'locus' and 'chromosome'")
     if table["locus"].duplicated().any():
