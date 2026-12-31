@@ -16,6 +16,24 @@ said="$(TOGETHER_LIMIT=2 "$run" quick "echo fine" stuck "echo begun; sleep 5; to
   fail "what a stuck command printed is lost: $said"
 sleep 5
 [[ ! -e "$folder/late" ]] || fail "a stuck command goes on after it is stopped"
+# Python, since a shell starts what it runs in the background deaf to INT.
+python3 - "$run" "$folder" <<'PYTHON' || fail "it does not end when it is interrupted"
+import pathlib, signal, subprocess, sys, time
+run, folder = sys.argv[1], pathlib.Path(sys.argv[2])
+scripts = {}
+for name in ("SIGHUP", "SIGINT", "SIGTERM"):
+    command = f"touch '{folder}/begun-{name}'; sleep 4; touch '{folder}/late-{name}'"
+    scripts[name] = subprocess.Popen([run, "one", command], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for name, script in scripts.items():
+    while not (folder / f"begun-{name}").exists():
+        time.sleep(0.05)
+    script.send_signal(getattr(signal, name))
+codes = {name: script.wait(timeout=3) for name, script in scripts.items()}
+sys.exit(codes != {"SIGHUP": 129, "SIGINT": 130, "SIGTERM": 143})
+PYTHON
+sleep 4
+late=("$folder"/late-*)
+[[ ! -e "${late[0]}" ]] || fail "the commands go on after it is interrupted: ${late[*]##*/late-}"
 TOGETHER_LIMIT=soon "$run" one "exit 3" >/dev/null 2>&1 && fail "it accepts a limit that is not a number"
 for wrong in 0 1 3; do
   arguments=(one "echo fine" two)

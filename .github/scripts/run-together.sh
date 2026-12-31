@@ -10,13 +10,22 @@ limit="${TOGETHER_LIMIT:-1200}"
 [[ "$limit" =~ ^[0-9]+$ ]] || { echo "TOGETHER_LIMIT is not a number of seconds: $limit" >&2; exit 2; }
 set -m  # each command in a process group of its own, so that all it started is stopped with it
 logs="$(mktemp -d)"
-trap 'rm -rf "$logs"' EXIT
+finish() {
+  for group in $(jobs -pr); do kill -- "-$group" 2>/dev/null; done
+  rm -rf "$logs"
+}
+trap finish EXIT
+# The commands are not in this script's group, so interrupting it does not reach them by itself.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 names=() pids=()
 while (($# > 0)); do
   (SECONDS=0; bash -c "$2"; status=$?; echo "($SECONDS s)"; exit "$status") >>"$logs/${#names[@]}" 2>&1 &
   pids+=($!) names+=("$1")
   shift 2
 done
+set +m  # what follows stays in this script's group, or Ctrl-C would stop only the sleep
 SECONDS=0
 while [[ -n "$(jobs -pr)" ]] && ((SECONDS < limit)); do sleep 1; done
 for i in "${!pids[@]}"; do
