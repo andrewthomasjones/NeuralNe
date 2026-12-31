@@ -20,6 +20,8 @@
   is older than NeuralNe is made for.
 * A genepop file that another program damaged on export, by losing homozygous genotypes, is refused or gets a warning.
 * A genotype with one of its two alleles missing (such as `0200`) is read as missing. The file was refused before.
+* The disk space of an install that `install_neuralne()` replaced is freed when NeuralNe is next used, once it has not been
+  in use for a day. A run of more than a day keeps its install.
 * Microsatellite data in which no locus varies get an error that says so.
 * Files from `write_genepop()`, and the example file, can be read by graph4lg, which took each genotype for that of the
   next locus. They now hold `name, 0101`, not `name , 0101`. Names of individuals that contain a space still confuse it.
