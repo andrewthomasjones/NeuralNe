@@ -23,4 +23,5 @@
 * Microsatellite data in which no locus varies get an error that says so.
 * Files from `write_genepop()`, and the example file, can be read by graph4lg, which took each genotype for that of the
   next locus. They now hold `name, 0101`, not `name , 0101`. Names of individuals that contain a space still confuse it.
+* Two sessions that train the same model at the same time no longer damage it.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

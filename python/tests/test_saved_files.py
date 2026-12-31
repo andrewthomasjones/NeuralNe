@@ -1,13 +1,20 @@
 """Reading back what was saved: damage is told apart from a file that can't be read now."""
 
 import errno
+import os
 import re
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 
+from neuralne.design import SamplingDesign
 from neuralne.io.files import DamagedFileError, read_torch, save_torch
+from neuralne.nets import NeNetwork, preset
+from neuralne.simulate import LogUniformPrior, SimulatorConfig
+from neuralne.train.loop import TrainConfig
+from neuralne.train.registry import load_model, save_model
 
 
 @pytest.fixture
@@ -83,3 +90,25 @@ def test_only_the_first_line_of_a_long_message_is_given(saved, monkeypatch):
     monkeypatch.setattr("torch.load", failing)
     with pytest.raises(DamagedFileError, match=r"^bad header$"):
         read_torch(saved)
+
+
+def test_saving_a_model_again_replaces_its_files_whole(tmp_path):
+    """Regression: `meta.json` was written in place, so two sessions could mix their texts in it."""
+
+    class Result:
+        history = pd.DataFrame({"step": [1, 2], "loss": [0.5, 0.25]})
+
+        def summary(self):
+            return {"stop_reason": "converged"}
+
+    network = NeNetwork(preset("small"), SamplingDesign((10,), 20))
+    settings = (network, LogUniformPrior(), SimulatorConfig(), TrainConfig(), Result())
+    home = save_model(tmp_path / "models", *settings, seed=1)
+    # Other names for the same files: writing into a file would show in both, replacing it does not.
+    for name in ("meta.json", "model.pt"):
+        os.link(home / name, tmp_path / name)
+    before = (tmp_path / "meta.json").read_bytes()
+    assert save_model(tmp_path / "models", *settings, seed=2) == home
+    assert load_model(home).meta["training_seed"] == 2
+    assert (tmp_path / "meta.json").read_bytes() == before
+    assert not any(os.path.samefile(home / n, tmp_path / n) for n in ("meta.json", "model.pt"))
