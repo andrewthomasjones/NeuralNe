@@ -10,6 +10,21 @@ SCRIPT = Path(__file__).with_name("docs-parity.py")
 R = "#' Title\n#'\n#' @param x {}\n#' @param own Only here.\n#' @export\nread_it <- function(x, own) {{}}\n"
 PYTHON = 'def read_it(x):\n    """Title.\n\n    Args:\n        x: {}\n\n    Returns:\n        It.\n    """\n'
 
+OTHER = "#' @inheritParams read_it\n#' @export\nother <- function(y = c(1, own), x) {}\n"
+PAGE = "#' @rdname read_it\n#' @export\nother <- function(x) {}\n"
+BOTH = PYTHON.format("A disk.") + "\n\n" + PYTHON.format("A path.").replace("read_it", "other")
+# (what, R's source, Python's, the exit status, what is said)
+WHOLE = [
+    ("taken over from another function", R.format("A disk.") + OTHER, BOTH, 1, "other(), `x`: not the same"),
+    ("on the page of another function", R.format("A disk.") + PAGE, BOTH, 1, "other(), `x`: not the same"),
+    ("on a page of its own", R.format("A disk.").replace("read_it <- function(x, own) {}", "NULL").replace("@export", "@name read_it")
+     + PAGE, BOTH, 1, "other(), `x`: not the same"),
+    ("the same as another, in both", R.format("A disk.") + OTHER,
+     PYTHON.format("A disk.") + "\n\n" + PYTHON.format("As for `read_it`.").replace("def read_it", "def other"),
+     0, "2 shared arguments, 0 that differ"),
+    ("not described in Python", R.format("A disk."), "def read_it(x):\n    \"\"\"Title.\"\"\"\n", 1, "not in Python: read_it(), `x`"),
+]
+
 
 def run(root, *options):
     """Run the check on a folder; return its exit status and output."""
@@ -48,11 +63,19 @@ def main():
             if status != expected or said not in output:
                 print(f"FAIL: {what}: exit {status}\n{output}")
                 failed += 1
+        for what, ours, theirs, expected, said in WHOLE:
+            Path(root, "R/a.R").write_text(ours, encoding="utf-8")
+            Path(root, "python/src/neuralne/a.py").write_text(theirs, encoding="utf-8")
+            status, output = run(root)
+            if status != expected or said not in output:
+                print(f"FAIL: {what}: exit {status}\n{output}")
+                failed += 1
         Path(root, "R/a.R").write_text("f <- 1\n", encoding="utf-8")
         if run(root)[0] != 1:
             print("FAIL: nothing to compare passes")
             failed += 1
-    print(f"test-docs-parity: {len(steps) + 1 - failed} of {len(steps) + 1} cases passed")
+    cases = len(steps) + len(WHOLE) + 1
+    print(f"test-docs-parity: {cases - failed} of {cases} cases passed")
     return 1 if failed else 0
 
 

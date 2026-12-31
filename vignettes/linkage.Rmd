@@ -7,6 +7,8 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+> **AI-written draft, awaiting review.**
+
 ## A number of chromosomes
 
 *To be written.*

@@ -7,11 +7,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - _pkgdown.yml
+      - "*.md"
+      - "!AGENTS.md"
       - DESCRIPTION
-      - NEWS.md
+      - NAMESPACE
       - man/**
       - vignettes/**
       - python/src/neuralne/*.py
+      - python/uv.lock
+      - .github/scripts/check-links.py
       - .github/scripts/build-site.sh
       - .github/scripts/python-docs.py
       - .github/workflows/site.yml

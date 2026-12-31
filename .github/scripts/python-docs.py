@@ -21,8 +21,11 @@ def main():
     pdoc.render.configure(docformat="google")
     pdoc.pdoc("neuralne", output_directory=folder)
     members = pdoc.doc.Module(neuralne).members
-    # The lists of codes have no docstring: pdoc shows what is in them.
-    empty = [name for name in neuralne.__all__ if callable(getattr(neuralne, name)) and not members[name].docstring]
+    # The lists of codes have no docstring: pdoc shows what is in them. A class without one would show
+    # that of the class it is made from, hence __doc__; a dataclass's own is made up, hence pdoc's.
+    public = {name: getattr(neuralne, name) for name in neuralne.__all__}
+    empty = [name for name, value in public.items()
+             if callable(value) and not (value.__doc__ and members[name].docstring)]  # fmt: skip
     if empty:
         sys.exit(f"python-docs: nothing is said about {', '.join(empty)}")
 

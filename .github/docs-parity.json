@@ -1,4 +1,20 @@
 {
+  "check_data linkage": [
+    "ade5c8ca1237",
+    "212a72c36b16"
+  ],
+  "check_data markers": [
+    "09cc7350c3c4",
+    "f79aac2cf4b1"
+  ],
+  "check_data prior": [
+    "a9a382d0a1b6",
+    "ae8ba640186c"
+  ],
+  "check_data sampling": [
+    "39fa63b509e9",
+    "a082ac0baa56"
+  ],
   "check_data seed": [
     "9d34631a706a",
     "ce1e580725b1"
@@ -55,6 +71,26 @@
     "9567b2d7b0ff",
     "6a52c80156e3"
   ],
+  "ne_cache_clear cache_dir": [
+    "0acc7a15463d",
+    "d2bdae2b0f0b"
+  ],
+  "ne_cache_clear what": [
+    "0cfb5d35e4ac",
+    "92aa88f3cffa"
+  ],
+  "ne_cache_models cache_dir": [
+    "0acc7a15463d",
+    "d2bdae2b0f0b"
+  ],
+  "ne_cache_size cache_dir": [
+    "0acc7a15463d",
+    "d2bdae2b0f0b"
+  ],
+  "read_genepop markers": [
+    "09cc7350c3c4",
+    "f79aac2cf4b1"
+  ],
   "simulate_pop linkage": [
     "33546452df60",
     "aab818322673"
@@ -86,5 +122,45 @@
   "train_control resume": [
     "75942c61376f",
     "608bfb34e171"
+  ],
+  "train_ne_model cache": [
+    "b435ebb4d941",
+    "09e928491967"
+  ],
+  "train_ne_model cache_dir": [
+    "0acc7a15463d",
+    "d2bdae2b0f0b"
+  ],
+  "train_ne_model linkage": [
+    "ade5c8ca1237",
+    "212a72c36b16"
+  ],
+  "train_ne_model markers": [
+    "09cc7350c3c4",
+    "f79aac2cf4b1"
+  ],
+  "train_ne_model max_time": [
+    "35fb63936b81",
+    "d4b9d714f75b"
+  ],
+  "train_ne_model min_sample_size": [
+    "3e0b950076ea",
+    "08c98e97c143"
+  ],
+  "train_ne_model prior": [
+    "a9a382d0a1b6",
+    "ae8ba640186c"
+  ],
+  "train_ne_model sampling": [
+    "39fa63b509e9",
+    "a082ac0baa56"
+  ],
+  "train_ne_model seed": [
+    "b9233efa3b5d",
+    "51e91ab5c004"
+  ],
+  "train_ne_model training": [
+    "6717bb34e552",
+    "a7dcbe9c2d96"
   ]
 }
