@@ -312,13 +312,15 @@ while_in_use <- function(folder, on_wait = NULL) {
   if (is.null(folder)) {
     return(on_wait) # the user's own Python, which is never removed
   }
-  marked <- Sys.time()
+  last <- new.env()
+  last$marked <- Sys.time()
   return(function() {
-    if (difftime(Sys.time(), marked, units = "secs") >= mark_every) {
+    if (difftime(Sys.time(), last$marked, units = "secs") >= mark_every) {
       mark_used(folder)
-      marked <<- Sys.time()
+      last$marked <- Sys.time()
     }
     if (!is.null(on_wait)) on_wait()
+    return(invisible(NULL))
   })
 }
 
