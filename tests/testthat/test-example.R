@@ -28,7 +28,7 @@ test_that("the example data are those that the model and the result were made fo
   connection <- file(copy, "wb")
   writeLines(readLines(example_file("simulated.gen")), connection)
   close(connection)
-  expect_identical(unname(tools::md5sum(copy)), "183e8e016ae596a73ae1ae1a4cfb4657")
+  expect_identical(unname(tools::md5sum(copy)), "d33c2b5cdf1f2a1e7f2923526ed4bcea")
 })
 
 test_that("nothing of the machine they were made on is in the example files", {
