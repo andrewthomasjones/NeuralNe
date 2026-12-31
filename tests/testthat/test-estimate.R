@@ -2,7 +2,7 @@ test_that("every argument reaches Python under its own name, with its default", 
   local_stand_in()
   caches <- withr::local_tempdir()
   withr::local_envvar(R_USER_CACHE_DIR = caches)
-  result <- estimate_ne("north.gen", verbose = FALSE)
+  result <- estimate_ne("simulated.gen", verbose = FALSE)
   request <- jsonlite::fromJSON(result$models[[1L]]$directory, simplifyVector = FALSE)
   expect_identical(request$`function`, "estimate_ne")
   sent <- request$arguments
@@ -15,7 +15,7 @@ test_that("every argument reaches Python under its own name, with its default", 
   expect_identical(sent$prior, list(10L, 2000L))
   expect_null(sent$model)
   expect_true(startsWith(sent$cache_dir, caches))
-  expect_identical(result$call, quote(estimate_ne("north.gen", verbose = FALSE)))
+  expect_identical(result$call, quote(estimate_ne("simulated.gen", verbose = FALSE)))
 })
 
 # A default as Python writes it.

@@ -33,7 +33,7 @@ test_that("populations of one file are told apart", {
 test_that("diagnostics have a row for each model, whatever they are given as", {
   result <- estimates()
   found <- diagnostics(result)
-  expect_identical(found$dataset, c("north.gen, population 2", "a.gen, b.gen"))
+  expect_identical(found$dataset, c("simulated.gen, population 2", "a.gen, b.gen"))
   expect_identical(found$stop_reason, c("plateau", "max_time"))
   expect_identical(found$steps, c(20.0, 20.0))
   expect_identical(found$minutes, c(1.5, 1.5))

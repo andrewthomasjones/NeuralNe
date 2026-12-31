@@ -40,7 +40,7 @@ test_that("Python's warnings become classed warnings", {
   })
   expect_identical(value, "done")
   expect_s3_class(given$loci_dropped, "NeuralNe_warning_loci_dropped")
-  expect_identical(conditionMessage(given$loci_dropped), "north: 3 loci {dropped}")
+  expect_identical(conditionMessage(given$loci_dropped), "simulated: 3 loci {dropped}")
   expect_identical(given$loci_dropped$population, 0L)
   expect_s3_class(given$small_sample, "NeuralNe_warning_small_sample")
   expect_identical(conditionMessage(given$small_sample), "few individuals")

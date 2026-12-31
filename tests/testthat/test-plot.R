@@ -23,7 +23,7 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(as.numeric(points$y), c(2.0, 1.0))
   axis <- drawn$scales$get_scales("y")
   expect_identical(as.numeric(axis$breaks), c(2.0, 1.0))
-  expect_identical(axis$labels, c("north.gen, population 2", "a.gen, b.gen"))
+  expect_identical(axis$labels, c("simulated.gen,\npopulation 2", "a.gen, b.gen"))
   expect_identical(axis$secondary.axis$labels, c("126\n12.7 to 1,430", "80\n20.5 to 300"))
   expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
 })
