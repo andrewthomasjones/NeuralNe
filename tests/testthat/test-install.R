@@ -236,14 +236,15 @@ test_that("a long run keeps the install it started with marked as in use", {
   started_with <- fake_install(home, "ne-1", days_old = 0.5)
   fake_install(home, "ne-2", current = TRUE) # made by another session since
   age <- function() as.numeric(difftime(Sys.time(), file.mtime(file.path(started_with, "used")), units = "hours"))
-  waits <- 0L
-  wait <- while_in_use(started_with, function() waits <<- waits + 1L)
+  seen <- new.env()
+  seen$waits <- 0L
+  wait <- while_in_use(started_with, function() seen$waits <- seen$waits + 1L)
   wait()
   expect_gt(age(), 11.0)
   local_mocked_bindings(mark_every = 0L)
   wait()
   expect_lt(age(), 1.0)
-  expect_identical(waits, 2L)
+  expect_identical(seen$waits, 2L)
   # Nothing to mark for the user's own Python.
   expect_null(while_in_use(NULL))
 })
