@@ -172,7 +172,8 @@ def write_genepop(path: str | Path, data: GenepopData) -> Path:
         out.append("Pop")
         for name, row in zip(names, alleles, strict=True):
             genotypes = " ".join(f"{a:0{digits}d}{b:0{digits}d}" for a, b in row)
-            out.append(f"{name} , {genotypes}")
+            # No space before the comma: programs that split at spaces would take it for a genotype.
+            out.append(f"{name}, {genotypes}")
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
     logger.info("Wrote %s: %d loci, %d population(s)", path, len(data.loci), len(data.populations))
     return path

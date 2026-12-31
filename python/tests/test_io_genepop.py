@@ -74,7 +74,7 @@ def test_counts_round_trip_through_a_file(tmp_path):
     samples[1][1, 3] = -1
     path = write_genepop(tmp_path / "snps.gen", from_counts(samples))
     text = path.read_text().splitlines()
-    assert text[1] == "loc1" and text[6] == "Pop" and text[7].startswith("s1_1 , ")
+    assert text[1] == "loc1" and text[6] == "Pop" and text[7].startswith("s1_1, 0")
     back = to_counts(read_genepop(path))
     for a, b in zip(samples, back, strict=True):
         np.testing.assert_array_equal(a, b)
@@ -96,7 +96,7 @@ def test_write_uses_three_digits_for_large_codes(tmp_path):
     """Codes above 99 switch the whole file to 3 digits per allele."""
     data = GenepopData("t", ["m"], [np.array([[[101, 120]], [[0, 0]]], np.int16)], [["a", "b"]])
     lines = write_genepop(tmp_path / "m.gen", data).read_text().splitlines()
-    assert lines[-2:] == ["a , 101120", "b , 000000"]
+    assert lines[-2:] == ["a, 101120", "b, 000000"]
     assert read_genepop(tmp_path / "m.gen").populations[0].tolist() == [[[101, 120]], [[0, 0]]]
 
 
