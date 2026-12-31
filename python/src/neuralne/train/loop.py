@@ -12,6 +12,8 @@ import copy
 import logging
 import math
 import multiprocessing
+import signal
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
@@ -31,6 +33,7 @@ from neuralne.train.data import VALIDATION_SEED, BatchStream, SimulationStream
 logger = logging.getLogger(__name__)
 
 WORKER_EXIT_TIMEOUT_S = 5.0  # longest wait for terminated workers to be reaped
+QUEUE_CLOSE_TIMEOUT_S = 1.0  # longest wait for their queues to close, which takes no time
 
 Batch = dict[str, torch.Tensor]
 
@@ -306,8 +309,10 @@ def iterate_batches(
     Yields:
         An iterator over the batches, in order.
     """
-    iterator = iter(make_loader(stream, budget, prefetch_factor))
+    iterator = None
     try:
+        with _interrupts_held():  # or the workers would be left to torch's shutdown
+            iterator = iter(make_loader(stream, budget, prefetch_factor))
         yield iterator
     finally:
         # `_workers` is private DataLoader state; without it, torch's own (slow) shutdown runs.
@@ -338,16 +343,48 @@ def _skip_torch_shutdown(iterator: Iterator[Batch]) -> None:
 
     See `iterate_batches` for why torch's shutdown would hang. With the workers reaped, what it
     has left to do is close the index queues; the queues' feeder threads are told not to wait
-    for the (dead) readers, so closing cannot block either.
+    for the (dead) readers.
+
+    Closing a queue takes its lock, which an interrupt can leave locked for good: Python raises
+    KeyboardInterrupt between any two steps, also just before the lock is released. So the queues
+    are closed in a thread that is not waited for when it gets stuck.
 
     Args:
         iterator: A multi-worker DataLoader iterator whose workers have all exited.
     """
     # Private torch state: makes `_shutdown_workers` (and so `__del__`) a no-op.
     iterator._shutdown = True
-    for queue in getattr(iterator, "_index_queues", []):
+    queues = getattr(iterator, "_index_queues", [])
+    for queue in queues:
         queue.cancel_join_thread()
-        queue.close()
+    closing = threading.Thread(target=lambda: [queue.close() for queue in queues], daemon=True)
+    closing.start()
+    closing.join(timeout=QUEUE_CLOSE_TIMEOUT_S)
+
+
+@contextlib.contextmanager
+def _interrupts_held() -> Iterator[None]:
+    """Put off Ctrl-C, and other signals that Python handles, to the end of a short step.
+
+    Only the main thread gets them, and may change what they do; in another this does nothing.
+
+    Yields:
+        None.
+    """
+    came: list[int] = []
+    handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            number = getattr(signal, name, None)  # Windows has no SIGHUP
+            if number is not None and callable(signal.getsignal(number)):
+                handlers[number] = signal.signal(number, lambda number, _: came.append(number))
+    try:
+        yield
+    finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+        for number in came[:1]:
+            handlers[number](number, None)
 
 
 def materialize(stream: BatchStream, budget: CoreBudget | None = None) -> list[Batch]:

@@ -217,7 +217,13 @@ def _show_progress(progress: neuralne.Progress) -> None:
 
     Args:
         progress: The progress.
+
+    Raises:
+        KeyboardInterrupt: If the run was interrupted before.
     """
+    from neuralne.remote import stop_if_interrupted  # already loaded, by `main`
+
+    stop_if_interrupted()
     if not sys.stderr.isatty():
         if progress.differs:
             print(f"neuralne: {progress.label}: no trained model fits, the closest differs in: "
