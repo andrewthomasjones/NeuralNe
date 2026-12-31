@@ -121,7 +121,8 @@ jobs:
           needs: check, coverage, lint
           # The package cache is what makes R CI affordable (installing from source takes minutes).
           # This action saves it from every run, PRs included, and `always` saves it even when a
-          # later step fails: the one exception to "caches are saved from main only" (AGENTS.md §5).
+          # later step fails: "caches are saved from main only" (AGENTS.md §5) does not hold for it,
+          # here or in end-to-end.yml.
           # weekly.yml installs fresh (cache: false).
           cache: always
 
