@@ -136,6 +136,9 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
     "Missing-call rate %.3f is outside": ("missing_rate_outside_model", lambda rate, _: (
         f"{rate:.1%} of genotypes are missing, too far from the rate the model was trained for: "
         "train a model for these data")),
+    "Could not simulate %d of %d": ("simulations_skipped", lambda skipped, n: (
+        f"could not simulate {skipped} of {n} datasets, most of them with a small Ne, as too few "
+        "of their loci varied enough: they were left out")),
     "Training waited for simulations": ("slow_simulation", lambda percent, *_: (
         f"training waited for simulations {percent:.0f}% of the time: more cores, or a number for "
         "max_sims, would make it faster")),

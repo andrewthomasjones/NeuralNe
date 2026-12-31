@@ -23,7 +23,7 @@ from neuralne.estimators.npe import posterior_table
 from neuralne.io.files import DamagedFileError, read_torch, save_torch
 from neuralne.nets import NeNetwork, NetConfig
 from neuralne.provenance import git_commit
-from neuralne.simulate import LogUniformPrior, SimulatorConfig
+from neuralne.simulate import LogUniformPrior, SimulatorConfig, warn_skipped
 from neuralne.simulate.storage import AGE_TRUTH
 from neuralne.timing import environment_info
 from neuralne.train.data import AUGMENTATIONS, VALIDATION_SEED, PoolStream, SimulationStream
@@ -36,7 +36,7 @@ CALIBRATION_SEED = 1_000_033  # held-out calibration data; distinct from VALIDAT
 # Rounds of batches per saved part of a pool being simulated: a part is this many batches per
 # simulator worker, so every worker has the same share and none idles at a part's end.
 POOL_ROUNDS = 4
-MAP_ENCODING = 1  # version of the map arrays in encoded batches (see `simulated_pool`)
+MAP_ENCODING = 2  # version of the map arrays in encoded batches (see `simulated_pool`)
 MAP_FIELDS = ("map_chromosome", "map_position", "map_lengths")
 # Starvation (share of training time spent waiting for simulations) above which a run without a
 # cap is called simulation-bound and `--max-simulations` is suggested. Cheap designs (unlinked
@@ -290,6 +290,10 @@ def fit_design(
     validation = held_out(VALIDATION_SEED, n_validation)
     calibration_set = held_out(CALIBRATION_SEED, n_calibration)
     provenance["held_out_s"] = time.perf_counter() - start
+    # Said before training, whose own simulations will miss about the same share.
+    held = [*validation, *calibration_set]
+    warn_skipped(len(held) * batch_size - sum(len(batch["index"]) for batch in held),
+                 len(held) * batch_size)  # fmt: skip
     # The weights are drawn here, before training seeds torch, so they need their own seed to
     # follow the run's (else the same seed gives different initial weights in each process).
     torch.manual_seed(train_config.seed)

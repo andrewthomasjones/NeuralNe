@@ -35,6 +35,8 @@
 #'   change between samples
 #' - `NeuralNe_warning_posterior_cut_at_prior`: part of the posterior lay outside
 #'   the prior's limits
+#' - `NeuralNe_warning_simulations_skipped`: some datasets could not be
+#'   simulated, and were left out
 #' - `NeuralNe_warning_slow_simulation`: training had to wait for simulations
 #' - `NeuralNe_warning_training_cut_short`: training reached a limit before its
 #'   loss levelled off

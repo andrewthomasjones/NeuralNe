@@ -39,6 +39,8 @@ the model ignores it
 change between samples
 \item \code{NeuralNe_warning_posterior_cut_at_prior}: part of the posterior lay outside
 the prior's limits
+\item \code{NeuralNe_warning_simulations_skipped}: some datasets could not be
+simulated, and were left out
 \item \code{NeuralNe_warning_slow_simulation}: training had to wait for simulations
 \item \code{NeuralNe_warning_training_cut_short}: training reached a limit before its
 loss levelled off

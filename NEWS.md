@@ -30,5 +30,8 @@
   for that, give the number. It is an error if a locus of the data is not in the map or not placed on a chromosome
   (none given, `NA` or 0), or if a position is above 1000 cM, as base pairs would be. The warning
   `NeuralNe_warning_loci_not_in_map` is gone.
+* Datasets that can't be simulated, as too few of their loci vary, are left out of `check_data()`, which used to stop,
+  and of training, with the warning `NeuralNe_warning_simulations_skipped`. It happens with a linkage map when `prior`
+  allows a very small Ne.
 * Two sessions that train the same model at the same time no longer damage it.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

@@ -19,6 +19,7 @@ WARNING_CODES = {
     "missing_rate_rounded": "so few genotypes are missing that the model ignores it",
     "no_change_statistic": "the data check has no statistic for change between samples",
     "posterior_cut_at_prior": "part of the posterior lay outside the prior's limits",
+    "simulations_skipped": "some datasets could not be simulated, and were left out",
     "slow_simulation": "training had to wait for simulations",
     "training_cut_short": "training reached a limit before its loss levelled off",
     "training_resumed": "an interrupted training run was continued",

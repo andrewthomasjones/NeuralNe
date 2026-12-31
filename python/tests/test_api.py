@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from neuralne.events import WorkerStoppedError
 from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
 from neuralne.results import NeModel, outside_prior, posterior_quantiles
 from neuralne.settings import check_seed
+from neuralne.simulate import SimulationError
 from neuralne.train import CoreBudget
 from neuralne.train.data import VALIDATION_SEED
 from neuralne.train.fit import CALIBRATION_SEED
@@ -316,6 +318,39 @@ def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, opt
     too_few = neuralne.simulate_pop(60, 4, 20, path=tmp_path / "c").path
     with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
         neuralne.estimate_ne(too_few, model=model, cores=1)
+
+
+def test_datasets_that_cannot_be_simulated_are_left_out_with_a_warning(
+    options, tmp_path, monkeypatch
+):
+    """Regression: one such dataset stopped check_data(), while training left it out silently."""
+    data = neuralne.simulate_pop(80, 10, 24, seed=5, path=tmp_path / "a.gen")
+    file = tmp_path / "map.csv"
+    rows = [f"{locus},{i + 1}" for i, locus in enumerate(data.loci)]
+    file.write_text("\n".join(["locus,chromosome", *rows]))
+    asked = {"linkage": file, "prior": (2, 5)}
+
+    def skipped(call):
+        with pytest.warns(neuralne.NeWarning) as raised:
+            made = call()
+        (warning,) = [w.message for w in raised if w.message.code == "simulations_skipped"]
+        found = re.search(r"could not simulate (\d+) of (\d+) datasets", str(warning))
+        return made, int(found[1]), int(found[2])
+
+    table, missing, n = skipped(lambda: neuralne.check_data(data.path, **asked, n=40))
+    assert 0 < missing < n == 40
+    # Quantiles of those left, so finite.
+    assert np.isfinite(table[["q01", "q99"]].to_numpy(float)).all()
+    train = {"training": options, "max_sims": 16, "cache_dir": tmp_path, "cores": 1}
+    _, missing, n = skipped(lambda: neuralne.train_ne_model(data.path, **asked, **train))
+    assert 0 < missing < n == QUICK["n_validation"] + QUICK["n_calibration"]
+
+    def never(*_):
+        raise SimulationError("none passed")
+
+    monkeypatch.setattr("neuralne.datacheck.simulate_indexed", never)
+    with pytest.raises(RuntimeError, match="none passed"):
+        neuralne.check_data(data.path, **asked, n=3)
 
 
 @pytest.fixture(scope="module")

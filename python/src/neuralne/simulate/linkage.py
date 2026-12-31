@@ -96,7 +96,7 @@ def genome_fields(
             "map_position": (),
             "map_lengths": (float(morgans),) * len(labels),
         }
-    # Rounded to 0.01 cM, finer than any linkage map resolves, so the JSON stays short.
+    # Rounded to 0.0001 cM, finer than any linkage map resolves, so the JSON stays short.
     position = np.round(np.asarray(position_cm, dtype=float) / 100, 6)
     order = np.lexsort((position, index))
     lengths = np.zeros(len(labels))
@@ -108,6 +108,13 @@ def genome_fields(
     }
 
 
+# Share of the way to the midpoint between neighbours that candidates spread around a data locus:
+# linkage is then close to that at the data's own positions, while candidates of one locus still
+# have different genealogies, without which more datasets have too few loci that pass.
+CELL_SHARE = 0.25
+ALONE_SPREAD = 0.5  # Morgans each side of a chromosome's only locus, whose place does not matter
+
+
 def place_on_map(
     chromosome: np.ndarray,
     position: np.ndarray | None,
@@ -117,11 +124,12 @@ def place_on_map(
 ) -> LinkageMap:
     """Candidate loci placed on the data's map, `per_locus` for each data locus (stratified).
 
-    With positions, each candidate falls uniformly in its data locus's cell: from halfway to the
-    previous mapped locus on the chromosome to halfway to the next (the end cells run to 0 and
-    to the chromosome's end; tied loci's cells meet at their shared position). Without
-    positions, candidates fall uniformly on their locus's chromosome. Candidates then follow
-    the data's density of loci along its map.
+    With positions, each candidate falls uniformly in its data locus's cell, which reaches
+    `CELL_SHARE` of the way to the midpoint with each neighbour on the chromosome (past the first
+    and last locus as far as on their other side; between tied loci, not at all). Cells do not
+    overlap, so candidates i * per_locus to (i + 1) * per_locus - 1 are data locus i's. Where a
+    chromosome's positions start does not matter: they are moved up if a cell would pass 0.
+    Without positions, candidates fall uniformly on their locus's chromosome.
 
     Args:
         chromosome: (L,) data loci's chromosome indices, sorted (as in `genome_fields`).
@@ -142,10 +150,18 @@ def place_on_map(
         same_next = np.append(chromosome[1:] == chromosome[:-1], False)
         same_prev = np.insert(chromosome[1:] == chromosome[:-1], 0, False)
         midpoint = (position[1:] + position[:-1]) / 2
-        low = np.where(same_prev, np.insert(midpoint, 0, 0.0), 0.0)
-        high = np.where(same_next, np.append(midpoint, 0.0), lengths[chromosome])
-        low, high = np.repeat(low, per_locus), np.repeat(high, per_locus)
-        candidate_position = low + rng.random(len(low)) * (high - low)
+        below = np.where(same_prev, position - np.insert(midpoint, 0, 0.0), np.nan)
+        above = np.where(same_next, np.append(midpoint, 0.0) - position, np.nan)
+        below, above = np.where(same_prev, below, above), np.where(same_next, above, below)
+        alone = ~same_prev & ~same_next
+        low = position - np.where(alone, ALONE_SPREAD, CELL_SHARE * below)
+        high = position + np.where(alone, ALONE_SPREAD, CELL_SHARE * above)
+        shift, end = np.zeros(len(lengths)), np.array(lengths, dtype=float)
+        np.maximum.at(shift, chromosome, -low)
+        np.maximum.at(end, chromosome, high)
+        lengths = end + shift
+        low, high = np.repeat(low + shift[chromosome], per_locus), np.repeat(high - low, per_locus)
+        candidate_position = low + rng.random(len(low)) * high
     order = np.lexsort((candidate_position, candidate_chromosome))
     return LinkageMap(
         candidate_chromosome[order], candidate_position[order], np.asarray(lengths, float)

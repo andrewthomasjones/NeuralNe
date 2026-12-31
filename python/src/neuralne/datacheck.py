@@ -40,7 +40,13 @@ import pandas as pd
 
 from neuralne.design import SamplingDesign
 from neuralne.estimators.ldne import ld_estimate
-from neuralne.simulate import LogUniformPrior, SimulatorConfig, simulate_batch
+from neuralne.simulate import (
+    LogUniformPrior,
+    SimulationError,
+    SimulatorConfig,
+    simulate_indexed,
+    warn_skipped,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -237,15 +243,28 @@ def simulated_statistics(
         seed: Seed of the simulations.
 
     Returns:
-        One row per simulated dataset, one column per statistic (`dataset_statistics`).
+        One row per simulated dataset, one column per statistic (`dataset_statistics`). Datasets
+        that can't be simulated are left out, with a warning.
+
+    Raises:
+        SimulationError: If none can be simulated.
     """
     prior = prior or LogUniformPrior()
     config = config or SimulatorConfig()
     logger.info("Simulating %d datasets of %s for the prior-predictive check", n, design.key())
-    batch = simulate_batch(design, n, seed, prior, config)
-    return pd.DataFrame(
-        [dataset_statistics(d.alleles if design.is_microsat else d.samples) for d in batch.datasets]
-    )
+    statistics, failed = [], None
+    for index in range(n):
+        try:
+            dataset = simulate_indexed(design, seed, index, prior, config)
+        except SimulationError as error:  # left out in training too
+            failed = error
+            continue
+        loci = dataset.alleles if design.is_microsat else dataset.samples
+        statistics.append(dataset_statistics(loci))
+    if not statistics and failed:
+        raise failed
+    warn_skipped(n - len(statistics), n)
+    return pd.DataFrame(statistics)
 
 
 def compare_statistics(samples: list[np.ndarray], simulated: pd.DataFrame) -> pd.DataFrame:
