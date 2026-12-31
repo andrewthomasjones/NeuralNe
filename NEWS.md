@@ -20,4 +20,5 @@
   is older than NeuralNe is made for.
 * A genepop file that another program damaged on export, by losing homozygous genotypes, is refused or gets a warning.
 * A genotype with one of its two alleles missing (such as `0200`) is read as missing. The file was refused before.
+* Microsatellite data in which no locus varies get an error that says so.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.

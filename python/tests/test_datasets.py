@@ -455,3 +455,26 @@ def test_the_loci_seen_are_those_that_are_described(tmp_path, markers):
     kept = [name for name, seen in zip(names, dataset.seen, strict=True) if seen]
     assert list(described.loci) == kept
     assert described.design.n_loci == dataset.seen.sum()
+
+
+@pytest.mark.parametrize(
+    ("markers", "lack"),
+    [
+        ("microsatellites", "has more than one allele"),
+        ("snps", "has a minor allele at a frequency of 0.05 or more"),
+    ],
+)
+def test_data_without_variation_are_refused(tmp_path, markers, lack):
+    """Also when the only individuals with another allele are left out for missing genotypes."""
+    path = tmp_path / "same.gen"
+    path.write_text("t\nl1\nl2\nl3\nPop\na, 0101 0202 0101\nb, 0101 0202 0101\n")
+    with pytest.raises(ValueError, match=rf"^same\.gen: none of the 3 loci {lack}$"):
+        load_datasets(path, markers=markers)
+
+    path.write_text(path.read_text() + "c, 0102 0000 0000\nd, 0000 0102 0000\n")
+    left_out = f"none of the 3 loci {lack} without the 2 left out for missing genotypes$"
+    with (
+        pytest.warns(NeWarning, match="left out 2 individuals"),
+        pytest.raises(ValueError, match=left_out),
+    ):
+        load_datasets(path, markers=markers, missing_cutoff=0.3)
