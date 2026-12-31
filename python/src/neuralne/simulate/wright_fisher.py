@@ -1228,9 +1228,15 @@ def _closest_passing(mask: np.ndarray, linkage: LinkageMap, rng: np.random.Gener
     """The passing candidate closest to each data locus, none used twice.
 
     As Quinto-Cortés et al. (2018) match simulated sites to those of a SNP array: the frequency
-    filter first, then the closest of the sites that pass. That none is used twice is from SimPrily,
-    a program based on theirs, which goes along the chromosome; here loci with a passing candidate
-    of their own go first, and the rest follow in random order.
+    filter first, then the closest of the sites that pass. A program based on theirs
+    (github.com/agladstein/SimPrily) uses no site twice either. Ours differs from theirs in that:
+
+    - the filter is the one on the samples' own frequencies, not a cut-off in a discovery panel;
+    - distances are genetic, not physical;
+    - candidates lie only around the data loci (`place_on_map`), not all along a region, so a locus
+      with none that passes takes one of a neighbour's;
+    - when too few pass, more candidates are drawn for the same pedigree, not a new simulation;
+    - loci with a passing candidate of their own go first, and the rest follow at random.
 
     Args:
         mask: (candidates,) loci passing the filters, enough of them on every chromosome.

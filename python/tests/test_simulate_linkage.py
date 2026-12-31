@@ -377,6 +377,8 @@ def test_closest_passing_takes_the_closest_left_on_the_chromosome():
     assert closest([0, 2, 3, 6, 7, 8, 12]) == [2, 6, 8, 12]
     # The third has none: the closest free one is the second's, not one across at 12, or 5 or 6.
     assert closest([1, 5, 6, 7, 12, 13]) == [1, 5, 7, 13]
+    # The second has none: closest by distance, not by place in the row, where 8 is nearer than 1.
+    assert closest([0, 1, 8, 9, 10, 12]) == [1, 0, 9, 12]
     # The last two of the first chromosome have none, and share what the first leaves.
     for seed in range(5):
         chosen = closest([0, 1, 2, 12, 13], seed)
