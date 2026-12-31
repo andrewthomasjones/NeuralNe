@@ -30,17 +30,21 @@ def leave_or_stop(lock, *error):
             os.kill(os.getpid(), signal.SIGINT)
     return leave(lock, *error)
 
-def stop_again(worker, terminate=BaseProcess.terminate):
-    if len(stops) == 1:
-        stops.append(2)
-        os.kill(os.getpid(), signal.SIGINT)
-    terminate(worker)
+def stop_again(usual):
+    def wrapped(*arguments):
+        if len(stops) == 1:
+            stops.append(2)
+            os.kill(os.getpid(), signal.SIGINT)
+        return usual(*arguments)
+    return wrapped
 
 if __name__ == "__main__":
     signal.signal(signal.SIGINT, signal.default_int_handler)  # ignored in a shell's background
     threading.Condition.__exit__ = leave_or_stop
-    if sys.argv[2] == "2":
-        BaseProcess.terminate = stop_again
+    if sys.argv[2] == "during":  # the clean-up
+        BaseProcess.terminate = stop_again(BaseProcess.terminate)
+    if sys.argv[2] == "before":  # it puts signals off
+        signal.getsignal = stop_again(signal.getsignal)
     stream = SimulationStream(SamplingDesign((10,), 20), seed=0, batch_size=4, n_batches=50)
     try:
         materialize(stream, CoreBudget(sim_workers=2, trainer_threads=1))
@@ -51,19 +55,21 @@ if __name__ == "__main__":
 
 @pytest.mark.skipif(sys.platform == "win32", reason="os.kill ends the process on Windows")
 @pytest.mark.parametrize("moment", ["iter", "next"])
-@pytest.mark.parametrize("times", ["1", "2"])
-def test_an_interrupt_that_leaves_a_queue_locked_still_stops_the_run(tmp_path, moment, times):
+@pytest.mark.parametrize(("second", "stops"), [("none", 1), ("during", 2), ("before", 2)])
+def test_an_interrupt_that_leaves_a_queue_locked_still_stops_the_run(
+    tmp_path, moment, second, stops
+):
     """Regression: cleaning up waited for that lock for ever, or did once it was interrupted too."""
     script = tmp_path / "stop.py"
     script.write_text(SCRIPT)
     run = subprocess.run(
-        [sys.executable, script, moment, times],
+        [sys.executable, script, moment, second],
         capture_output=True,
         text=True,
         timeout=20,
         check=True,
     )
-    assert run.stdout == f"stopped {times}\n"
+    assert run.stdout == f"stopped {stops}\n"
     assert "Exception ignored" not in run.stderr
 
 

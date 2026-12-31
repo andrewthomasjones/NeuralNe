@@ -316,8 +316,12 @@ def iterate_batches(
             iterator = iter(make_loader(stream, budget, prefetch_factor))
         yield iterator
     finally:
-        with _interrupts_held():  # a second one would leave this half done
-            _stop_workers(iterator)
+        try:
+            with _interrupts_held():  # a second one would leave this half done
+                _stop_workers(iterator)
+        except BaseException:  # one that came with the first, before it could be put off
+            _stop_workers(iterator)  # does nothing if that was done
+            raise
 
 
 def _stop_workers(iterator: Iterator[Batch] | None) -> None:
