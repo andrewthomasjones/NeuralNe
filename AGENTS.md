@@ -63,6 +63,11 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
   dropping methods or features, public API names, merge policy, repo visibility. Give a
   recommendation, ask, and record the answer in `decisions.md`. Tactical choices inside an agreed
   job don't need asking; name them in the PR summary.
+- **Literature first.** A methodological question (how to simulate, filter, estimate, test or
+  compare something) starts with how published work does it, before a method of our own is designed
+  or tried. Use the published method that fits; where several do, compare them on our own cases. One
+  of our own is for when none fits, or when tests show that it does better, and is Andrew's
+  choice. Say how widely a method is used: one paper is not common practice. Reading and citing: §7.
 - **Settled decisions stay settled.** Don't reopen a `D-NN` without new information; if a change
   would contradict one, say so and ask.
 - **If something isn't where expected, say so and stop.** Don't widen the search (especially
