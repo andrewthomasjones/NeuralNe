@@ -37,7 +37,6 @@ def test_read_example_with_mixed_layout(tmp_path):
         ("t\nl1\nPop\nind 0101\n", "missing ','"),
         ("t\nl1\nl2\nPop\nind , 0101\n", "1 genotypes for 2 loci"),
         ("t\nl1\nPop\nind , 01x1\n", "not 4 or 6 digits"),
-        ("t\nl1\nPop\nind , 0100\n", "one missing allele"),
         ("", "empty"),
     ],
 )
@@ -47,6 +46,21 @@ def test_read_rejects_malformed_files(tmp_path, body, message):
     path.write_text(body)
     with pytest.raises(ValueError, match=message):
         read_genepop(path)
+
+
+def test_a_genotype_with_one_missing_allele_is_missing(tmp_path):
+    """Whichever allele is missing, with 2 digits or 3; the other genotypes are kept."""
+    path = tmp_path / "partial.gen"
+    path.write_text("t\nl1\nl2\nl3\nPop\na , 0200 0010 0102\nb , 0202 0101 0000\n"
+                    "c , 0102 0110 0101\n")  # fmt: skip
+    first = read_genepop(path).populations[0]
+    assert first[0].tolist() == [[0, 0], [0, 0], [1, 2]]
+    assert first[1:].tolist() == [[[2, 2], [1, 1], [0, 0]], [[1, 2], [1, 10], [1, 1]]]
+    path.write_text("t\nl1\nl2\nPop\na , 120000 000120\nb , 120124 124124\n")
+    assert read_genepop(path).populations[0].tolist() == [
+        [[0, 0], [0, 0]],
+        [[120, 124], [124, 124]],
+    ]
 
 
 def test_counts_round_trip_through_a_file(tmp_path):

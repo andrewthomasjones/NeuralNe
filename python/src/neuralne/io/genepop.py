@@ -68,9 +68,8 @@ def _parse_genotype(token: str, path: Path, line_no: int) -> tuple[int, int]:
                          "for two alleles (haploid data can't be used)")  # fmt: skip
     half = len(token) // 2
     a, b = int(token[:half]), int(token[half:])
-    if (a == 0) != (b == 0):
-        raise ValueError(f"{path}:{line_no}: genotype {token!r} has one missing allele")
-    return a, b
+    # Genepop files may hold a genotype of which only one allele is known. It can't be used.
+    return (a, b) if a and b else (0, 0)
 
 
 def read_text(path: Path) -> str:
