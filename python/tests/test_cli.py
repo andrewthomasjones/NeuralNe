@@ -237,12 +237,12 @@ def test_other_packages_warnings_stay_out_of_the_callers_lines(folder, capsys, m
 
 def test_a_name_the_systems_encoding_lacks_is_printed(folder):
     """Regression: on Windows, output to a file failed on it, and the result was lost."""
-    path = folder / "Łosoś.gen"
+    path = folder / "ł.gen"
     command = [sys.executable, "-m", "neuralne", "simulate", path, "--ne", "50",
                "--sample-size", "5", "--n-loci", "6"]  # fmt: skip
     done = subprocess.run(command, capture_output=True, check=True,
                           env={**os.environ, "PYTHONIOENCODING": "cp1252"})  # fmt: skip
-    assert "Łosoś.gen" in done.stdout.decode("utf-8")
+    assert "ł.gen" in done.stdout.decode("utf-8")
 
 
 def test_options_reach_the_function_as_it_takes_them(folder, monkeypatch):

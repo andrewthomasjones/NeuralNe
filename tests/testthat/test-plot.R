@@ -23,7 +23,7 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(as.numeric(points$y), c(2.0, 1.0))
   axis <- drawn$scales$get_scales("y")
   expect_identical(as.numeric(axis$breaks), c(2.0, 1.0))
-  expect_identical(axis$labels, c("simulated.gen,\npopulation 2", "a.gen, b.gen"))
+  expect_identical(axis$labels, c("c.gen, population 2", "a.gen, b.gen"))
   expect_identical(axis$secondary.axis$labels, c("126\n12.7 to 1,430", "80\n20.5 to 300"))
   expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
 })
@@ -102,10 +102,10 @@ test_that("a model with one check is drawn without a message", {
 })
 
 test_that("long names take several lines", {
-  shown <- wrapped(c("a.gen", "simulated_sample.gen, population 12"))
-  expect_identical(shown, c("a.gen", "simulated_sample.gen,\npopulation 12"))
-  long <- "simulated_population_with_a_very_long_name.gen"
-  expect_identical(wrapped(long), "simulated_population_\nwith_a_very_long_name.\ngen")
+  shown <- wrapped(c("a.gen", "file_with_a_name.gen, population 12"))
+  expect_identical(shown, c("a.gen", "file_with_a_name.gen,\npopulation 12"))
+  long <- "a_file_with_a_very_long_name_to_be_wrapped.gen"
+  expect_identical(wrapped(long), "a_file_with_a_very_long_\nname_to_be_wrapped.gen")
 })
 
 test_that("numbers on the axes are written out", {

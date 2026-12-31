@@ -5,7 +5,7 @@
     Message
       i `sampling` is "unknown". If you know how the samples were taken, "I" or "II" is better: see `?NeuralNe::estimate_ne()`.
       i 2 estimates, each with a model of its own, and up to 1 h to train it.
-      v simulated.gen, population 2: trained in 1 min 5 s (300 steps).
+      v c.gen, population 2: trained in 1 min 5 s (300 steps).
       i a.gen, b.gen: used a model already trained.
 
 # training options print one to a line

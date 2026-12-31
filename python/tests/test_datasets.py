@@ -167,18 +167,18 @@ SEVERAL = np.random.default_rng(6).integers(100, 106, (10, 6, 2))
 @pytest.mark.parametrize(
     ("title", "markers", "microsat", "codes"),
     [
-        ("Simulated", "auto", False, []),
-        ("Simulated", "snps", False, []),
-        ("Simulated", "microsatellites", True, ["all_biallelic"]),
-        ("Simulated [microsatellites]", "auto", True, ["all_biallelic"]),
-        ("Simulated [snps]", "auto", False, []),
-        ("Simulated [microsatellite]", "auto", True, ["all_biallelic"]),
-        ("[ Microsats ] Simulated", "auto", True, ["all_biallelic"]),
-        ("Simulated [SNP]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
-        ("Simulated, microsatellites", "auto", False, []),
-        ("Simulated [SNPs]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
-        ("Simulated [Microsatellites]", "snps", False, ["marker_tag_ignored"]),
-        ("Simulated [SNPs]", "snps", False, []),
+        ("x", "auto", False, []),
+        ("x", "snps", False, []),
+        ("x", "microsatellites", True, ["all_biallelic"]),
+        ("x [microsatellites]", "auto", True, ["all_biallelic"]),
+        ("x [snps]", "auto", False, []),
+        ("x [microsatellite]", "auto", True, ["all_biallelic"]),
+        ("[ Microsats ] x", "auto", True, ["all_biallelic"]),
+        ("x [SNP]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
+        ("x, microsatellites", "auto", False, []),
+        ("x [SNPs]", "microsatellites", True, ["marker_tag_ignored", "all_biallelic"]),
+        ("x [Microsatellites]", "snps", False, ["marker_tag_ignored"]),
+        ("x [SNPs]", "snps", False, []),
     ],
 )
 def test_biallelic_loci_are_what_they_are_said_to_be(tmp_path, title, markers, microsat, codes):
@@ -249,7 +249,7 @@ def test_any_locus_of_three_alleles_is_an_error_in_data_said_to_be_snps(tmp_path
     codes[0, :n_loci, 0] = 3
     data = from_alleles([codes])
     if how == "tag":
-        data.title = "Simulated [SNPs]"
+        data.title = "x [SNPs]"
     path = write_genepop(tmp_path / "s.gen", data)
     with pytest.raises(ValueError, match=rf"^s.gen: .* said to be SNPs, but {n_loci} of 10 loci "
                        rf"have more than two alleles, such as '{data.loci[0]}'"):  # fmt: skip

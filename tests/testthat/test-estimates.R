@@ -1,6 +1,6 @@
 test_that("each estimate is a row, with its intervals and what the prior cut off", {
   expect_identical(estimates()$estimates, data.frame(
-    dataset = c("simulated.gen, population 2", "a.gen, b.gen"), population = c(2L, NA), estimate = c(125.55, 80.0),
+    dataset = c("c.gen, population 2", "a.gen, b.gen"), population = c(2L, NA), estimate = c(125.55, 80.0),
     lower_50 = c(47.25, 60.0), upper_50 = c(336.9, 100.5), lower_99.5 = c(12.74, 20.5), upper_99.5 = c(1431.2, 300.0),
     below_prior = c(0.0, 0.0002), above_prior = c(0.04, 0.0)
   ))
@@ -9,7 +9,7 @@ test_that("each estimate is a row, with its intervals and what the prior cut off
 
 test_that("posteriors, samples and what was left out say which estimate they are of", {
   result <- estimates()
-  names <- c("simulated.gen, population 2", "a.gen, b.gen")
+  names <- c("c.gen, population 2", "a.gen, b.gen")
   expect_identical(result$posteriors, data.frame(
     dataset = rep(names, each = 3L), population = rep(c(2L, NA), each = 3L),
     probability = rep(c(0.25, 0.5, 0.75), 2L), ne = c(47.25, 125.55, 336.9, 60.0, 80.0, 100.5)
@@ -28,7 +28,7 @@ test_that("posteriors, samples and what was left out say which estimate they are
     mean = c(2.0, 2.125, 1.9), sd = c(0.25, 0.5, 0.125)
   ))
   expect_identical(result$files, data.frame(
-    dataset = names[c(1L, 2L, 2L)], population = c(2L, NA, NA), file = c("simulated.gen", "a.gen", "b.gen")
+    dataset = names[c(1L, 2L, 2L)], population = c(2L, NA, NA), file = c("c.gen", "a.gen", "b.gen")
   ))
   expect_identical(result$dropped$loci, data.frame(dataset = names[1L], population = 2L, locus = "L3"))
 })
@@ -73,8 +73,7 @@ test_that("the data check is one table for all estimates, if it was asked for", 
   value[[2L]]$checks <- list(statistic = list("fb[1-2]"), observed = list(0.5), outside = list(FALSE))
   result <- new_ne_estimates(value, quote(f()))
   expect_identical(result$checks, data.frame(
-    dataset = c("simulated.gen, population 2", "simulated.gen, population 2", "a.gen, b.gen"),
-    population = c(2L, 2L, NA),
+    dataset = c("c.gen, population 2", "c.gen, population 2", "a.gen, b.gen"), population = c(2L, 2L, NA),
     statistic = c("he[1]", "r2[1]", "fb[1-2]"), observed = c(0.25, NaN, 0.5), outside = c(TRUE, FALSE, FALSE)
   ))
   expect_output(print(result), "Data check: 1 of 3 statistics", fixed = TRUE)

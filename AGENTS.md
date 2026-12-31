@@ -102,7 +102,7 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 
 - **Comments explain why, not what.** Names say what code does; comments give the reason, the
   source and the trap: a non-obvious constraint, a workaround, index conventions (0- vs 1-based,
-  column layouts), numerical safeguards. Maths cites the paper equation (e.g. `# Smith 2020 eq. 14`).
+  column layouts), numerical safeguards. Maths cites the paper equation (e.g. `# Author YYYY eq. N`).
   Delete comments that only restate the code.
 - **User-facing documentation and messages** carry no `T-`, `D-` or review IDs, and no pictographic
   emoji (ticks and similar symbols are fine).
