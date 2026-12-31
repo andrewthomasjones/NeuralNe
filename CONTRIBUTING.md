@@ -55,7 +55,7 @@ does the computing in `python/`. You only need to set up the half that you chang
 5. Open a pull request that says what changed and why. The automatic checks start once
    the maintainer approves them.
 
-The language rules are in section 3 of [AGENTS.md](AGENTS.md). The rest of that file is about how the
+The language rules are in section 3 of [AGENTS.md](https://github.com/andrewthomasjones/NeuralNe/blob/main/AGENTS.md). The rest of that file is about how the
 maintainer works, and names files that are not in this repository; you can ignore it.
 
 ## Work done with AI
