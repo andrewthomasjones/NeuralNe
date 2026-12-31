@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from neuralne.io import files
-from neuralne.io.files import save_torch
+from neuralne.io.files import save_text, save_torch
 
 
 def test_save_torch_round_trips_and_leaves_no_partial(tmp_path: Path) -> None:
@@ -64,6 +64,54 @@ def test_interrupted_save_keeps_the_old_file(
         save_torch("new", path)
     assert torch.load(path) == "old"
     assert [p.name for p in tmp_path.iterdir()] == ["ckpt.pt"]
+
+
+def test_text_saved_while_another_session_writes_the_same_file(tmp_path: Path) -> None:
+    """Neither text is mixed into the other, and there is always a whole one to read."""
+    path = tmp_path / "meta.json"
+    save_text("the first", path)
+    with files.whole_file(path) as theirs:
+        theirs.write_text("theirs, which is the longer")
+        save_text("ours", path)
+        assert path.read_text() == "ours"
+    assert path.read_text() == "theirs, which is the longer"
+    assert [p.name for p in tmp_path.iterdir()] == ["meta.json"]
+
+
+@pytest.mark.parametrize("refusals", [2, 99])
+def test_a_file_that_is_being_read_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusals: int
+) -> None:
+    """Renaming over it is tried again for a while, then fails."""
+    tries = []
+    real_replace = files.os.replace
+
+    def busy(source: Path, target: Path) -> None:
+        """Refuse at first, as Windows does.
+
+        Args:
+            source: The finished file.
+            target: Its name.
+
+        Raises:
+            PermissionError: The first times.
+        """
+        tries.append(source)
+        if len(tries) <= refusals:
+            raise PermissionError("in use by another process")
+        real_replace(source, target)
+
+    monkeypatch.setattr(files.os, "replace", busy)
+    monkeypatch.setattr(files, "RENAME_WAITS", (0.0, 0.0, 0.0))
+    path = tmp_path / "meta.json"
+    if refusals == 2:
+        save_text("new", path)
+        assert path.read_text() == "new"
+    else:
+        with pytest.raises(PermissionError):
+            save_text("new", path)
+        assert len(tries) == 4
+        assert list(tmp_path.iterdir()) == []
 
 
 def test_identical_objects_give_identical_files(tmp_path: Path) -> None:

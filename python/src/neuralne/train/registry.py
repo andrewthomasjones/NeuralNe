@@ -14,7 +14,7 @@ from typing import Any
 
 from neuralne import COMPATIBILITY, __version__
 from neuralne.design import SamplingDesign
-from neuralne.io.files import read_torch, save_torch
+from neuralne.io.files import read_torch, save_text, save_torch
 from neuralne.nets import NeNetwork, NetConfig
 from neuralne.provenance import git_commit
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -144,7 +144,7 @@ def save_model(
 
         # Age models record the truth they were trained on (its version changes with it).
         meta["age_truth"] = AGE_TRUTH
-    (directory / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    save_text(json.dumps(meta, indent=2, default=str), directory / "meta.json")
     logger.info("Saved model %s to %s", network.config.name, directory)
     return directory
 

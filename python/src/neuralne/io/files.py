@@ -1,12 +1,17 @@
 """Writing result files so that readers never see a partial one."""
 
+import contextlib
 import io
 import os
+import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import torch
+
+RENAME_WAITS = (0.05, 0.1, 0.2, 0.5, 1.0)  # seconds
 
 
 class DamagedFileError(ValueError):
@@ -56,26 +61,69 @@ def ran_out_of_memory(error: Exception) -> bool:
     return isinstance(error, MemoryError) or any(words in str(error) for words in said)
 
 
-def save_torch(obj: Any, path: str | Path) -> None:
-    """Save a torch object atomically: under a temporary name, then renamed into place.
+@contextlib.contextmanager
+def whole_file(path: str | Path) -> Iterator[Path]:
+    """Write a file atomically: under a temporary name, then renamed into place.
 
     An interrupted save never leaves a truncated file for a resumed run to read. The temporary
     name is unique per call: pids repeat across containers, so a pid alone would let two runs
     sharing a pool overwrite or remove each other's temporary file.
 
     Args:
-        obj: Anything `torch.save` accepts.
         path: Destination file; its folder is created if needed.
+
+    Yields:
+        The temporary name to write to.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f"{path.name}.{uuid.uuid4().hex[:12]}.partial")
     try:
-        # Through a file object, so the archive's internal folder name is fixed rather than
-        # taken from the random temporary name: identical objects give identical files.
-        with open(partial, "wb") as handle:
-            torch.save(obj, handle)
-        os.replace(partial, path)
+        yield partial
+        _rename(partial, path)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
+
+
+def _rename(partial: Path, path: Path) -> None:
+    """Put a finished file in place.
+
+    Windows refuses while another process has the old file open, which it does only for a moment.
+
+    Args:
+        partial: The finished file.
+        path: Its name.
+    """
+    for wait in RENAME_WAITS:
+        try:
+            os.replace(partial, path)
+        except PermissionError:
+            time.sleep(wait)
+        else:
+            return
+    os.replace(partial, path)
+
+
+def save_torch(obj: Any, path: str | Path) -> None:
+    """Save a torch object atomically.
+
+    Args:
+        obj: Anything `torch.save` accepts.
+        path: Destination file; its folder is created if needed.
+    """
+    # Through a file object, so the archive's internal folder name is fixed rather than taken from
+    # the random temporary name: identical objects give identical files.
+    with whole_file(path) as partial, open(partial, "wb") as handle:
+        torch.save(obj, handle)
+
+
+def save_text(text: str, path: str | Path) -> None:
+    """Save text atomically, in UTF-8.
+
+    Args:
+        text: The text.
+        path: Destination file; its folder is created if needed.
+    """
+    with whole_file(path) as partial:
+        partial.write_text(text, encoding="utf-8")

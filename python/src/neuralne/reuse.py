@@ -3,7 +3,6 @@
 import contextlib
 import json
 import logging
-import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,7 @@ from typing import Any
 from neuralne import COMPATIBILITY
 from neuralne.cache import REQUEST, finished_models
 from neuralne.estimators.npe import sizes_in_range
-from neuralne.io.files import ran_out_of_memory
+from neuralne.io.files import ran_out_of_memory, save_text
 from neuralne.results import NeModel
 from neuralne.settings import BUDGETS, ModelPlan, TrainingOptions
 from neuralne.simulate import SimulatorConfig
@@ -66,13 +65,10 @@ def save_request(home: Path, request: dict[str, Any]) -> None:
         home: The model's folder in the cache.
         request: From `describe_request`.
     """
-    draft = home / f"{REQUEST}.{os.getpid()}"
     try:
-        draft.write_text(json.dumps(request, indent=2), encoding="utf-8")
-        draft.replace(home / REQUEST)
+        save_text(json.dumps(request, indent=2), home / REQUEST)
     except OSError as error:  # on Windows, another process may be reading the old record
         logger.warning("Could not record the model in %s for reuse: %s", home, error)
-        draft.unlink(missing_ok=True)
 
 
 def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
