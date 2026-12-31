@@ -44,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         warnings.showwarning = _show_warning
         try:
             COMMANDS[command](options)
+            remote.stop_if_interrupted()
         except (ValueError, OSError) as error:
             message = _as_options(str(error))
             print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
@@ -217,7 +218,13 @@ def _show_progress(progress: neuralne.Progress) -> None:
 
     Args:
         progress: The progress.
+
+    Raises:
+        KeyboardInterrupt: If the run was interrupted before.
     """
+    from neuralne.remote import stop_if_interrupted  # already loaded, by `main`
+
+    stop_if_interrupted()
     if not sys.stderr.isatty():
         if progress.differs:
             print(f"neuralne: {progress.label}: no trained model fits, the closest differs in: "

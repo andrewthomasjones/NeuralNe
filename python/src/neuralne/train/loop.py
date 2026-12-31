@@ -12,10 +12,13 @@ import copy
 import logging
 import math
 import multiprocessing
+import signal
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from types import FrameType
 from typing import Any, Protocol
 
 import pandas as pd
@@ -31,6 +34,7 @@ from neuralne.train.data import VALIDATION_SEED, BatchStream, SimulationStream
 logger = logging.getLogger(__name__)
 
 WORKER_EXIT_TIMEOUT_S = 5.0  # longest wait for terminated workers to be reaped
+QUEUE_CLOSE_TIMEOUT_S = 1.0  # longest wait for their queues to close, which takes no time
 
 Batch = dict[str, torch.Tensor]
 
@@ -306,31 +310,47 @@ def iterate_batches(
     Yields:
         An iterator over the batches, in order.
     """
-    iterator = iter(make_loader(stream, budget, prefetch_factor))
+    iterator = None
     try:
+        with _interrupts_held():  # or the workers would be left to torch's shutdown
+            iterator = iter(make_loader(stream, budget, prefetch_factor))
         yield iterator
     finally:
-        # `_workers` is private DataLoader state; without it, torch's own (slow) shutdown runs.
-        workers = getattr(iterator, "_workers", [])
-        if getattr(iterator, "_worker_pids_set", False):
-            # Stop torch's SIGCHLD handler from watching these workers first, as torch's own
-            # shutdown does; otherwise a terminated worker can raise "killed by signal" here.
-            try:
-                signal_handling._remove_worker_pids(id(iterator))
-                iterator._worker_pids_set = False
-            except AttributeError:  # private torch API changed: fall back to torch's shutdown
-                logger.warning("Cannot deregister DataLoader workers; using torch's slow shutdown")
-                workers = []
-        for stop in ("terminate", "kill"):  # SIGKILL only for a worker that ignored SIGTERM
-            for worker in workers:
-                if worker.is_alive():
-                    getattr(worker, stop)()
-            deadline = time.monotonic() + WORKER_EXIT_TIMEOUT_S
-            # is_alive() polls the exit status (waitpid), which records it for torch's join.
-            while any(worker.is_alive() for worker in workers) and time.monotonic() < deadline:
-                time.sleep(0.01)
-        if workers:
-            _skip_torch_shutdown(iterator)
+        try:
+            with _interrupts_held():  # a second one would leave this half done
+                _stop_workers(iterator)
+        except BaseException:  # one that came with the first, before it could be put off
+            _stop_workers(iterator)  # does nothing if that was done
+            raise
+
+
+def _stop_workers(iterator: Iterator[Batch] | None) -> None:
+    """End a DataLoader iterator's workers and shut it down, as `iterate_batches` describes.
+
+    Args:
+        iterator: The iterator, or None if it was never made.
+    """
+    # `_workers` is private DataLoader state; without it, torch's own (slow) shutdown runs.
+    workers = getattr(iterator, "_workers", [])
+    if getattr(iterator, "_worker_pids_set", False):
+        # Stop torch's SIGCHLD handler from watching these workers first, as torch's own
+        # shutdown does; otherwise a terminated worker can raise "killed by signal" here.
+        try:
+            signal_handling._remove_worker_pids(id(iterator))
+            iterator._worker_pids_set = False
+        except AttributeError:  # private torch API changed: fall back to torch's shutdown
+            logger.warning("Cannot deregister DataLoader workers; using torch's slow shutdown")
+            workers = []
+    for stop in ("terminate", "kill"):  # SIGKILL only for a worker that ignored SIGTERM
+        for worker in workers:
+            if worker.is_alive():
+                getattr(worker, stop)()
+        deadline = time.monotonic() + WORKER_EXIT_TIMEOUT_S
+        # is_alive() polls the exit status (waitpid), which records it for torch's join.
+        while any(worker.is_alive() for worker in workers) and time.monotonic() < deadline:
+            time.sleep(0.01)
+    if workers:
+        _skip_torch_shutdown(iterator)
 
 
 def _skip_torch_shutdown(iterator: Iterator[Batch]) -> None:
@@ -338,16 +358,61 @@ def _skip_torch_shutdown(iterator: Iterator[Batch]) -> None:
 
     See `iterate_batches` for why torch's shutdown would hang. With the workers reaped, what it
     has left to do is close the index queues; the queues' feeder threads are told not to wait
-    for the (dead) readers, so closing cannot block either.
+    for the (dead) readers.
+
+    Closing a queue takes its lock, which an interrupt can leave locked for good: Python raises
+    KeyboardInterrupt between any two steps, also just before the lock is released. So the queues
+    are closed in a thread that is not waited for when it gets stuck.
 
     Args:
         iterator: A multi-worker DataLoader iterator whose workers have all exited.
     """
     # Private torch state: makes `_shutdown_workers` (and so `__del__`) a no-op.
     iterator._shutdown = True
-    for queue in getattr(iterator, "_index_queues", []):
+    queues = getattr(iterator, "_index_queues", [])
+    for queue in queues:
         queue.cancel_join_thread()
-        queue.close()
+    closing = threading.Thread(target=lambda: [queue.close() for queue in queues], daemon=True)
+    closing.start()
+    closing.join(timeout=QUEUE_CLOSE_TIMEOUT_S)
+
+
+@contextlib.contextmanager
+def _interrupts_held() -> Iterator[None]:
+    """Put off Ctrl-C, and other signals that Python handles, to the end of a short step.
+
+    Only the main thread gets them, and may change what they do; in another this does nothing.
+
+    Yields:
+        None.
+    """
+    came: list[int] = []
+    handlers: dict[int, Any] = {}
+    if threading.current_thread() is threading.main_thread():
+        numbers = [getattr(signal, name, None) for name in ("SIGINT", "SIGTERM", "SIGHUP")]
+        # Windows has no SIGHUP.
+        usual = {number: signal.getsignal(number) for number in numbers if number is not None}
+        handlers = {number: handler for number, handler in usual.items() if callable(handler)}
+    holding = True
+
+    def hold(number: int, frame: FrameType | None) -> None:
+        # Once done, one that is still in place, because another signal came before it was taken
+        # away, does what was there before it.
+        if holding:
+            came.append(number)
+        else:
+            handlers[number](number, frame)
+
+    try:
+        for number in handlers:
+            signal.signal(number, hold)
+        yield
+    finally:
+        holding = False
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+        for number in came[:1]:
+            handlers[number](number, None)
 
 
 def materialize(stream: BatchStream, budget: CoreBudget | None = None) -> list[Batch]:

@@ -36,6 +36,7 @@ from dataclasses import asdict, fields, is_dataclass
 from functools import partial
 from multiprocessing.process import BaseProcess
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import numpy as np
@@ -94,6 +95,7 @@ def run(request: Path, result: Path) -> int:
         warnings.showwarning = partial(_show_warning, given)
         try:
             answer = {"ok": True, "value": plain(_call(json.loads(request.read_text("utf-8"))))}
+            stop_if_interrupted()
         except (Exception, KeyboardInterrupt) as error:
             traceback.print_exc()
             code = next((code for kind, code in ERRORS if isinstance(error, kind)), "internal")
@@ -314,14 +316,43 @@ def stop_with_parent() -> None:
 
 
 def interrupt_when_stopped() -> None:
-    """Treat being told to stop, or losing the terminal, as Ctrl-C.
+    """Treat being told to stop, or losing the terminal, as Ctrl-C, and remember that it came.
 
     By default either ends Python at once, and the workers it started carry on without it.
     """
-    for name in ("SIGTERM", "SIGHUP"):
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)  # Windows has no SIGHUP
-        if number is not None and signal.getsignal(number) is signal.SIG_DFL:  # not under nohup
-            signal.signal(number, signal.default_int_handler)
+        usual = (signal.SIG_DFL, signal.default_int_handler)
+        if number is not None and signal.getsignal(number) in usual:  # not under nohup
+            signal.signal(number, _interrupt)
+
+
+_interrupts: list[int] = []
+
+
+def _interrupt(number: int, frame: FrameType | None) -> None:
+    """Interrupt what is running.
+
+    Args:
+        number: The signal.
+        frame: What is running.
+    """
+    _interrupts.append(number)
+    signal.default_int_handler(number, frame)
+
+
+def stop_if_interrupted() -> None:
+    """Interrupt a run that goes on although it was interrupted.
+
+    Python drops an error that is raised while it clears an object away, and KeyboardInterrupt is
+    raised wherever Python happens to be. Called with each report of progress, which there is none
+    of while a run is ending, and once the work is done, for functions that report none.
+
+    Raises:
+        KeyboardInterrupt: If there was an interrupt.
+    """
+    if _interrupts:
+        raise KeyboardInterrupt
 
 
 def _send(event: str, content: dict[str, Any]) -> None:
@@ -339,7 +370,11 @@ def _show_progress(progress: Progress) -> None:
 
     Args:
         progress: The progress.
+
+    Raises:
+        KeyboardInterrupt: If the run was interrupted before.
     """
+    stop_if_interrupted()
     _send("progress", asdict(progress))
 
 
