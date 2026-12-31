@@ -20,4 +20,6 @@
   is older than NeuralNe is made for.
 * A genepop file that another program damaged on export, by losing homozygous genotypes, is refused or gets a warning.
 * A genotype with one of its two alleles missing (such as `0200`) is read as missing. The file was refused before.
+* Files from `write_genepop()`, and the example file, can be read by graph4lg, which took each genotype for that of the
+  next locus. They now hold `name, 0101`, not `name , 0101`. Names of individuals that contain a space still confuse it.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.
