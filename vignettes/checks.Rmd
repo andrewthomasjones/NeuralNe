@@ -1,0 +1,16 @@
+---
+title: "Checking the data and the training"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Checking the data and the training}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## Check the data
+
+*To be written.*
+
+## Check the training
+
+*To be written.*

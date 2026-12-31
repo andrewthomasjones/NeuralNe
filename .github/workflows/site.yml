@@ -1,0 +1,58 @@
+# Builds the website (.github/scripts/build-site.sh) to show that it can be built: on a PR that changes
+# what is on it, and weekly. It is kept with the run for a week, to look at; nothing is published.
+name: site
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - _pkgdown.yml
+      - DESCRIPTION
+      - NEWS.md
+      - man/**
+      - vignettes/**
+      - python/src/neuralne/*.py
+      - .github/scripts/build-site.sh
+      - .github/scripts/python-docs.py
+      - .github/workflows/site.yml
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Drafts apart, as in end-to-end.yml. Not github.workflow: that is the caller's when weekly.yml calls.
+  group: site-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: Website
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        with:
+          extra-packages: any::pkgdown, local::.
+          cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false
+      - name: Build the website
+        run: .github/scripts/build-site.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: website
+          path: docs
+          retention-days: 7

@@ -25,7 +25,7 @@ renv/staging/
 *.Rcheck/
 *.tar.gz
 README_cache/
-# pkgdown output (if the project adds a pkgdown site)
+# the website (.github/scripts/build-site.sh)
 docs/
 src/*.o
 src/*.so
@@ -43,3 +43,4 @@ coverage.xml
 python/dist/
 *.egg-info/
 coverage-r.xml
+docs-python/
