@@ -2,7 +2,7 @@
 
 Layout: a title line; locus names, one per line or comma-separated on one line; then one block
 per population, each starting with a line "Pop" (any case), holding lines
-"individual name , genotype genotype ...". A genotype is two alleles written with 2 or 3 digits
+"individual name, genotype genotype ...". A genotype is two alleles written with 2 or 3 digits
 each ("0102", "102105"); "0000" (or "000000") is missing, and so is a genotype with one allele 0
 ("0200"). Several input files of real data (NeEstimator, ONeSAMP) use this format; ONeSAMP 3.0
 needs SNP alleles coded as bases (A=01, C=02, G=03, T=04), so SNPs are written as 01/02 (A/C).
