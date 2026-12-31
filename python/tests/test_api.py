@@ -320,31 +320,45 @@ def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, opt
 
 @pytest.fixture(scope="module")
 def mapped(options, tmp_path_factory):
-    """Data, the map of their loci, and an estimate with the model trained on it."""
+    """Data, the map of their loci, and an estimate with the model trained on it.
+
+    The map is in another order than the data and irregular, and one locus in the middle does not
+    vary, so that a place given to the wrong locus shows.
+    """
     folder = tmp_path_factory.mktemp("map")
-    data = neuralne.simulate_pop(80, 10, 24, linkage=3, seed=5, path=folder / "a.gen")
-    rows = [f"{locus},{'XYZ'[j % 3]},{4 * j}" for j, locus in enumerate(data.loci)]
+    whole = neuralne.simulate_pop(80, 10, 24, linkage=3, seed=5, path=folder / "all.gen")
+    (counts,) = to_counts(read_genepop(whole.path))
+    counts[:, 11] = 2
+    path = neuralne.io.write_genepop(folder / "a.gen", neuralne.io.from_counts([counts]))
+    data = neuralne.read_genepop(path)
+    rng = np.random.default_rng(8)
+    place = rng.choice([0, 0, 0, 1, 1, 2], 24), rng.uniform(0, 90, 24).round(2)
+    rows = [f"{data.loci[j]},{'XYZ'[place[0][j]]},{place[1][j]}" for j in rng.permutation(24)]
     file = folder / "map.csv"
     file.write_text("\n".join(["locus,chromosome,position", *rows]))
     asked = {"linkage": file, "training": options, "max_sims": 16, "cache_dir": folder, "cores": 1}
-    (estimate,) = neuralne.estimate_ne(data.path, **asked)
-    return data, file, estimate, asked
+    (estimate,) = neuralne.estimate_ne(path, **asked)
+    return data, file, estimate, asked, place
 
 
 def test_an_estimate_on_a_linkage_map(mapped):
-    data, file, estimate, asked = mapped
+    data, file, estimate, asked, (chromosome, position) = mapped
     model = estimate.model
     assert (model.settings["linkage"], model.settings["founders"]) == ("map", "coalescent")
-    # The estimator's own answer: chromosomes as numbers, and positions in Morgans.
-    place = np.arange(24) % 3, 0.04 * np.arange(24)
-    direct = NPEEstimator.from_registry(model.directory).estimate(
-        to_counts(read_genepop(data.path)), locus_map=place
-    )
-    assert estimate.posterior["means"] == pytest.approx(direct.raw["means_log10"], rel=1e-6)
-    elsewhere = NPEEstimator.from_registry(model.directory).estimate(
-        to_counts(read_genepop(data.path)), locus_map=(place[0], np.zeros(24))
-    )
-    assert elsewhere.raw["means_log10"] != pytest.approx(direct.raw["means_log10"], rel=1e-6)
+    samples = to_counts(read_genepop(data.path))
+    direct = NPEEstimator.from_registry(model.directory)
+    right = direct.estimate(samples, locus_map=(chromosome, position / 100)).raw["means_log10"]
+    assert estimate.posterior["means"] == pytest.approx(right, rel=1e-6)
+    shifted = np.roll(chromosome, 1), np.roll(position, 1) / 100
+    wrong = direct.estimate(samples, locus_map=shifted).raw["means_log10"]
+    assert wrong != pytest.approx(right, rel=1e-6)
+    # It is trained on the map of the loci it sees.
+    seen = np.arange(24) != 11
+    assert estimate.dropped_loci == (data.loci[11],)
+    order = np.lexsort((position[seen], chromosome[seen]))
+    simulator = model.meta["simulator"]
+    assert simulator["map_chromosome"] == chromosome[seen][order].tolist()
+    assert simulator["map_position"] == pytest.approx(position[seen][order] / 100)
     (again,) = neuralne.estimate_ne(data.path, **asked)
     assert again.model.reused and again.estimate == estimate.estimate
     (given,) = neuralne.estimate_ne(data.path, model=model, linkage=file, cores=1)
@@ -352,7 +366,7 @@ def test_an_estimate_on_a_linkage_map(mapped):
 
 
 def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
-    data, file, estimate, asked = mapped
+    data, file, estimate, asked, _ = mapped
 
     def kept_for(linkage):
         (dataset,) = api.load_datasets(data.path)
@@ -368,7 +382,8 @@ def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
     text = file.read_text()
     lines = text.splitlines()
     without = "\n".join(line.rpartition(",")[0] for line in lines)
-    for changed in (text.replace(",92", ",93"), text.replace(",Z,92", ",X,92"), without):
+    moved = "\n".join([*lines[:-1], lines[-1].rpartition(",")[0] + ",95"])
+    for changed in (moved, text.replace(",Z,", ",Y,"), without):
         assert changed != text
         other.write_text(changed)
         with pytest.raises(ValueError, match="was trained on another linkage map than"):
@@ -383,17 +398,18 @@ def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
         neuralne.check_data(data.path, linkage=other, n=5)
 
 
-def test_the_check_simulates_on_the_map(mapped):
-    """Loci in one place are inherited together, which shows in the simulations' r2."""
-    data, file, _, _ = mapped
-    together = file.with_name("together.csv")
-    rows = [f"{locus},1,50" for locus in data.loci]
-    together.write_text("\n".join(["locus,chromosome,position", *rows]))
-    r2 = [
-        neuralne.check_data(data.path, linkage=linkage, n=30).set_index("statistic").loc["r2[1]"]
-        for linkage in (file, together)
-    ]
-    assert r2[1]["q50"] > 2 * r2[0]["q50"]
+def test_the_check_simulates_on_the_map(tmp_path):
+    """Loci close together are inherited together, which shows in the simulations' r2."""
+    data = neuralne.simulate_pop(60, 40, 40, seed=5, path=tmp_path / "a.gen")
+    middle = []
+    for name, chromosome in (("apart", lambda j: j), ("together", lambda _: 1)):
+        rows = [f"{locus},c{chromosome(j)},{50 + j / 4}" for j, locus in enumerate(data.loci)]
+        file = tmp_path / f"{name}.csv"
+        file.write_text("\n".join(["locus,chromosome,position", *rows]))
+        table = neuralne.check_data(data.path, linkage=file, prior=(30, 200), n=40)
+        middle.append(table.set_index("statistic").loc["r2[1]", "q50"])
+    apart, together = middle
+    assert together > 2 * apart
 
 
 def test_saved_mixture_weights_add_up_to_one():

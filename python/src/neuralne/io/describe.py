@@ -6,6 +6,7 @@ of each locus (k_j), and the missing-call rate the training simulations should u
 trained at the data's own rate).
 """
 
+import csv
 import logging
 from dataclasses import dataclass
 from io import StringIO
@@ -297,6 +298,14 @@ def missing_fields(
     return {"missing_individuals": individuals, "missing_loci": loci}
 
 
+# A longer chromosome means that the positions are most likely in base pairs.
+MAX_CHROMOSOME_CM = 1000
+
+# What the map gives as the chromosome of a locus that is not placed: nothing, NA as R writes it, or
+# 0 as PLINK does.
+NOT_PLACED = ("", "NA", "0")
+
+
 def _map_table(map_file: str | Path):
     """A linkage map file as a table indexed by locus name (see `read_map` for the format).
 
@@ -305,26 +314,36 @@ def _map_table(map_file: str | Path):
 
     Returns:
         pandas DataFrame indexed by locus, with `chromosome` (str) and, if present, `position`
-        (float, cM). Loci without a chromosome are left out.
+        (float, cM). Loci that are not placed on a chromosome are left out.
 
     Raises:
-        ValueError: If the columns are missing, a locus appears twice, or a position is
-            missing or negative.
+        ValueError: If the file is not a table, the columns are missing, a locus appears twice, a
+            position is missing or negative, or a chromosome is longer than `MAX_CHROMOSOME_CM`.
     """
     import pandas as pd
 
-    # As in count_chromosomes: comma or tab, names kept as written.
-    table = pd.read_csv(StringIO(read_text(Path(map_file))), sep=None, engine="python", dtype=str)
+    # As in count_chromosomes: comma or tab, names kept as written, but for spaces around them.
+    text = StringIO(read_text(Path(map_file)))
+    try:
+        table = pd.read_csv(text, sep=None, engine="python", dtype=str, keep_default_na=False)
+    except (csv.Error, ValueError) as error:
+        raise ValueError(f"{map_file} can't be read as a linkage map ({error})") from error
+    table = table.rename(columns=str.strip).apply(lambda column: column.str.strip())
     if not {"locus", "chromosome"} <= set(table.columns):
         raise ValueError(f"{map_file} needs a header with columns 'locus' and 'chromosome'")
     if table["locus"].duplicated().any():
         repeated = table["locus"][table["locus"].duplicated()].iloc[0]
         raise ValueError(f"{map_file} lists locus {repeated!r} more than once")
-    table = table.dropna(subset=["chromosome"])  # empty, or NA as R writes it: not placed
+    table = table[~table["chromosome"].isin(NOT_PLACED)]
     if "position" in table.columns:
-        table["position"] = pd.to_numeric(table["position"], errors="coerce")
+        table = table.assign(position=pd.to_numeric(table["position"], errors="coerce"))
         if table["position"].isna().any() or (table["position"] < 0).any():
             raise ValueError(f"{map_file}: every position must be a number >= 0 (cM)")
+        if (table["position"] > MAX_CHROMOSOME_CM).any():
+            raise ValueError(
+                f"{map_file} has a position of {table['position'].max():.10g}: positions "
+                f"must be in cM, at most {MAX_CHROMOSOME_CM}, not in base pairs"
+            )
     return table.set_index("locus")
 
 

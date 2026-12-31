@@ -42,11 +42,50 @@ def test_read_map_orders_loci_and_reads_positions(tmp_path):
     (tmp_path / "blank.csv").write_text("locus,chromosome,position\na,1,\n")
     with pytest.raises(ValueError, match="every position"):
         read_map(tmp_path / "blank.csv", ["a"])
-    for nothing in ("", "NA"):
-        (tmp_path / "none.csv").write_text(f"locus,chromosome,position\na,1,2\nb,{nothing},\n")
-        assert read_map(tmp_path / "none.csv", ["a"])[0].tolist() == ["1"]  # b is not asked for
+
+
+def test_read_map_takes_loci_without_a_chromosome_as_not_placed(tmp_path):
+    """They are an error only if they are asked for."""
+    import pytest
+
+    from neuralne.io.describe import read_map
+
+    path = tmp_path / "map.csv"
+    for nothing in ("", " ", "NA", "0"):
+        path.write_text(f"locus,chromosome,position\na,1,2\nb,{nothing},\n")
+        assert read_map(path, ["a"])[0].tolist() == ["1"]
         with pytest.raises(ValueError, match=r"1 of 2 loci .* no chromosome there \(first: 'b'\)"):
-            read_map(tmp_path / "none.csv", ["a", "b"])
+            read_map(path, ["a", "b"])
+
+
+def test_read_map_ignores_spaces_but_keeps_names_as_written(tmp_path):
+    """Regression (review): ' 1' and '1' were two chromosomes."""
+    from neuralne.io.describe import read_map
+
+    path = tmp_path / "map.csv"
+    path.write_text("locus, chromosome, position\na , 1, 2.5\nNA,1 ,3\nnull,None,4\nd,01,5\n")
+    chromosome, position = read_map(path, ["a", "NA", "null", "d"])
+    assert chromosome.tolist() == ["1", "1", "None", "01"]
+    assert position.tolist() == [2.5, 3.0, 4.0, 5.0]
+
+
+def test_read_map_refuses_base_pairs_and_files_that_are_not_tables(tmp_path):
+    """1000 cM is the longest chromosome taken."""
+    import pytest
+
+    from neuralne.io.describe import read_map
+
+    path = tmp_path / "map.csv"
+    path.write_text("locus,chromosome,position\na,1,1000\n")
+    assert read_map(path, ["a"])[1].tolist() == [1000.0]
+    for far, said in (("1000.5", "1000.5"), ("48123456", "48123456"), ("inf", "inf")):
+        path.write_text(f"locus,chromosome,position\na,1,5\nb,1,{far}\n")
+        with pytest.raises(ValueError, match=f"position of {said}: positions must be in cM"):
+            read_map(path, ["a"])
+    for text in ("", "nothing\n"):
+        path.write_text(text)
+        with pytest.raises(ValueError, match=r"can't be read as a linkage map|needs a header"):
+            read_map(path, ["a"])
 
 
 def test_drop_near_empty_keeps_individuals_at_or_below_the_threshold():

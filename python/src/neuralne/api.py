@@ -136,9 +136,10 @@ def estimate_ne(
             model is trained at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
             linkage map: a comma- or tab-separated file with columns `locus`, `chromosome` and, if
-            known, `position` in cM. The map must have every locus in the data, and the model then
-            uses where each one lies. Without positions, only which loci share a chromosome counts,
-            and each chromosome is taken to be 100 cM long.
+            known, `position` in cM, at most 1000. The map must have every locus in the data, and
+            the model then uses where each one lies. A locus with no chromosome, or chromosome
+            `NA` or 0, counts as not in the map. Without positions, only which loci share a
+            chromosome counts, and each chromosome is taken to be 100 cM long.
         prior: Smallest and largest population size to simulate, from 2 to 100000. The posterior
             of Ne is cut off there, with a warning if a visible part of it lay outside. The Ne of
             a simulated population varies a little around its size, so set the limits well beyond
