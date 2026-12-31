@@ -7,18 +7,20 @@
 set -uo pipefail
 (($# >= 2 && $# % 2 == 0)) || { echo "usage: run-together.sh NAME COMMAND [NAME COMMAND ...]" >&2; exit 2; }
 limit="${TOGETHER_LIMIT:-1200}"
+[[ "$limit" =~ ^[0-9]+$ ]] || { echo "TOGETHER_LIMIT is not a number of seconds: $limit" >&2; exit 2; }
+set -m  # each command in a process group of its own, so that all it started is stopped with it
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 names=() pids=()
 while (($# > 0)); do
-  (SECONDS=0; bash -c "$2"; status=$?; echo "($SECONDS s)"; exit "$status") >"$logs/${#names[@]}" 2>&1 &
+  (SECONDS=0; bash -c "$2"; status=$?; echo "($SECONDS s)"; exit "$status") >>"$logs/${#names[@]}" 2>&1 &
   pids+=($!) names+=("$1")
   shift 2
 done
 SECONDS=0
 while [[ -n "$(jobs -pr)" ]] && ((SECONDS < limit)); do sleep 1; done
 for i in "${!pids[@]}"; do
-  kill "${pids[i]}" 2>/dev/null && echo "(stopped after $limit s)" >>"$logs/$i"
+  kill -- "-${pids[i]}" 2>/dev/null && echo "(stopped after $limit s)" >>"$logs/$i"
 done
 failed=()
 for i in "${!names[@]}"; do
