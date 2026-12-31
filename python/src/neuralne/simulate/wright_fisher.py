@@ -1236,7 +1236,8 @@ def _closest_passing(mask: np.ndarray, linkage: LinkageMap, rng: np.random.Gener
     - candidates lie only around the data loci (`place_on_map`), not all along a region, so a locus
       with none that passes takes one of a neighbour's;
     - when too few pass, more candidates are drawn for the same pedigree, not a new simulation;
-    - loci with a passing candidate of their own go first, and the rest follow at random.
+    - loci with a passing candidate of their own go first, and the rest follow at random (the
+      paper gives no order; the program goes along the chromosome).
 
     Args:
         mask: (candidates,) loci passing the filters, enough of them on every chromosome.
