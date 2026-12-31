@@ -44,6 +44,13 @@ current_install <- function(home = python_home()) {
   return(file.path(home, name))
 }
 
+# The install that a Python belongs to, or NULL if we did not make it. It may be one that was replaced,
+# which another session started with or the user has named.
+install_of <- function(python) {
+  folder <- dirname(dirname(dirname(python)))
+  return(if (identical(python_in(folder), python) && file.exists(file.path(folder, "used"))) folder)
+}
+
 # The Python to use, or NULL: the user's own if they name one, else the one `install_neuralne()` made.
 find_python <- function(call = rlang::caller_env()) {
   own <- getOption("NeuralNe.python")

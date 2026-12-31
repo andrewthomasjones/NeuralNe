@@ -162,6 +162,7 @@ test_that("too little disk space is an error", {
 
 test_that("old installs are removed, unless current or used in the last day", {
   home <- local_home()
+  withr::local_options(NeuralNe.verbose = FALSE)
   fake_install(home, "ne-1", days_old = 3.0)
   fake_install(home, "ne-2", days_old = 0.5)
   fake_install(home, "ne-3", current = TRUE, days_old = 3.0)
@@ -175,6 +176,44 @@ test_that("old installs are removed, unless current or used in the last day", {
   Sys.setFileTime(file.path(home, "backup", "used"), Sys.time() - 3.0 * 86400.0)
   remove_old_installs(home)
   expect_setequal(list.files(home), c("current.txt", "ne-2", "ne-3", mine))
+})
+
+test_that("old installs that belong to another user, and links, are left alone", {
+  skip_on_os("windows")
+  skip_if(Sys.info()[["effective_user"]] == "root", "root can write anywhere")
+  home <- local_home()
+  fake_install(home, "ne-1", current = TRUE)
+  theirs <- fake_install(home, "ne-2", days_old = 3.0)
+  Sys.chmod(theirs, "500")
+  withr::defer(Sys.chmod(theirs, "700"))
+  elsewhere <- fake_install(withr::local_tempdir(), "ne-3", days_old = 3.0)
+  file.symlink(elsewhere, file.path(home, "ne-3"))
+  expect_no_message(remove_old_installs(home))
+  expect_true(file.exists(python_in(theirs)))
+  expect_true(file.exists(python_in(elsewhere)))
+})
+
+test_that("removing old installs is said, unless NeuralNe is to be quiet", {
+  home <- local_home()
+  fake_install(home, "ne-1", current = TRUE)
+  fake_install(home, "ne-2", days_old = 3.0)
+  withr::local_options(NeuralNe.verbose = TRUE)
+  expect_message(remove_old_installs(home), "Removing 1 old install of the Python package")
+  fake_install(home, "ne-3", days_old = 3.0)
+  withr::local_options(NeuralNe.verbose = FALSE)
+  expect_no_message(remove_old_installs(home))
+  expect_setequal(list.files(home), c("current.txt", "ne-1"))
+})
+
+test_that("an install is told from the user's own Python, also once it was replaced", {
+  home <- local_home()
+  replaced <- fake_install(home, "ne-1")
+  fake_install(home, "ne-2", current = TRUE)
+  expect_identical(install_of(python_in(replaced)), replaced)
+  expect_null(install_of(file.path(home, "bin", "python3")))
+  expect_null(install_of("python"))
+  file.remove(file.path(replaced, "used"))
+  expect_null(install_of(python_in(replaced)))
 })
 
 test_that("an install that can't be removed whole keeps its mark, to be tried again", {
@@ -207,6 +246,7 @@ test_that("a new install must run, and use this package's message format", {
 
 test_that("starting Python removes old installs, and marks its own as in use", {
   home <- local_home()
+  withr::local_options(NeuralNe.verbose = FALSE)
   local_stand_in()
   current <- fake_install(home, "ne-1", current = TRUE, days_old = 3.0)
   fake_install(home, "ne-2", days_old = 3.0)

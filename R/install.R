@@ -231,6 +231,7 @@ pip_arguments <- function(wanted, python, gpu) {
 
 # Run uv, which reticulate finds or fetches. Python is not started in this session.
 run_uv <- function(arguments, folder, call) {
+  mark_used(folder) # again before each step, in case the computer slept during the last
   # From a neutral folder, or uv would follow the settings of a project the user happens to be in.
   # Settings for mirrors and proxies are kept, those that would change what is installed are not.
   withr::local_dir(folder)
@@ -328,11 +329,17 @@ while_in_use <- function(folder, on_wait = NULL) {
 # user chooses the home, which may hold other things: only a folder with our name and mark is ours.
 remove_old_installs <- function(home) {
   folders <- list.files(home, pattern = "^ne-[0-9a-f]+$", full.names = TRUE)
-  # Not those of another user, which would be tried in vain each time Python starts.
-  folders <- folders[file.exists(file.path(folders, "used")) & file.access(folders, 2L) == 0L]
+  # Not those of another user, which would be tried in vain each time Python starts, nor links, which
+  # may lead anywhere.
+  ours <- file.exists(file.path(folders, "used")) & file.access(folders, 2L) == 0L & !nzchar(Sys.readlink(folders))
+  folders <- folders[ours]
   used <- file.mtime(file.path(folders, "used"))
   old <- difftime(Sys.time(), used, units = "days") > in_use_days
-  for (folder in folders[old & basename(folders) != basename(current_install(home))]) {
+  old <- folders[old & basename(folders) != basename(current_install(home))]
+  if (length(old) > 0L && isTRUE(getOption("NeuralNe.verbose", TRUE))) {
+    cli::cli_inform("Removing {length(old)} old install{?s} of the Python package, to free disk space.")
+  }
+  for (folder in old) {
     remove_install(folder)
   }
   return(invisible(NULL))
