@@ -95,6 +95,7 @@ def run(request: Path, result: Path) -> int:
         warnings.showwarning = partial(_show_warning, given)
         try:
             answer = {"ok": True, "value": plain(_call(json.loads(request.read_text("utf-8"))))}
+            stop_if_interrupted()
         except (Exception, KeyboardInterrupt) as error:
             traceback.print_exc()
             code = next((code for kind, code in ERRORS if isinstance(error, kind)), "internal")
@@ -345,7 +346,7 @@ def stop_if_interrupted() -> None:
 
     Python drops an error that is raised while it clears an object away, and KeyboardInterrupt is
     raised wherever Python happens to be. Called with each report of progress, which there is none
-    of while a run is ending.
+    of while a run is ending, and once the work is done, for functions that report none.
 
     Raises:
         KeyboardInterrupt: If there was an interrupt.

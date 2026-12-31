@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from types import FrameType
 from typing import Any, Protocol
 
 import pandas as pd
@@ -315,27 +316,37 @@ def iterate_batches(
             iterator = iter(make_loader(stream, budget, prefetch_factor))
         yield iterator
     finally:
-        # `_workers` is private DataLoader state; without it, torch's own (slow) shutdown runs.
-        workers = getattr(iterator, "_workers", [])
-        if getattr(iterator, "_worker_pids_set", False):
-            # Stop torch's SIGCHLD handler from watching these workers first, as torch's own
-            # shutdown does; otherwise a terminated worker can raise "killed by signal" here.
-            try:
-                signal_handling._remove_worker_pids(id(iterator))
-                iterator._worker_pids_set = False
-            except AttributeError:  # private torch API changed: fall back to torch's shutdown
-                logger.warning("Cannot deregister DataLoader workers; using torch's slow shutdown")
-                workers = []
-        for stop in ("terminate", "kill"):  # SIGKILL only for a worker that ignored SIGTERM
-            for worker in workers:
-                if worker.is_alive():
-                    getattr(worker, stop)()
-            deadline = time.monotonic() + WORKER_EXIT_TIMEOUT_S
-            # is_alive() polls the exit status (waitpid), which records it for torch's join.
-            while any(worker.is_alive() for worker in workers) and time.monotonic() < deadline:
-                time.sleep(0.01)
-        if workers:
-            _skip_torch_shutdown(iterator)
+        with _interrupts_held():  # a second one would leave this half done
+            _stop_workers(iterator)
+
+
+def _stop_workers(iterator: Iterator[Batch] | None) -> None:
+    """End a DataLoader iterator's workers and shut it down, as `iterate_batches` describes.
+
+    Args:
+        iterator: The iterator, or None if it was never made.
+    """
+    # `_workers` is private DataLoader state; without it, torch's own (slow) shutdown runs.
+    workers = getattr(iterator, "_workers", [])
+    if getattr(iterator, "_worker_pids_set", False):
+        # Stop torch's SIGCHLD handler from watching these workers first, as torch's own
+        # shutdown does; otherwise a terminated worker can raise "killed by signal" here.
+        try:
+            signal_handling._remove_worker_pids(id(iterator))
+            iterator._worker_pids_set = False
+        except AttributeError:  # private torch API changed: fall back to torch's shutdown
+            logger.warning("Cannot deregister DataLoader workers; using torch's slow shutdown")
+            workers = []
+    for stop in ("terminate", "kill"):  # SIGKILL only for a worker that ignored SIGTERM
+        for worker in workers:
+            if worker.is_alive():
+                getattr(worker, stop)()
+        deadline = time.monotonic() + WORKER_EXIT_TIMEOUT_S
+        # is_alive() polls the exit status (waitpid), which records it for torch's join.
+        while any(worker.is_alive() for worker in workers) and time.monotonic() < deadline:
+            time.sleep(0.01)
+    if workers:
+        _skip_torch_shutdown(iterator)
 
 
 def _skip_torch_shutdown(iterator: Iterator[Batch]) -> None:
@@ -372,15 +383,28 @@ def _interrupts_held() -> Iterator[None]:
         None.
     """
     came: list[int] = []
-    handlers = {}
+    handlers: dict[int, Any] = {}
     if threading.current_thread() is threading.main_thread():
-        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-            number = getattr(signal, name, None)  # Windows has no SIGHUP
-            if number is not None and callable(signal.getsignal(number)):
-                handlers[number] = signal.signal(number, lambda number, _: came.append(number))
+        numbers = [getattr(signal, name, None) for name in ("SIGINT", "SIGTERM", "SIGHUP")]
+        # Windows has no SIGHUP.
+        usual = {number: signal.getsignal(number) for number in numbers if number is not None}
+        handlers = {number: handler for number, handler in usual.items() if callable(handler)}
+    holding = True
+
+    def hold(number: int, frame: FrameType | None) -> None:
+        # Once done, one that is still in place, because another signal came before it was taken
+        # away, does what was there before it.
+        if holding:
+            came.append(number)
+        else:
+            handlers[number](number, frame)
+
     try:
+        for number in handlers:
+            signal.signal(number, hold)
         yield
     finally:
+        holding = False
         for number, handler in handlers.items():
             signal.signal(number, handler)
         for number in came[:1]:

@@ -44,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         warnings.showwarning = _show_warning
         try:
             COMMANDS[command](options)
+            remote.stop_if_interrupted()
         except (ValueError, OSError) as error:
             message = _as_options(str(error))
             print(f"{_clear_line()}neuralne: {message}", file=sys.stderr)
