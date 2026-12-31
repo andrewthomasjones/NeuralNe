@@ -14,7 +14,7 @@ from typing import Any
 
 from neuralne import COMPATIBILITY, __version__
 from neuralne.design import SamplingDesign
-from neuralne.io.files import read_torch, save_text, save_torch
+from neuralne.io.files import one_at_a_time, read_torch, save_text, save_torch
 from neuralne.nets import NeNetwork, NetConfig
 from neuralne.provenance import git_commit
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
@@ -121,7 +121,6 @@ def save_model(
     """
     directory = model_dir(root, network.design, network.config.name)
     directory.mkdir(parents=True, exist_ok=True)
-    save_torch(network.state_dict(), directory / "model.pt")
     meta = {
         "registry_format": REGISTRY_FORMAT,
         "compatibility": COMPATIBILITY,
@@ -144,7 +143,12 @@ def save_model(
 
         # Age models record the truth they were trained on (its version changes with it).
         meta["age_truth"] = AGE_TRUTH
-    save_text(json.dumps(meta, indent=2, default=str), directory / "meta.json")
+    record = json.dumps(meta, indent=2, default=str)
+    # Runs with other limits on time or steps share the folder, and the record must not describe
+    # another run's weights: whether a model was trained for long enough is read from it.
+    with one_at_a_time(directory):
+        save_torch(network.state_dict(), directory / "model.pt")
+        save_text(record, directory / "meta.json")
     logger.info("Saved model %s to %s", network.config.name, directory)
     return directory
 

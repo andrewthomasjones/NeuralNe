@@ -1,8 +1,11 @@
 """Writing result files so that readers never see a partial one."""
 
 import contextlib
+import errno
 import io
+import logging
 import os
+import sys
 import time
 import uuid
 from collections.abc import Iterator
@@ -11,7 +14,15 @@ from typing import Any
 
 import torch
 
+logger = logging.getLogger(__name__)
+
 RENAME_WAITS = (0.05, 0.1, 0.2, 0.5, 1.0)  # seconds
+LOCK = "saving.lock"  # the file whose lock says that someone is saving (`one_at_a_time`)
+LOCK_LIMIT_S = 30.0  # far longer than saving a model takes
+LOCK_POLL_S = 0.05
+# What the system says when another has the lock: Windows the first, the others the second (and
+# the first over some network file systems).
+HELD = (errno.EACCES, errno.EAGAIN)
 
 
 class DamagedFileError(ValueError):
@@ -103,6 +114,159 @@ def _rename(partial: Path, path: Path) -> None:
         else:
             return
     os.replace(partial, path)
+
+
+@contextlib.contextmanager
+def one_at_a_time(folder: str | Path) -> Iterator[None]:
+    """Wait for others that are saving files that belong together in a folder, then hold them off.
+
+    The turn is the operating system's lock on a file in the folder, which the system frees when
+    its process ends, however it ends. The file stays: removing it would let a process that has it
+    open and one that makes it anew both hold "the" lock.
+
+    A save is never given up for the lock: where the file system has no locks, or another process
+    holds this one for longer than `LOCK_LIMIT_S`, a warning is logged and the save goes ahead.
+
+    Args:
+        folder: The folder; it must exist.
+
+    Yields:
+        None, when it is this process's turn.
+
+    Raises:
+        OSError: If the file can't be made, as in a folder that can't be written to.
+    """
+    path = Path(folder) / LOCK
+    handle = _open_lock(path)
+    try:
+        locked = handle is not None and _wait_for_lock(handle, path)
+        try:
+            yield
+        finally:
+            if locked:
+                # Closing frees the lock too, but not while a process forked meanwhile has a copy
+                # of the handle (POSIX), and Windows promises no moment for it.
+                with contextlib.suppress(OSError):
+                    _unlock(handle)
+    finally:
+        if handle is not None:
+            with contextlib.suppress(OSError):
+                os.close(handle)
+
+
+def _open_lock(path: Path) -> int | None:
+    """Open the file that is locked, making it if needed.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The open file. None, after a warning, if another person who uses this cache made it: the
+        model itself can still be replaced.
+
+    Raises:
+        OSError: If the file can't be made, as in a folder that can't be written to.
+    """
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)  # not a program, as 0o777 would be
+    except PermissionError as error:
+        if not path.exists():
+            raise
+        logger.warning("Saving without the lock on %s, which failed: %s", path, error)
+        return None
+
+
+def _wait_for_lock(handle: int, path: Path) -> bool:
+    """Take the lock on an open file, once no other process has it.
+
+    It asks again and again and never blocks, since a blocking request has no limit, and the holder
+    may be a suspended process or a file server that no longer answers.
+
+    Args:
+        handle: The open file.
+        path: Its name, for the log.
+
+    Returns:
+        Whether the lock was taken. False after a warning: the caller goes ahead without it.
+    """
+    deadline = time.monotonic() + LOCK_LIMIT_S
+    while True:
+        try:
+            _lock(handle)
+        except OSError as error:
+            if error.errno not in HELD:
+                logger.warning("Saving without the lock on %s, which failed: %s", path, error)
+                return False
+        else:
+            return True
+        if time.monotonic() >= deadline:
+            logger.warning(
+                "Saving without the lock on %s, which another run has held for %.0f s",
+                path,
+                LOCK_LIMIT_S,
+            )
+            return False
+        time.sleep(LOCK_POLL_S)
+
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _lock(handle: int) -> None:
+        """Lock an open file for this process alone, without waiting.
+
+        Args:
+            handle: The open file.
+
+        Raises:
+            OSError: With an `errno` in `HELD` if another has the lock, and another if the file
+                can't be locked.
+        """
+        # Windows locks bytes from where the file is being read, not the file: all lock byte 0,
+        # which need not exist.
+        os.lseek(handle, 0, os.SEEK_SET)
+        msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+
+    def _unlock(handle: int) -> None:
+        """Free the lock taken by `_lock`.
+
+        Args:
+            handle: The open file.
+
+        Raises:
+            OSError: If the system refuses.
+        """
+        os.lseek(handle, 0, os.SEEK_SET)
+        msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock(handle: int) -> None:
+        """Lock an open file for this process alone, without waiting.
+
+        The lock belongs to this opening of the file, so that it also holds off another thread of
+        the same process, which opens the file itself.
+
+        Args:
+            handle: The open file.
+
+        Raises:
+            OSError: With an `errno` in `HELD` if another has the lock, and another if the file
+                can't be locked.
+        """
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock(handle: int) -> None:
+        """Free the lock taken by `_lock`.
+
+        Args:
+            handle: The open file.
+
+        Raises:
+            OSError: If the system refuses.
+        """
+        fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def save_torch(obj: Any, path: str | Path) -> None:
