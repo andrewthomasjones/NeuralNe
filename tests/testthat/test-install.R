@@ -162,6 +162,7 @@ test_that("too little disk space is an error", {
 
 test_that("old installs are removed, unless current or used in the last day", {
   home <- local_home()
+  withr::local_options(NeuralNe.verbose = FALSE)
   fake_install(home, "ne-1", days_old = 3.0)
   fake_install(home, "ne-2", days_old = 0.5)
   fake_install(home, "ne-3", current = TRUE, days_old = 3.0)
@@ -175,6 +176,54 @@ test_that("old installs are removed, unless current or used in the last day", {
   Sys.setFileTime(file.path(home, "backup", "used"), Sys.time() - 3.0 * 86400.0)
   remove_old_installs(home)
   expect_setequal(list.files(home), c("current.txt", "ne-2", "ne-3", mine))
+})
+
+test_that("old installs that belong to another user, and links, are left alone", {
+  skip_on_os("windows")
+  skip_if(Sys.info()[["effective_user"]] == "root", "root can write anywhere")
+  home <- local_home()
+  fake_install(home, "ne-1", current = TRUE)
+  theirs <- fake_install(home, "ne-2", days_old = 3.0)
+  Sys.chmod(theirs, "500")
+  withr::defer(Sys.chmod(theirs, "700"))
+  elsewhere <- fake_install(withr::local_tempdir(), "ne-3", days_old = 3.0)
+  file.symlink(elsewhere, file.path(home, "ne-3"))
+  expect_no_message(remove_old_installs(home))
+  expect_true(file.exists(python_in(theirs)))
+  expect_true(file.exists(python_in(elsewhere)))
+})
+
+test_that("removing old installs is said, unless NeuralNe is to be quiet", {
+  home <- local_home()
+  fake_install(home, "ne-1", current = TRUE)
+  fake_install(home, "ne-2", days_old = 3.0)
+  withr::local_options(NeuralNe.verbose = TRUE)
+  expect_message(remove_old_installs(home), "Removing 1 old install of the Python package")
+  fake_install(home, "ne-3", days_old = 3.0)
+  expect_no_message(remove_old_installs(home, verbose = FALSE))
+  expect_setequal(list.files(home), c("current.txt", "ne-1"))
+})
+
+test_that("Python starts from an install without its mark, which is written again", {
+  home <- local_home()
+  local_stand_in()
+  rscript <- getOption("NeuralNe.python")
+  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  local_mocked_bindings(python_command = function(python, ours) c(rscript, "--vanilla", script))
+  # As in the default home on Windows, whose path holds other slashes than R writes.
+  if (on_windows()) home <- normalizePath(home, winslash = "\\")
+  withr::local_options(NeuralNe.python = NULL, NeuralNe.python_home = home)
+  mark <- file.path(fake_install(home, "ne-1", current = TRUE), "used")
+  file.remove(mark)
+  expect_type(call_python("echo", list(x = 1L)), "list")
+  expect_true(file.exists(mark))
+})
+
+test_that("each step of an install marks it as in use", {
+  folder <- fake_install(local_home(), "ne-1", days_old = 3.0)
+  local_mocked_bindings(uv_run_tool = function(...) character(), .package = "reticulate")
+  run_uv("--version", folder, NULL)
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(file.path(folder, "used")), units = "hours")), 1.0)
 })
 
 test_that("an install that can't be removed whole keeps its mark, to be tried again", {
@@ -203,6 +252,51 @@ test_that("a new install must run, and use this package's message format", {
   expect_error(test_install("py", NULL), "does not work with this version", class = "NeuralNe_error_install")
   out <- list(status = 1L, stdout = "", stderr = "Traceback\nImportError: libgomp.so.1")
   expect_error(test_install("py", NULL), "libgomp", class = "NeuralNe_error_install")
+})
+
+test_that("starting Python removes old installs, and marks its own as in use", {
+  home <- local_home()
+  withr::local_options(NeuralNe.verbose = FALSE)
+  local_stand_in()
+  current <- fake_install(home, "ne-1", current = TRUE, days_old = 3.0)
+  fake_install(home, "ne-2", days_old = 3.0)
+  fake_install(home, "ne-3", days_old = 0.5)
+  rscript <- getOption("NeuralNe.python")
+  script <- normalizePath(test_path("fixtures", "stand-in.R"), winslash = "/")
+  local_mocked_bindings(python_command = function(python, ours) c(rscript, "--vanilla", script))
+
+  # The user's own Python has nothing to do with the installs.
+  call_python("echo", list(x = 1L))
+  expect_true(dir.exists(file.path(home, "ne-2")))
+
+  withr::local_options(NeuralNe.python = NULL)
+  call_python("echo", list(x = 1L))
+  expect_setequal(list.files(home), c("current.txt", "ne-1", "ne-3"))
+  mark <- file.path(current, "used")
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(mark), units = "hours")), 1.0)
+
+  # And again while it runs, once the mark is old enough.
+  local_mocked_bindings(mark_every = 0L)
+  call_python("progress", on_progress = function(event) Sys.setFileTime(mark, Sys.time() - 86400.0))
+  expect_lt(as.numeric(difftime(Sys.time(), file.mtime(mark), units = "hours")), 1.0)
+})
+
+test_that("a long run keeps the install it started with marked as in use", {
+  home <- local_home()
+  started_with <- fake_install(home, "ne-1", days_old = 0.5)
+  fake_install(home, "ne-2", current = TRUE) # made by another session since
+  age <- function() as.numeric(difftime(Sys.time(), file.mtime(file.path(started_with, "used")), units = "hours"))
+  seen <- new.env()
+  seen$waits <- 0L
+  wait <- while_in_use(started_with, function() seen$waits <- seen$waits + 1L)
+  wait()
+  expect_gt(age(), 11.0)
+  local_mocked_bindings(mark_every = 0L)
+  wait()
+  expect_lt(age(), 1.0)
+  expect_identical(seen$waits, 2L)
+  # Nothing to mark for the user's own Python.
+  expect_null(while_in_use(NULL))
 })
 
 test_that("an install that can't be written to is used without a warning", {
