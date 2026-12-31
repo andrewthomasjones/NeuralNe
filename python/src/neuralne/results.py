@@ -109,7 +109,8 @@ class NeModel:
         """What the model was trained for, under the names `estimate_ne` gives its arguments.
 
         `generations` counts from the first sample. For a model of one sample it is empty and
-        `sampling` is None. `missing_rate` is None if a range was trained over. Also here:
+        `sampling` is None. `missing_rate` is None if a range was trained over. `linkage` is "map"
+        if the model was trained on the data's own map. Also here:
         `sample_sizes`, `n_loci`, `network`, `created` and `neuralne_version`.
         """
         meta = self.meta
@@ -117,7 +118,9 @@ class NeModel:
         temporal = bool(design["gaps"])
         # The network for an unknown plan is the one that does not compare individuals over time.
         sampling = simulator["sampling_plan"] if "cross" in network["temporal"] else "unknown"
-        spread = simulator["chromosome_range"]
+        linkage = simulator["chromosome_range"] or simulator["chromosomes"] or "unlinked"
+        if simulator["map_chromosome"]:
+            linkage = "map"
         missing = simulator["missing_range"]
         return {
             "sample_sizes": tuple(design["sample_sizes"]),
@@ -130,13 +133,18 @@ class NeModel:
             "maf": simulator["maf"],
             "missing_rate": None if missing else simulator["missing_rate"],
             "missing_range": tuple(missing) if missing else None,
-            "linkage": tuple(spread) if spread else simulator["chromosomes"] or "unlinked",
+            "linkage": tuple(linkage) if isinstance(linkage, list) else linkage,
             "founders": simulator["founders"],
             "network": network["name"].removesuffix("-no-cross"),
             "seed": meta["training_seed"],
             "created": meta["created"],
             "neuralne_version": meta["neuralne_version"],
         }
+
+    @property
+    def uses_map(self) -> bool:
+        """Whether the model takes each locus's place on a linkage map."""
+        return self.meta["network"].get("map_input", False)
 
     @property
     def prior(self) -> tuple[float, float]:

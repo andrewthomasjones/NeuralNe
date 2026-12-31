@@ -318,6 +318,84 @@ def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, opt
         neuralne.estimate_ne(too_few, model=model, cores=1)
 
 
+@pytest.fixture(scope="module")
+def mapped(options, tmp_path_factory):
+    """Data, the map of their loci, and an estimate with the model trained on it."""
+    folder = tmp_path_factory.mktemp("map")
+    data = neuralne.simulate_pop(80, 10, 24, linkage=3, seed=5, path=folder / "a.gen")
+    rows = [f"{locus},{'XYZ'[j % 3]},{4 * j}" for j, locus in enumerate(data.loci)]
+    file = folder / "map.csv"
+    file.write_text("\n".join(["locus,chromosome,position", *rows]))
+    asked = {"linkage": file, "training": options, "max_sims": 16, "cache_dir": folder, "cores": 1}
+    (estimate,) = neuralne.estimate_ne(data.path, **asked)
+    return data, file, estimate, asked
+
+
+def test_an_estimate_on_a_linkage_map(mapped):
+    data, file, estimate, asked = mapped
+    model = estimate.model
+    assert (model.settings["linkage"], model.settings["founders"]) == ("map", "coalescent")
+    # The estimator's own answer: chromosomes as numbers, and positions in Morgans.
+    place = np.arange(24) % 3, 0.04 * np.arange(24)
+    direct = NPEEstimator.from_registry(model.directory).estimate(
+        to_counts(read_genepop(data.path)), locus_map=place
+    )
+    assert estimate.posterior["means"] == pytest.approx(direct.raw["means_log10"], rel=1e-6)
+    elsewhere = NPEEstimator.from_registry(model.directory).estimate(
+        to_counts(read_genepop(data.path)), locus_map=(place[0], np.zeros(24))
+    )
+    assert elsewhere.raw["means_log10"] != pytest.approx(direct.raw["means_log10"], rel=1e-6)
+    (again,) = neuralne.estimate_ne(data.path, **asked)
+    assert again.model.reused and again.estimate == estimate.estimate
+    (given,) = neuralne.estimate_ne(data.path, model=model, linkage=file, cores=1)
+    assert given.estimate == estimate.estimate
+
+
+def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
+    data, file, estimate, asked = mapped
+
+    def kept_for(linkage):
+        (dataset,) = api.load_datasets(data.path)
+        settings = api.ModelSettings(linkage=linkage, max_sims=16)
+        plan = api.plan_model(dataset, settings, asked["training"])
+        request = api.describe_request(plan, asked["training"], 3600, 0)
+        return api.find_model(asked["cache_dir"], request)
+
+    for linkage in ("unlinked", 3, (2, 5)):
+        with pytest.raises(ValueError, match=r"^a.gen: the model was trained on a linkage map: "):
+            neuralne.estimate_ne(data.path, model=estimate.model, linkage=linkage, cores=1)
+    other = tmp_path / "map.csv"
+    text = file.read_text()
+    lines = text.splitlines()
+    without = "\n".join(line.rpartition(",")[0] for line in lines)
+    for changed in (text.replace(",92", ",93"), text.replace(",Z,92", ",X,92"), without):
+        assert changed != text
+        other.write_text(changed)
+        with pytest.raises(ValueError, match="was trained on another linkage map than"):
+            neuralne.estimate_ne(data.path, model=estimate.model, linkage=other, cores=1)
+        assert kept_for(other) is None
+    assert kept_for(file).directory == estimate.model.directory
+    other.write_text("\n".join(lines[:-1]))
+    for asked_for in ({"model": estimate.model}, {"training": asked["training"]}):
+        with pytest.raises(ValueError, match="1 of 24 loci are not in"):
+            neuralne.estimate_ne(data.path, linkage=other, cores=1, **asked_for)
+    with pytest.raises(ValueError, match="1 of 24 loci are not in"):
+        neuralne.check_data(data.path, linkage=other, n=5)
+
+
+def test_the_check_simulates_on_the_map(mapped):
+    """Loci in one place are inherited together, which shows in the simulations' r2."""
+    data, file, _, _ = mapped
+    together = file.with_name("together.csv")
+    rows = [f"{locus},1,50" for locus in data.loci]
+    together.write_text("\n".join(["locus,chromosome,position", *rows]))
+    r2 = [
+        neuralne.check_data(data.path, linkage=linkage, n=30).set_index("statistic").loc["r2[1]"]
+        for linkage in (file, together)
+    ]
+    assert r2[1]["q50"] > 2 * r2[0]["q50"]
+
+
 def test_saved_mixture_weights_add_up_to_one():
     """Regression: saved in single precision, they gave a posterior not quite of probability 1."""
     weights = np.float32([0.1, 0.2, 0.7001]).tolist()

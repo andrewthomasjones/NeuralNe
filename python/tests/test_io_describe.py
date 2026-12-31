@@ -42,6 +42,11 @@ def test_read_map_orders_loci_and_reads_positions(tmp_path):
     (tmp_path / "blank.csv").write_text("locus,chromosome,position\na,1,\n")
     with pytest.raises(ValueError, match="every position"):
         read_map(tmp_path / "blank.csv", ["a"])
+    for nothing in ("", "NA"):
+        (tmp_path / "none.csv").write_text(f"locus,chromosome,position\na,1,2\nb,{nothing},\n")
+        assert read_map(tmp_path / "none.csv", ["a"])[0].tolist() == ["1"]  # b is not asked for
+        with pytest.raises(ValueError, match=r"1 of 2 loci .* no chromosome there \(first: 'b'\)"):
+            read_map(tmp_path / "none.csv", ["a", "b"])
 
 
 def test_drop_near_empty_keeps_individuals_at_or_below_the_threshold():

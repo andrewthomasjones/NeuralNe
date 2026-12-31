@@ -34,7 +34,7 @@ from neuralne.estimators import NPEEstimator
 from neuralne.estimators.npe import sizes_in_range
 from neuralne.events import Listener, Progress, WorkerStoppedError, about, listening, warn
 from neuralne.io import from_alleles, from_counts, is_microsat
-from neuralne.io.describe import describe
+from neuralne.io.describe import describe, locus_arrays
 from neuralne.results import (
     NeEstimate,
     NeInterval,
@@ -135,7 +135,10 @@ def estimate_ne(
         missing_range: Lowest and highest rate of missing genotypes to train over. By default the
             model is trained at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
-            file with columns `locus` and `chromosome`.
+            linkage map: a comma- or tab-separated file with columns `locus`, `chromosome` and, if
+            known, `position` in cM. The map must have every locus in the data, and the model then
+            uses where each one lies. Without positions, only which loci share a chromosome counts,
+            and each chromosome is taken to be 100 cM long.
         prior: Smallest and largest population size to simulate, from 2 to 100000. The posterior
             of Ne is cut off there, with a warning if a visible part of it lay outside. The Ne of
             a simulated population varies a little around its size, so set the limits well beyond
@@ -160,7 +163,8 @@ def estimate_ne(
         cache_dir: Folder for models and simulations. By default the user's cache folder.
         model: Models from `train_ne_model`, or their folders, to use in place of training: one
             for everything, or one for each estimate. Settings that describe training are then
-            checked, but not used.
+            checked, but not used, except that a model trained on a linkage map needs the same map
+            as `linkage`.
         check: Compare the data with simulations too, as `check_data` does, before any training.
             The table is each estimate's `checks`. It takes from a second to a few minutes, more
             with more loci. If `model` is given, the simulations have that model's settings.
@@ -189,10 +193,10 @@ def estimate_ne(
         if model is not None:
             if maf is not None:
                 check_maf(maf)
-            ready = _matched(model, files, generations, markers, missing_cutoff)
+            ready = _matched(model, files, generations, markers, missing_cutoff, settings.linkage)
             planned = [_as_trained(*each) for each in ready] if check else None
             tables = _check_each(planned, run.seed, progress) if planned else [None] * len(ready)
-            estimates = _estimate_with(ready, levels)
+            estimates = _estimate_with(ready, levels, settings.linkage)
         else:
             datasets = load_datasets(files, generations, maf, missing_cutoff, markers)
             plans = [plan_model(dataset, settings, run.options) for dataset in datasets]
@@ -200,7 +204,10 @@ def estimate_ne(
                        for dataset, plan in zip(datasets, plans, strict=True)]  # fmt: skip
             tables = _check_each(planned, run.seed, progress) if check else [None] * len(plans)
             estimates = _train_each(
-                datasets, plans, run, lambda dataset, model: _estimate(dataset, model, levels)
+                datasets,
+                plans,
+                run,
+                lambda dataset, model: _estimate(dataset, model, levels, settings.linkage),
             )
     return [replace(each, checks=table) for each, table in zip(estimates, tables, strict=True)]
 
@@ -592,6 +599,7 @@ def _matched(
     generations: Sequence[int] | None,
     markers: Markers,
     missing_cutoff: float,
+    linkage: Linkage,
 ) -> list[tuple[Dataset, NeModel]]:
     """Read data for models already trained, and check that they suit them.
 
@@ -601,6 +609,7 @@ def _matched(
         generations: When each sample was taken, or None.
         markers: What the loci are, or "auto".
         missing_cutoff: Largest missing fraction kept.
+        linkage: What is said about linkage, for models trained on a map.
 
     Returns:
         Each dataset with its model.
@@ -612,18 +621,20 @@ def _matched(
         # The data must be filtered as the model's simulations were.
         kept = filter_dataset(dataset, trained.meta["simulator"]["maf"], missing_cutoff)
         _same_design(kept, trained)
+        _same_map(kept, trained, linkage)
         ready.append((kept, trained))
     return ready
 
 
 def _estimate_with(
-    ready: Sequence[tuple[Dataset, NeModel]], levels: tuple[float, ...]
+    ready: Sequence[tuple[Dataset, NeModel]], levels: tuple[float, ...], linkage: Linkage
 ) -> list[NeEstimate]:
     """Estimate Ne with models already trained.
 
     Args:
         ready: Each dataset with its model.
         levels: Interval levels.
+        linkage: What is said about linkage, for models trained on a map.
 
     Returns:
         One estimate for each dataset.
@@ -632,7 +643,7 @@ def _estimate_with(
     for dataset, trained in ready:
         with about(dataset.label, dataset.population):
             _warn_if_cut_short(trained)
-            out.append(_estimate(dataset, trained, levels))
+            out.append(_estimate(dataset, trained, levels, linkage))
     return out
 
 
@@ -688,6 +699,29 @@ def _same_design(dataset: Dataset, model: NeModel) -> None:
             warn("fewer_alleles", f"{fewer} of {data.n_loci} loci have fewer alleles than the "
                  "model was trained for: if it was trained for other loci, train a model for "
                  "these data")  # fmt: skip
+
+
+def _same_map(dataset: Dataset, model: NeModel, linkage: Linkage) -> None:
+    """Refuse a model trained on a linkage map if the data's own is another, or not given.
+
+    Args:
+        dataset: The data, filtered as the model's simulations were.
+        model: The model given for them.
+        linkage: What is said about linkage.
+
+    Raises:
+        ValueError: If the maps differ, there is none, or it lacks a locus.
+    """
+    if not model.uses_map:
+        return
+    if not isinstance(linkage, Path):
+        raise ValueError(f"{dataset.label}: the model was trained on a linkage map: give the map "
+                         "of these data as linkage")  # fmt: skip
+    simulator = model.meta["simulator"]
+    given = linkage_fields(linkage, dataset.data.loci, dataset.seen)
+    if any(list(value) != simulator[name] for name, value in given.items()):
+        raise ValueError(f"{dataset.label}: the model was trained on another linkage map than "
+                         f"{linkage}: train a model for these data")  # fmt: skip
 
 
 def _listed(numbers: Sequence[int]) -> str:
@@ -873,18 +907,23 @@ def _warn_if_cut_at_prior(shares: tuple[float, float], prior: tuple[float, float
          f"({' and '.join(cut)}): {'; '.join(advice + final)}")  # fmt: skip
 
 
-def _estimate(dataset: Dataset, model: NeModel, levels: tuple[float, ...]) -> NeEstimate:
+def _estimate(
+    dataset: Dataset, model: NeModel, levels: tuple[float, ...], linkage: Linkage
+) -> NeEstimate:
     """Estimate Ne for one dataset with a trained model.
 
     Args:
         dataset: The dataset.
         model: The model.
         levels: Interval levels.
+        linkage: What is said about linkage: a map if the model takes one.
 
     Returns:
         The estimate.
     """
-    result = NPEEstimator(load_network(model.directory)).estimate(dataset.samples, dataset.gaps)
+    locus_map = locus_arrays(linkage, dataset.data.loci) if model.uses_map else None
+    estimator = NPEEstimator(load_network(model.directory))
+    result = estimator.estimate(dataset.samples, dataset.gaps, locus_map)
     posterior = {
         "weights": result.raw["weights"],
         "means": result.raw["means_log10"],

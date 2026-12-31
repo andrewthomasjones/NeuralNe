@@ -37,7 +37,11 @@
 #' @param missing_range Lowest and highest rate of missing genotypes to train
 #'   over. By default the model is trained at the data's own rate.
 #' @param linkage `"unlinked"`, the number of chromosomes, the lowest and
-#'   highest number it may be, or a file with columns `locus` and `chromosome`.
+#'   highest number it may be, or the path of a linkage map: a comma- or
+#'   tab-separated file with columns `locus`, `chromosome` and, if known,
+#'   `position` in cM. The map must have every locus in the data, and the model
+#'   then uses where each one lies. Without positions, only which loci share a
+#'   chromosome counts, and each chromosome is taken to be 100 cM long.
 #' @param maf Leave out loci with a rarer allele below this frequency: by
 #'   default 0.05 for SNPs, and no filter for microsatellites.
 #' @param min_sample_size Smallest sample size that the model should also cover,
@@ -62,9 +66,9 @@
 #'   [ne_cache_dir()].
 #' @param model Trained models to use in place of training: those of
 #'   [train_ne_model()], the `models` of an earlier result, or the folders they
-#'   are in. Give one for everything, or one
-#'   for each estimate. Settings that describe training are then checked, but
-#'   not used.
+#'   are in. Give one for everything, or one for each estimate. Settings that
+#'   describe training are then checked, but not used, except that a model
+#'   trained on a linkage map needs the same map as `linkage`.
 #' @param check Compare the data with simulations too, as [check_data()] does,
 #'   before any training? It takes from a second to a few minutes, more with
 #'   more loci. If `model` is given, the simulations have that model's settings.

@@ -127,8 +127,6 @@ def _dropped(why: str) -> Callable[..., str]:
 
 # Start of the log message: the code, and the user's version of the message from its values.
 WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
-    "%d of %d loci are not in %s": ("loci_not_in_map", lambda n, total, path: (
-        f"{n} of {total} loci missing from {path}; chromosomes are counted from the others")),
     "Dropped %d locus/loci (monomorphic": ("loci_dropped", _dropped(
         "with no variation, or with a rarer allele below the frequency filter")),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),
@@ -166,6 +164,7 @@ IGNORED = {
     "%d missing genotype(s): the model was": "_estimate says it, unless they are very few",
     "Simulated %d loci to keep": "for one dataset of many; slow_simulation says if it matters",
     "Every locus has at most two alleles": "load_datasets stops at such data",
+    "%d of %d loci are not in %s": "not used by the public functions",
     "No git commit available": "installed copies have none",
     "Training from a checkout with": "for research runs from a checkout",
     "%d chromosomes is outside": "for networks the public functions don't train",

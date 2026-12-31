@@ -82,11 +82,40 @@ def test_linked_loci_use_coalescent_founders_and_a_pool(snps):
     assert (ranged.chromosomes, ranged.chromosome_range) == (0, (8, 30))
 
 
-def test_linkage_from_a_map_counts_chromosomes(snps, tmp_path):
-    path = tmp_path / "map.csv"
-    rows = [f"loc{j + 1},{'ABC'[j % 3]}" for j in range(30)]
-    path.write_text("\n".join(["locus,chromosome", *rows]))
-    assert plan_model(snps, ModelSettings(linkage=path)).simulator.chromosomes == 3
+def write_map(path, rows, header="locus,chromosome,position"):
+    path.write_text("\n".join([header, *(",".join(map(str, row)) for row in rows)]))
+    return path
+
+
+def test_a_map_is_used_in_full_and_a_number_is_only_a_count(snps, tmp_path):
+    rows = [(f"loc{j + 1}", "ABC"[j % 3], j) for j in range(30)]
+    plan = plan_model(snps, ModelSettings(linkage=write_map(tmp_path / "map.csv", rows)))
+    seen = [row for row, kept in zip(rows, snps.seen, strict=True) if kept]
+    assert plan.design.n_loci == len(seen)
+    assert plan.simulator.map_chromosome == tuple(sorted("ABC".index(c) for _, c, _ in seen))
+    assert plan.simulator.map_position[:3] == (0.0, 0.03, 0.06)  # A's, from cM to Morgans
+    assert (plan.simulator.founders, plan.pool) == ("coalescent", 10_000)
+    assert plan.network.map_input
+    counted = plan_model(snps, ModelSettings(linkage=3))
+    assert (counted.simulator.chromosomes, counted.simulator.map_chromosome) == (3, ())
+    assert not counted.network.map_input
+
+
+def test_a_map_without_positions_gives_each_locus_its_chromosome(snps, tmp_path):
+    rows = [(f"loc{j + 1}", "ABC"[j % 3]) for j in range(30)]
+    path = write_map(tmp_path / "map.csv", rows, "locus,chromosome")
+    simulator = plan_model(snps, ModelSettings(linkage=path)).simulator
+    assert (simulator.map_position, simulator.map_lengths) == ((), (1.0, 1.0, 1.0))
+    assert len(simulator.map_chromosome) == snps.seen.sum()
+
+
+@pytest.mark.parametrize("last", [[], [("loc30", "", 4)]])
+def test_every_locus_must_be_in_the_map_even_one_that_is_filtered_out(snps, tmp_path, last):
+    snps.data.populations[0][:, 29] = 1  # does not vary, so the model would not see it
+    rows = [(f"loc{j + 1}", 1, j) for j in range(29)]
+    settings = ModelSettings(linkage=write_map(tmp_path / "map.csv", rows + last))
+    with pytest.raises(ValueError, match=r"1 of 30 loci are not in .*\(first: 'loc30'\)"):
+        plan_model(snps, settings)
 
 
 def test_max_sims(snps, microsats):

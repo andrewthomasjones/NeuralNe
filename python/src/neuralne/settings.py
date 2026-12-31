@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+import numpy as np
 import torch
 
 from neuralne.cache import cache_root
@@ -19,9 +20,10 @@ from neuralne.checks import as_path, choice, flag, number, pair, several, whole
 from neuralne.datasets import Dataset
 from neuralne.design import SamplingDesign
 from neuralne.events import about, warn
-from neuralne.io.describe import count_chromosomes, describe
+from neuralne.io.describe import describe, read_map
 from neuralne.nets import NetConfig, preset
 from neuralne.simulate import LogUniformPrior, SimulatorConfig
+from neuralne.simulate.linkage import genome_fields
 from neuralne.train import TrainConfig
 from neuralne.train.data import AUGMENTATIONS, VALIDATION_SEED
 from neuralne.train.fit import CALIBRATION_SEED
@@ -329,21 +331,28 @@ def check_linkage(linkage: Linkage) -> Linkage:
     return ends[0], ends[1]
 
 
-def linkage_fields(linkage: Linkage, loci: list[str]) -> dict:
+def linkage_fields(
+    linkage: Linkage, loci: list[str], seen: np.ndarray | slice = slice(None)
+) -> dict:
     """The simulator's chromosome settings.
 
     Args:
         linkage: As for `check_linkage`.
-        loci: The data's locus names, to look up in a map.
+        loci: The data's locus names, all of which a map must have.
+        seen: For a map: which of the loci the model sees, by default all.
 
     Returns:
         `SimulatorConfig` fields; empty for unlinked loci.
+
+    Raises:
+        ValueError: If a locus is not in the map, or the map can't be used.
     """
     linkage = check_linkage(linkage)
     if linkage == "unlinked":
         return {}
     if isinstance(linkage, Path):
-        return {"chromosomes": count_chromosomes(linkage, loci)}
+        chromosome, position = read_map(linkage, loci)
+        return genome_fields(chromosome[seen], None if position is None else position[seen])
     if isinstance(linkage, tuple):
         return {"chromosome_range": linkage}
     return {"chromosomes": linkage}
@@ -369,16 +378,18 @@ def plan_model(
     network = options.network
     with about(dataset.label, dataset.population):
         described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
-        linked = linkage_fields(settings.linkage, dataset.data.loci)
         # Only the loci the model sees count: others may miss many calls without mattering.
         seen = dataset.seen
+        linked = {}
+        if not described.design.is_microsat:
+            linked = linkage_fields(settings.linkage, dataset.data.loci, seen)
+        elif settings.linkage != "unlinked":
+            raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
         any_missing = any((block[:, seen, 0] == 0).any() for block in dataset.data.populations)
         if any_missing and not described.missing_rate and not settings.missing_range:
             warn("missing_rate_rounded", "very few genotypes are missing, so the model is trained "
                  "on complete data")  # fmt: skip
     design = described.design
-    if linked and design.is_microsat:
-        raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
     if settings.missing_range:
         low, high = settings.missing_range
         if not low <= described.missing_rate <= high:
@@ -401,7 +412,7 @@ def plan_model(
         # plan: only Plan I samples can hold the parents of later ones.
         net = preset(f"{network}-no-cross")
     # A model over a range of sample sizes needs each sample's size as an input.
-    net = replace(net, sample_size_input=bool(smallest))
+    net = replace(net, sample_size_input=bool(smallest), map_input="map_chromosome" in linked)
     simulator = SimulatorConfig(
         maf=dataset.maf,
         missing_rate=0.0 if settings.missing_range else described.missing_rate,

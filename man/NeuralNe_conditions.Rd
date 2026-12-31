@@ -29,7 +29,6 @@ than random mating would give
 missing genotypes
 \item \code{NeuralNe_warning_loci_dropped}: loci were left out, as they don't vary or
 have a rare allele below the filter
-\item \code{NeuralNe_warning_loci_not_in_map}: some loci are not in the linkage map
 \item \code{NeuralNe_warning_marker_tag_ignored}: the file's tag and \code{markers} disagree
 about what the loci are
 \item \code{NeuralNe_warning_missing_rate_outside_model}: more or fewer genotypes are

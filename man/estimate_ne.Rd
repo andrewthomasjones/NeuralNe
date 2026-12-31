@@ -63,7 +63,11 @@ of their loci.}
 over. By default the model is trained at the data's own rate.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, the lowest and
-highest number it may be, or a file with columns \code{locus} and \code{chromosome}.}
+highest number it may be, or the path of a linkage map: a comma- or
+tab-separated file with columns \code{locus}, \code{chromosome} and, if known,
+\code{position} in cM. The map must have every locus in the data, and the model
+then uses where each one lies. Without positions, only which loci share a
+chromosome counts, and each chromosome is taken to be 100 cM long.}
 
 \item{maf}{Leave out loci with a rarer allele below this frequency: by
 default 0.05 for SNPs, and no filter for microsatellites.}
@@ -99,9 +103,9 @@ the data? \code{FALSE} trains again.}
 
 \item{model}{Trained models to use in place of training: those of
 \code{\link[=train_ne_model]{train_ne_model()}}, the \code{models} of an earlier result, or the folders they
-are in. Give one for everything, or one
-for each estimate. Settings that describe training are then checked, but
-not used.}
+are in. Give one for everything, or one for each estimate. Settings that
+describe training are then checked, but not used, except that a model
+trained on a linkage map needs the same map as \code{linkage}.}
 
 \item{check}{Compare the data with simulations too, as \code{\link[=check_data]{check_data()}} does,
 before any training? It takes from a second to a few minutes, more with

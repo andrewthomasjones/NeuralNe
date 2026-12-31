@@ -14,7 +14,6 @@ WARNING_CODES = {
     "few_homozygotes": "far fewer SNP genotypes are homozygous than random mating would give",
     "individuals_dropped": "individuals were left out for missing genotypes",
     "loci_dropped": "loci were left out: no variation, or a rare allele below the filter",
-    "loci_not_in_map": "some loci are not in the linkage map",
     "marker_tag_ignored": "the file's tag and `markers` disagree about what the loci are",
     "missing_rate_outside_model": "more or fewer genotypes are missing than the model expects",
     "missing_rate_rounded": "so few genotypes are missing that the model ignores it",

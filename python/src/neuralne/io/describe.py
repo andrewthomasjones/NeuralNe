@@ -154,7 +154,8 @@ def read_map(map_file: str | Path, loci: list[str]) -> tuple[np.ndarray, np.ndar
     absent = [locus for locus in loci if locus not in table.index]
     if absent:
         raise ValueError(
-            f"{len(absent)} of {len(loci)} loci are not in {map_file} (first: {absent[0]!r})"
+            f"{len(absent)} of {len(loci)} loci are not in {map_file}, or have no chromosome there "
+            f"(first: {absent[0]!r})"
         )
     rows = table.loc[loci]
     chromosome = rows["chromosome"].to_numpy(dtype=str)
@@ -304,7 +305,7 @@ def _map_table(map_file: str | Path):
 
     Returns:
         pandas DataFrame indexed by locus, with `chromosome` (str) and, if present, `position`
-        (float, cM).
+        (float, cM). Loci without a chromosome are left out.
 
     Raises:
         ValueError: If the columns are missing, a locus appears twice, or a position is
@@ -319,6 +320,7 @@ def _map_table(map_file: str | Path):
     if table["locus"].duplicated().any():
         repeated = table["locus"][table["locus"].duplicated()].iloc[0]
         raise ValueError(f"{map_file} lists locus {repeated!r} more than once")
+    table = table.dropna(subset=["chromosome"])  # empty, or NA as R writes it: not placed
     if "position" in table.columns:
         table["position"] = pd.to_numeric(table["position"], errors="coerce")
         if table["position"].isna().any() or (table["position"] < 0).any():

@@ -76,3 +76,26 @@ test_that("two sessions can train the same model in one cache at once", {
   expect_identical(nrow(ne_cache_models(request$cache_dir)), 1L)
   expect_s3_class(load_ne_model(answers[[1L]]$value[[1L]]$directory), "ne_model")
 })
+
+test_that("a linkage map is used in full, and must have every locus", {
+  skip_without_neuralne()
+  folder <- withr::local_tempdir()
+  loci <- read_genepop(example())$loci
+  place <- data.frame(locus = loci, chromosome = seq_along(loci) %% 5L, position = seq_along(loci) / 2.0)
+  map <- file.path(folder, "map.csv")
+  utils::write.csv(place, map, row.names = FALSE)
+  ask <- function(...) {
+    return(watch(estimate_ne(example(), linkage = map, cores = 1L, cache_dir = folder, ...))$result)
+  }
+  trained <- ask(training = quick(), max_sims = 16L)
+  model <- trained$models[[1L]]
+  expect_identical(model$settings$linkage, "map")
+  expect_identical(ne_cache_models(folder)$linkage, "map")
+  expect_identical(ask(model = model)$estimates, trained$estimates)
+  expect_error(estimate_ne(example(), model = model), "trained on a linkage map", class = "NeuralNe_error_invalid_input")
+
+  place$chromosome[[3L]] <- NA
+  utils::write.csv(place, map, row.names = FALSE)
+  expect_error(ask(), "have no chromosome there", class = "NeuralNe_error_invalid_input")
+  expect_error(check_data(example(), linkage = map), loci[[3L]], class = "NeuralNe_error_invalid_input")
+})
