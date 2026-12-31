@@ -528,11 +528,8 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
             raise ValueError(f"{dataset.label}: {where} only one individual: at least two are "
                              "needed")  # fmt: skip
     maf = _maf(data, maf)
-    if not is_microsat(data) and not replace(dataset, maf=maf).seen.any():
-        raise ValueError(
-            f"{dataset.label}: none of the {len(data.loci)} loci has a minor allele at a "
-            f"frequency of {maf} or more"
-        )
+    dataset = replace(dataset, maf=maf)
+    _check_loci_left(dataset)
     try:
         kept, dropped = drop_near_empty(data, maf, missing_cutoff)
     except ValueError as error:
@@ -550,4 +547,28 @@ def filter_dataset(dataset: Dataset, maf: float | None, missing_cutoff: float) -
                 people = "individual" if len(out) == 1 else "individuals"
                 warn("individuals_dropped", f"left out {len(out)} {people}{sample}, missing over "
                      f"{missing_cutoff:.0%} of their loci: {', '.join(out)}")  # fmt: skip
-    return replace(dataset, data=kept, maf=maf, dropped=names, missing_cutoff=missing_cutoff)
+    filtered = replace(dataset, data=kept, dropped=names, missing_cutoff=missing_cutoff)
+    # Again, as those left out may have been the only ones with another allele.
+    _check_loci_left(filtered)
+    return filtered
+
+
+def _check_loci_left(dataset: Dataset) -> None:
+    """Stop if there is no locus that a model could use.
+
+    Args:
+        dataset: The dataset, with its filter.
+
+    Raises:
+        ValueError: If no locus varies or, for SNPs, none passes the filter.
+    """
+    if dataset.seen.any():
+        return
+    lack = (
+        "has more than one allele"
+        if is_microsat(dataset.data)
+        else f"has a minor allele at a frequency of {dataset.maf} or more"
+    )
+    left_out = sum(map(len, dataset.dropped))
+    without = f" without the {left_out} left out for missing genotypes" if left_out else ""
+    raise ValueError(f"{dataset.label}: none of the {len(dataset.data.loci)} loci {lack}{without}")
