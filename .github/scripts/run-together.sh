@@ -10,8 +10,9 @@ limit="${TOGETHER_LIMIT:-1200}"
 [[ "$limit" =~ ^[0-9]+$ ]] || { echo "TOGETHER_LIMIT is not a number of seconds: $limit" >&2; exit 2; }
 set -m  # each command in a process group of its own, so that all it started is stopped with it
 logs="$(mktemp -d)"
+unfinished() { jobs -pr; jobs -ps; }  # a command that asks for the terminal is suspended, not ended
 finish() {
-  for group in $(jobs -pr); do kill -- "-$group" 2>/dev/null; done
+  for group in $(unfinished); do kill -KILL -- "-$group" 2>/dev/null; done
   rm -rf "$logs"
 }
 trap finish EXIT
@@ -21,15 +22,15 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 names=() pids=()
 while (($# > 0)); do
-  (SECONDS=0; bash -c "$2"; status=$?; echo "($SECONDS s)"; exit "$status") >>"$logs/${#names[@]}" 2>&1 &
+  (SECONDS=0; bash -c "$2" </dev/null; status=$?; echo "($SECONDS s)"; exit "$status") >>"$logs/${#names[@]}" 2>&1 &
   pids+=($!) names+=("$1")
   shift 2
 done
 set +m  # what follows stays in this script's group, or Ctrl-C would stop only the sleep
 SECONDS=0
-while [[ -n "$(jobs -pr)" ]] && ((SECONDS < limit)); do sleep 1; done
+while [[ -n "$(unfinished)" ]] && ((SECONDS < limit)); do sleep 1; done
 for i in "${!pids[@]}"; do
-  kill -- "-${pids[i]}" 2>/dev/null && echo "(stopped after $limit s)" >>"$logs/$i"
+  kill -KILL -- "-${pids[i]}" 2>/dev/null && echo "(stopped after $limit s)" >>"$logs/$i"
 done
 failed=()
 for i in "${!names[@]}"; do
