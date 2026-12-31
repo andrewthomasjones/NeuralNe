@@ -402,8 +402,11 @@ def test_the_check_simulates_on_the_map(tmp_path):
     """Loci close together are inherited together, which shows in the simulations' r2."""
     data = neuralne.simulate_pop(60, 40, 40, seed=5, path=tmp_path / "a.gen")
     middle = []
-    for name, chromosome in (("apart", lambda j: j), ("together", lambda _: 1)):
-        rows = [f"{locus},c{chromosome(j)},{50 + j / 4}" for j, locus in enumerate(data.loci)]
+    for name, place in (
+        ("apart", lambda j: (j % 10, 25 * (j // 10))),
+        ("together", lambda j: (1, j / 4)),
+    ):
+        rows = ["{},c{},{}".format(locus, *place(j)) for j, locus in enumerate(data.loci)]
         file = tmp_path / f"{name}.csv"
         file.write_text("\n".join(["locus,chromosome,position", *rows]))
         table = neuralne.check_data(data.path, linkage=file, prior=(30, 200), n=40)
