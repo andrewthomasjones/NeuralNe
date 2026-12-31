@@ -137,17 +137,9 @@ def one_at_a_time(folder: str | Path) -> Iterator[None]:
         OSError: If the file can't be made, as in a folder that can't be written to.
     """
     path = Path(folder) / LOCK
+    handle = _open_lock(path)
     try:
-        handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)  # not a program, as 0o777 would be
-    except PermissionError as error:
-        if not path.exists():
-            raise
-        # Made by another person who uses this cache. The model itself can still be replaced.
-        logger.warning("Saving without the lock on %s, which failed: %s", path, error)
-        yield
-        return
-    try:
-        locked = _wait_for_lock(handle, path)
+        locked = handle is not None and _wait_for_lock(handle, path)
         try:
             yield
         finally:
@@ -157,7 +149,31 @@ def one_at_a_time(folder: str | Path) -> Iterator[None]:
                 with contextlib.suppress(OSError):
                     _unlock(handle)
     finally:
-        os.close(handle)
+        if handle is not None:
+            with contextlib.suppress(OSError):
+                os.close(handle)
+
+
+def _open_lock(path: Path) -> int | None:
+    """Open the file that is locked, making it if needed.
+
+    Args:
+        path: The file.
+
+    Returns:
+        The open file. None, after a warning, if another person who uses this cache made it: the
+        model itself can still be replaced.
+
+    Raises:
+        OSError: If the file can't be made, as in a folder that can't be written to.
+    """
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)  # not a program, as 0o777 would be
+    except PermissionError as error:
+        if not path.exists():
+            raise
+        logger.warning("Saving without the lock on %s, which failed: %s", path, error)
+        return None
 
 
 def _wait_for_lock(handle: int, path: Path) -> bool:

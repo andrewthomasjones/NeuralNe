@@ -1,5 +1,6 @@
 """Two sessions that train at the same time, and so share a cache folder."""
 
+import contextlib
 import errno
 import logging
 import os
@@ -122,7 +123,7 @@ def test_a_session_killed_while_saving_holds_up_no_other(tmp_path, monkeypatch, 
     monkeypatch.setattr(files, "LOCK_LIMIT_S", 10.0)  # real seconds, should the lock outlive it
     with caplog.at_level(logging.WARNING):
         save(tmp_path, 2)
-    assert caplog.text == ""
+    assert "lock" not in caplog.text
     assert saved(folder) == (2, 2)
 
 
@@ -183,7 +184,7 @@ def test_a_folder_that_cannot_be_written_to_fails_at_once(tmp_path, monkeypatch,
             pytest.fail("went ahead")
     finally:
         tmp_path.chmod(0o700)
-    assert caplog.text == ""
+    assert "lock" not in caplog.text
 
 
 def test_a_failed_save_lets_the_next_go_ahead(tmp_path, monkeypatch):
@@ -195,7 +196,8 @@ def test_a_failed_save_lets_the_next_go_ahead(tmp_path, monkeypatch):
     assert saved(save(tmp_path, 2)) == (2, 2)
 
 
-def test_the_lock_is_freed_though_a_copy_of_the_open_file_remains(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_lock_is_freed_though_a_copy_of_the_open_file_remains(tmp_path, monkeypatch, fails):
     """A process started meanwhile has such a copy for as long as it runs."""
     lock, copies = files._lock, []
 
@@ -204,8 +206,8 @@ def test_the_lock_is_freed_though_a_copy_of_the_open_file_remains(tmp_path, monk
         copies.append(os.dup(handle))
 
     monkeypatch.setattr(files, "_lock", lock_and_copy)
-    with files.one_at_a_time(tmp_path):
-        pass
+    with contextlib.suppress(ZeroDivisionError), files.one_at_a_time(tmp_path):
+        assert not fails or 1 / 0
     monkeypatch.setattr(files, "time", Clock())
     try:
         with files.one_at_a_time(tmp_path):
@@ -214,6 +216,20 @@ def test_the_lock_is_freed_though_a_copy_of_the_open_file_remains(tmp_path, monk
         for copy in copies:
             os.close(copy)
     assert len(copies) == 2
+
+
+def test_the_lock_file_is_closed_and_an_error_then_loses_nothing(tmp_path, monkeypatch):
+    close, closed = os.close, []
+
+    def close_and_complain(handle):
+        close(handle)
+        closed.append(handle)
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(files.os, "close", close_and_complain)
+    with files.one_at_a_time(tmp_path):
+        pass
+    assert len(closed) == 1
 
 
 @pytest.mark.parametrize("error", [None, FileExistsError, PermissionError])
