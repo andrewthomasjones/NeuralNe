@@ -284,8 +284,9 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 The repo is public, so Actions minutes are free, but runs are still kept short and few: they
 are what a contributor waits for, and the habits carry to private projects. Workflows:
 
-- PRs run **one job on Linux** with a set of steps for each half, run when that
-  half changed; the full OS/version matrix and slow tests run weekly and on demand.
+- PRs run **a job on Linux for each half**, side by side, with steps that run when that half
+  changed; the full OS/version matrix and slow tests run weekly and on demand. What can run at the
+  same time does: a PR waits only for the slowest part.
 - **R with the real Python package** is a job of its own (`end-to-end.yml`): every test, every example
   and README.md's code, where the only tests that may be skipped are those not meant for the system.
   It runs on Linux for a PR that changes the code of either half, R's tests, the example data or

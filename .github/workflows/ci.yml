@@ -1,6 +1,7 @@
-# Per-PR CI for both packages in one job (AGENTS.md §5; r-lib/actions v2). The Python steps run when
-# python/ changed, the R steps when anything else did, and both when CI itself did. The R package's
-# dependencies are installed once, then check, lint and coverage run in sequence. The repo checks run on every
+# Per-PR CI: a job for each package, side by side, so that a PR waits only for the slower one (AGENTS.md
+# §5; r-lib/actions v2). The Python steps run when python/ changed, the R steps when anything else did,
+# and both when CI itself did. The R package's dependencies are installed once, then check, lint and
+# coverage run in sequence. The repo checks (in the R job) run on every
 # change but a docs-only one, which runs nothing; the code steps aren't repeated for code a passed
 # run already tested (.github/scripts/ci-changes.sh). `R CMD check` runs only where it can find what the
 # tests can't: a PR that changes more than R code and tests or is labelled `full-check`, and a
@@ -59,7 +60,7 @@ jobs:
       - name: Shellcheck the CI scripts
         run: shellcheck .github/scripts/*.sh
       - name: Test the CI scripts
-        run: .github/scripts/test-ci-changes.sh && python3 .github/scripts/test-check-ai-flags.py
+        run: .github/scripts/test-ci-changes.sh && .github/scripts/test-run-together.sh && python3 .github/scripts/test-check-ai-flags.py
       - name: AI-written documentation is marked
         run: python3 .github/scripts/check-ai-flags.py
       - name: Changed files
@@ -74,32 +75,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/ci-changes.sh "$BASE"
 
-      # --- the Python package (python/) ---
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        if: github.event_name != 'push' && steps.changes.outputs.python == 'true'
-        with:
-          enable-cache: false  # the CI-minutes review decides whether a cache pays
-      # --locked fails if uv.lock is out of date with pyproject.toml.
-      - name: Python install
-        if: github.event_name != 'push' && steps.changes.outputs.python == 'true'
-        working-directory: python
-        run: uv sync --locked
-      - name: Python lint and format
-        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
-        working-directory: python
-        run: uv run --frozen ruff check . && uv run --frozen ruff format --check .
-      # Coverage may not fall below the floor (.github/coverage-baseline-python.txt, AGENTS.md §3).
-      - name: Python tests with the coverage floor
-        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
-        working-directory: python
-        env:
-          OMP_NUM_THREADS: 1  # one PyTorch thread per test process, or they fight for the cores
-        run: |
-          floor="$(head -n1 ../.github/coverage-baseline-python.txt)"
-          uv run --frozen pytest -n auto --dist worksteal --cov --cov-report=term-missing --cov-report=xml --cov-fail-under="$floor"
-          echo "## Python coverage (floor ${floor} %)" >>"$GITHUB_STEP_SUMMARY"
-          uv run --frozen coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
-
       # --- the R package ---
       # run: whether the R steps run (as `r` above, and always on a PR labelled `full-check`,
       # so the label can't sit on a PR whose check never ran).
@@ -107,8 +82,7 @@ jobs:
       # files that aren't in the build. Labels come from the event, so add `full-check` to the PR
       # (which starts a run) and don't re-run an older run by hand. Taking the label off a PR
       # whose check failed gives a light run, which can pass: the label is the request.
-      # `!cancelled()` here and on the steps below: a failure in the Python steps doesn't hide
-      # how the R package fares.
+      # `!cancelled()` here and on the steps below: one failure doesn't hide how the rest fares.
       - name: Scope
         id: scope
         if: ${{ !cancelled() && github.event_name != 'push' }}
@@ -287,18 +261,9 @@ jobs:
           }
         shell: Rscript {0}
 
-      # Both uploads come last: the action leaves its uploader in the repository root, which
-      # R CMD check would report as a stray executable. They never fail the run: a fork's PR has no
-      # token, and the floors above are the gate.
-      - name: Upload Python coverage
-        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
-        if: ${{ !cancelled() && github.event_name != 'push' && steps.changes.outputs.python == 'true' }}
-        with:
-          files: python/coverage.xml
-          disable_search: true
-          flags: python
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
+      # Last: the action leaves its uploader in the repository root, which R CMD check would report as
+      # a stray executable. It never fails the run: a fork's PR has no token, and the floor above is
+      # the gate.
       - name: Upload R coverage
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
@@ -306,5 +271,58 @@ jobs:
           files: coverage-r.xml
           disable_search: true
           flags: r
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+  python:
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no job pushes; keep the token out of .git/config
+          fetch-depth: 0
+          filter: blob:none  # history for the changed-files diff, without file contents
+      - name: Changed files
+        id: changes
+        # A PR run tests the merge commit, whose first parent (HEAD^1) is main as merged.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event_name == 'push' && github.event.before || '' }}
+          CI_LAST_PUSH: ${{ github.event.action == 'synchronize' && github.event.before || (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.pull_request.head.sha || '' }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-changes.sh "$BASE"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.changes.outputs.python == 'true'
+        with:
+          enable-cache: false  # the CI-minutes review decides whether a cache pays
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - name: Python install
+        if: steps.changes.outputs.python == 'true'
+        working-directory: python
+        run: uv sync --locked
+      - name: Python lint and format
+        if: ${{ !cancelled() && steps.changes.outputs.python == 'true' }}
+        working-directory: python
+        run: uv run --frozen ruff check . && uv run --frozen ruff format --check .
+      # Coverage may not fall below the floor (.github/coverage-baseline-python.txt, AGENTS.md §3).
+      - name: Python tests with the coverage floor
+        if: ${{ !cancelled() && steps.changes.outputs.python == 'true' }}
+        working-directory: python
+        env:
+          OMP_NUM_THREADS: 1  # one PyTorch thread per test process, or they fight for the cores
+        run: |
+          floor="$(head -n1 ../.github/coverage-baseline-python.txt)"
+          uv run --frozen pytest -n auto --dist worksteal --cov --cov-report=term-missing --cov-report=xml --cov-fail-under="$floor"
+          echo "## Python coverage (floor ${floor} %)" >>"$GITHUB_STEP_SUMMARY"
+          uv run --frozen coverage report --format=markdown >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload Python coverage
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
+        if: ${{ !cancelled() && steps.changes.outputs.python == 'true' }}
+        with:
+          files: python/coverage.xml
+          disable_search: true
+          flags: python
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false

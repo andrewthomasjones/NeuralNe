@@ -46,7 +46,7 @@ jobs:
           PR: ${{ github.event_name == 'pull_request' }}
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'end-to-end') }}
         run: |
-          both='^(R/|DESCRIPTION$|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/|README\.md$|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end|without-python)\.R))'
+          both='^(R/|DESCRIPTION$|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/|README\.md$|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end\.R|without-python\.R|run-together\.sh)))'
           run=true
           if [[ "$PR" == true && "$LABELLED" != true ]]; then
             files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
@@ -64,14 +64,25 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
         if: steps.wanted.outputs.run == 'true'
         with:
-          extra-packages: any::pkgload
-          cache: false
-      - name: The R package without Python, as on CRAN
-        if: ${{ steps.wanted.outputs.run == 'true' && runner.os == 'Linux' }}
-        run: Rscript .github/scripts/without-python.R
+          # The packages of ci.yml's R job, so that a PR finds them in the cache saved from main. The
+          # weekly and release runs install afresh.
+          extra-packages: any::rcmdcheck, any::covr, any::lintr, any::xml2
+          needs: check, coverage, lint
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Install the Python package
         if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
         run: cd python && uv sync --locked
-      - name: Tests and examples with Python
+      # At the same time, each with one core or two. The tests as on CRAN have a copy of their own, since
+      # testthat writes in the folder of the tests.
+      - name: Tests and examples, with Python and without
         if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
-        run: Rscript .github/scripts/end-to-end.R "python/.venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}"
+        env:
+          PYTHON: python/.venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}
+        run: |
+          together=("Tests with Python" "Rscript .github/scripts/end-to-end.R $PYTHON tests"
+                    "Examples and README.md with Python" "Rscript .github/scripts/end-to-end.R $PYTHON examples")
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            git worktree add --detach "$RUNNER_TEMP/as-on-cran" HEAD
+            together+=("As on CRAN, without Python" "cd '$RUNNER_TEMP/as-on-cran' && Rscript .github/scripts/without-python.R")
+          fi
+          .github/scripts/run-together.sh "${together[@]}"
