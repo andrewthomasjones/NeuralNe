@@ -192,7 +192,8 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
 - Every exported function documents `@return` and has runnable `@examples` under 5 s; slow ones go
   in `\donttest{}`, never `\dontrun{}`.
 - Slow tests call `skip_on_cran()`.
-- CRAN: `NEWS.md` gets a line for every user-facing change; the version is bumped at release.
+- **`NEWS.md` is never touched except when releasing to CRAN**; then it gets a line for every
+  user-facing change, and the version is bumped at release.
 - Before a CRAN submission: win-builder (devel and release) and R-hub checks are clean, and
   `cran-comments.md` is current. R-hub runs many platforms on
   this repo's Actions: run it only then.
