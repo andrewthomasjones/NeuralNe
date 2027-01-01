@@ -1,7 +1,7 @@
 # NeuralNe 0.0.0.9000
 
-* Some of these need the next early release of the Python package `neuralne`, 0.1.0a3, which is
-  not on PyPI yet: the progress names and messages, the check names and the posterior reporting
+* Some of these need version 0.1.0a3 of the Python package `neuralne`, which `install_neuralne()`
+  now installs: the progress names and messages, the check names and the posterior reporting
   below. With 0.1.0a2 the R package works as before for those.
 * `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
   spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
