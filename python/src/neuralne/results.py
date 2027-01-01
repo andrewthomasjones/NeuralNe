@@ -518,18 +518,19 @@ def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -
     """Shares of the posterior in the separate parts of its highest-density region.
 
     The highest-density region of `mass` is the set of Ne whose log10 density is at least a
-    threshold chosen so that the set holds `mass` of the posterior. Where the density falls
-    below the threshold and rises again, there is another part, and each part holds a local peak:
-    one part is a unimodal posterior by this test, more than one is not (an excess-mass
-    lambda-cluster; Müller & Sawitzki 1991).
+    threshold chosen so that the set holds `mass` of the posterior. Its connected parts are
+    lambda-clusters of the density (Müller & Sawitzki 1991): each holds a local peak, so more
+    than one part means the posterior has more than one peak. A small second peak below the
+    threshold's density leaves one part.
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
         mass: Share of the posterior the region holds, between 0 and 1.
 
     Returns:
-        The shares of the posterior in its parts, largest first; their sum is about `mass`. A
-        unimodal posterior has one part.
+        The shares of the posterior in its parts, largest first; their sum is about `mass`. More
+        than one part means the posterior has more than one peak; one part does not prove it has
+        only one.
 
     Raises:
         ValueError: If `mass` is not between 0 and 1.

@@ -38,7 +38,7 @@ the model ignores it
 \item \code{NeuralNe_warning_no_change_statistic}: the data check has no statistic for
 change between samples
 \item \code{NeuralNe_warning_posterior_not_unimodal}: the posterior has more than one
-peak, so the estimate is less certain
+peak
 \item \code{NeuralNe_warning_posterior_outside_prior}: part of the posterior lies
 outside the prior's limits
 \item \code{NeuralNe_warning_simulations_skipped}: some datasets could not be

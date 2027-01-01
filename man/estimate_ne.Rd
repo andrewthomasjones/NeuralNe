@@ -151,7 +151,9 @@ whether it was \code{reused}, the \code{settings} it was trained for, its
 \strong{AI-written draft, awaiting review.}
 \code{estimate_ne()} estimates effective population size (Ne) from genepop files.
 A model is trained on simulations that match the data's sample sizes, loci
-and missing genotypes, then gives a posterior for Ne.
+and missing genotypes, then gives a posterior for Ne. The posterior is not
+cut off at the limits of \code{prior}: a warning says when a visible part of it
+lies outside them, or when it has more than one peak.
 }
 \details{
 Training takes up to \code{max_time} for each population. The model is kept, and

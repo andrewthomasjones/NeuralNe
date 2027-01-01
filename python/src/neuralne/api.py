@@ -114,6 +114,9 @@ def estimate_ne(
     genotypes, then gives a posterior for Ne. Training can take up to `max_time` for each
     population. A model already trained with the same settings is used again.
 
+    The posterior is not cut off at the limits of `prior`: a warning says when a visible part of
+    it lies outside them, or when it has more than one peak.
+
     Args:
         files: One genepop file or several.
         generations: For samples taken over time: when each was taken, in whole generations, in

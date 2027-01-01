@@ -4,7 +4,9 @@
 #' **AI-written draft, awaiting review.**
 #' `estimate_ne()` estimates effective population size (Ne) from genepop files.
 #' A model is trained on simulations that match the data's sample sizes, loci
-#' and missing genotypes, then gives a posterior for Ne.
+#' and missing genotypes, then gives a posterior for Ne. The posterior is not
+#' cut off at the limits of `prior`: a warning says when a visible part of it
+#' lies outside them, or when it has more than one peak.
 #'
 #' Training takes up to `max_time` for each population. The model is kept, and
 #' used again for data and settings that it suits. If a run is interrupted, the
