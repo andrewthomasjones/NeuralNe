@@ -1,9 +1,10 @@
 # NeuralNe 0.0.0.9000
 
-* Some of these need version 0.1.0a3 of the Python package `neuralne`, which `install_neuralne()`
-  now installs: the progress names and messages, the check names, the posterior reporting, linkage
-  maps used in full, datasets that can't be simulated, stopping a run when told to, and two
-  sessions training the same model below. With 0.1.0a2 the R package works as before for those.
+* Several of these need version 0.1.0a3 of the Python package `neuralne`, which `install_neuralne()`
+  now installs; among them are the progress and message changes ("no available trained models"),
+  the check names, the posterior reporting, linkage maps used in full, datasets that can't be
+  simulated, the clearer genepop checks and file format, stopping a run when told to, and two
+  sessions training the same model. With 0.1.0a2 the R package works as before for those.
 * `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
   spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
   gets a `progress` argument for the same.
