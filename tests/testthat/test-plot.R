@@ -1,12 +1,14 @@
 # Building a plot opens a device, which would otherwise write Rplots.pdf here.
 withr::local_pdf(NULL, .local_envir = testthat::teardown_env())
 
-test_that("the curve is the posterior between the limits of the prior", {
+test_that("the curve is the density of Ne over the whole posterior", {
   mixture <- data.frame(weight = c(0.25, 0.75), mean = c(2.0, 2.5), sd = c(0.25, 0.125))
-  shape <- posterior_curve(mixture, c(10.0, 1000.0), points = 5L)
-  expect_equal(shape$ne, 10.0^c(1.0, 1.5, 2.0, 2.5, 3.0), tolerance = 1e-12)
-  at <- c(1.0, 1.5, 2.0, 2.5, 3.0)
-  expect_equal(shape$density, 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125), tolerance = 1e-12)
+  shape <- posterior_curve(mixture, points = 5L)
+  # Six standard deviations beyond the outer means: log10 Ne from 0.5 to 3.5.
+  at <- seq(0.5, 3.5, length.out = 5L)
+  expect_equal(shape$ne, 10.0^at, tolerance = 1e-12)
+  density <- 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125)
+  expect_equal(shape$density, density / 10.0^at, tolerance = 1e-12)
 })
 
 test_that("each estimate is drawn with its name, its median and its intervals", {
@@ -31,9 +33,10 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(x_axis$trans$name, "identity") # not logged
 })
 
-test_that("curves end at their own prior, and are darker inside the interval", {
+test_that("curves follow the whole posterior, beyond the prior, and are darker inside the interval", {
   result <- estimates()
-  result$mixtures$sd <- 0.5 # wide enough to reach every limit
+  result$mixtures$sd <- 0.5 # wide enough to leave every prior
+  result$models[[1L]]$settings$prior <- c(20.0, 500.0)
   result$models[[2L]]$settings$prior <- c(20.0, 500.0)
   result$estimates$lower_99.5[2L] <- 50.0
   result$estimates$upper_99.5[2L] <- 120.0
@@ -43,21 +46,24 @@ test_that("curves end at their own prior, and are darker inside the interval", {
   of <- function(table, row) range(table$x[table$group == row])
   first <- unique(whole$group[whole$ymin == 2.0])
   second <- unique(whole$group[whole$ymin == 1.0])
-  expect_equal(of(whole, first), c(10.0, 2000.0), tolerance = 1e-12)
-  expect_equal(of(whole, second), c(20.0, 500.0), tolerance = 1e-12)
-  expect_identical(drawn$scales$get_scales("x")$limits, c(10.0, 2000.0))
+  expect_lt(of(whole, first)[1L], 20.0)
+  expect_gt(of(whole, first)[2L], 500.0)
+  expect_lt(of(whole, second)[1L], 20.0)
+  expect_gt(of(whole, second)[2L], 500.0)
+  limits <- drawn$scales$get_scales("x")$limits
+  expect_lte(limits[1L], min(of(whole, first)[1L], 20.0))
+  expect_gte(limits[2L], max(of(whole, first)[2L], 500.0))
   expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
   expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)
 })
 
-test_that("an estimate is drawn without a curve if all of its posterior is beyond the prior", {
+test_that("a curve is drawn even when the whole posterior is outside the prior", {
   result <- estimates()
-  result$estimates$above_prior[1L] <- 1.0 - 1e-10
-  expect_identical(unique(as.numeric(ggplot2::layer_data(plot(result), 1L)$ymin)), 1.0)
+  result$estimates$above_prior[1L] <- 1.0
   result$estimates$above_prior[2L] <- 1.0
   drawn <- plot(result)
-  expect_length(drawn$layers, 2L)
-  expect_identical(nrow(ggplot2::layer_data(drawn, 2L)), 2L)
+  expect_length(drawn$layers, 5L)
+  expect_gt(nrow(ggplot2::layer_data(drawn, 1L)), 0L)
 })
 
 test_that("a model's losses are drawn as the progress shows them", {

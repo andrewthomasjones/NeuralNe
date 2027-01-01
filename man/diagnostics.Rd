@@ -42,9 +42,9 @@ data that it never trained on. This says how good the model is for data like
 its simulations. Whether yours are like them is for \code{\link[=check_data]{check_data()}}.
 }
 \details{
-The accuracy is measured on posteriors before they are cut off at the limits
-of the prior, with the median put at the limit it lies beyond. So for an Ne
-near a limit it differs from what estimates give.
+The accuracy is measured on the posteriors as the network gives them, with
+an estimate beyond the limits of the prior put at the limit for \code{rmse} and
+\code{bias}. So for an Ne near a limit they differ from what estimates give.
 }
 \examples{
 # A result that comes with the package

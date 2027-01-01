@@ -5,7 +5,7 @@
 #'
 #' **AI-written draft, awaiting review.**
 #' Puts what an estimate rests on beside it: the data used and left out, how
-#' much of the posterior the prior cut off, and the model.
+#' much of the posterior is outside the prior, and the model.
 #'
 #' @param object A result of [estimate_ne()].
 #' @param x A result of `summary()`.
@@ -87,8 +87,8 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
       ends <- vapply(interval_ends(each, level), as_shown, character(1L), digits = digits)
       shown[paste(level, "% interval")] <- paste(ends, collapse = " to ")
     }
-    if (cut_off(each)) {
-      shown["cut off by the prior"] <- paste(
+    if (visibly_outside_prior(each)) {
+      shown["outside the prior"] <- paste(
         as_percent(each$below_prior), "below,", as_percent(each$above_prior), "above"
       )
     }
@@ -116,9 +116,9 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #' data that it never trained on. This says how good the model is for data like
 #' its simulations. Whether yours are like them is for [check_data()].
 #'
-#' The accuracy is measured on posteriors before they are cut off at the limits
-#' of the prior, with the median put at the limit it lies beyond. So for an Ne
-#' near a limit it differs from what estimates give.
+#' The accuracy is measured on the posteriors as the network gives them, with
+#' an estimate beyond the limits of the prior put at the limit for `rmse` and
+#' `bias`. So for an Ne near a limit they differ from what estimates give.
 #'
 #' @param x A result of [estimate_ne()], a model, as from [load_ne_model()], or
 #'   a list of models from [train_ne_model()].

@@ -28,8 +28,10 @@ Convert from years yourself. Without it, every population is estimated
 separately.}
 
 \item{prior}{Smallest and largest population size to simulate, from 2 to
-100000. The posterior of Ne is cut off there, with a warning if a visible
-part of it lay outside. Set the limits well beyond the values you think
+100000. The posterior of Ne is not cut off there, but is less reliable
+outside it, and a warning says when 1 \% or more of the posterior lies
+beyond either limit. The Ne of a simulated population varies a little
+around its size, so set the limits well beyond the values you think
 likely. A larger upper limit takes more time and memory.}
 
 \item{markers}{What the loci are: \code{"microsatellites"}, \code{"snps"} or \code{"auto"}.

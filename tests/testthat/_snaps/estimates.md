@@ -1,4 +1,4 @@
-# printing shows the estimates and names those that were cut off
+# printing shows the estimates and names those outside the prior
 
     Code
       print(estimates())
@@ -9,5 +9,5 @@
        c.gen, population 2      126     47.2      337       12.7      1,430
               a.gen, b.gen       80     60.0      100       20.5        300
       
-      Cut off at a limit of the prior: c.gen, population 2
+      Part of the posterior is outside the prior: c.gen, population 2
 

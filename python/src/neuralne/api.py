@@ -43,6 +43,7 @@ from neuralne.results import (
     SimulatedPop,
     outside_prior,
     posterior_quantiles,
+    separated_peaks,
 )
 from neuralne.reuse import describe_request, find_model, load_network, save_request
 from neuralne.settings import (
@@ -74,9 +75,9 @@ CUT_SHORT = ("max_time", "max_steps")
 CHECK_DATASETS = 200  # in estimate_ne; the default of check_data, which says it as a number
 CHECK_THREADS = 2  # PyTorch's, in check_data, which has no `cores`: CRAN allows two in its checks
 
-# A mixture of normals always has some probability beyond the prior's limits. Any that would show
-# in the percentage given is worth a warning.
-VISIBLE_TAIL = 0.001
+# A mixture of normals always has some probability beyond the prior's limits. From this share in
+# the percentage given it is worth a warning.
+VISIBLE_TAIL = 0.01
 
 
 # FIXME_AI
@@ -141,9 +142,10 @@ def estimate_ne(
             `NA` or 0, counts as not in the map. Without positions, only which loci share a
             chromosome counts, and each chromosome is taken to be 100 cM long.
         prior: Smallest and largest population size to simulate, from 2 to 100000. The posterior
-            of Ne is cut off there, with a warning if a visible part of it lay outside. The Ne of
-            a simulated population varies a little around its size, so set the limits well beyond
-            the values you think likely. A larger upper limit takes more time and memory.
+            of Ne is not cut off there, but is less reliable outside it, and a warning says when
+            1 % or more of the posterior lies beyond either limit. The Ne of a simulated population
+            varies a little around its size, so set the limits well beyond the values you think
+            likely. A larger upper limit takes more time and memory.
         maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
             and no filter for microsatellites.
         min_sample_size: Smallest sample size the model should also cover, or "exact" to train
@@ -880,8 +882,8 @@ def _warn_if_cut_short(model: NeModel) -> None:
              "levelled off: allowing more may make the estimate more precise")  # fmt: skip
 
 
-def _warn_if_cut_at_prior(shares: tuple[float, float], prior: tuple[float, float]) -> None:
-    """Warn if a visible part of the posterior is cut off at the prior's limits.
+def _warn_if_outside_prior(shares: tuple[float, float], prior: tuple[float, float]) -> None:
+    """Warn if a visible part of the posterior lies beyond the prior's limits.
 
     Args:
         shares: The probability below the lower limit, and above the upper one.
@@ -889,24 +891,44 @@ def _warn_if_cut_at_prior(shares: tuple[float, float], prior: tuple[float, float
     """
     below, above = (share >= VISIBLE_TAIL for share in shares)
     low, high = prior
-    cut, wider, final = [], [], []
+    outside, wider, final = [], [], []
     if below:
-        cut.append(f"{shares[0]:.1%} below {low:g}")
+        outside.append(f"{shares[0]:.1%} below {low:g}")
         if low > MIN_NE:
             wider.append(f"starts below {low:g}")
         else:
             final.append(f"{MIN_NE} is the smallest Ne there can be")
     if above:
-        cut.append(f"{shares[1]:.1%} above {high:g}")
+        outside.append(f"{shares[1]:.1%} above {high:g}")
         if high < MAX_NE:
             wider.append(f"ends above {high:g}")
         else:
             final.append(f"{MAX_NE} is the largest Ne that can be simulated")
-    if not cut:
+    if not outside:
         return
     advice = [f"consider running it again with a prior that {' and '.join(wider)}"] if wider else []
-    warn("posterior_cut_at_prior", f"cut off the part of the posterior outside the prior's limits "
-         f"({' and '.join(cut)}): {'; '.join(advice + final)}")  # fmt: skip
+    warn("posterior_outside_prior", "part of the posterior lies outside the prior's limits "
+         f"({' and '.join(outside)}): {'; '.join(advice + final)}")  # fmt: skip
+
+
+def _warn_if_not_unimodal(posterior: dict[str, list[float]]) -> None:
+    """Warn if the posterior's highest-density region falls into more than one part.
+
+    Args:
+        posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
+    """
+    shares = separated_peaks(posterior)
+    if len(shares) < 2:
+        return
+    share = 1 - max(shares) / sum(shares)
+    shown = "under 1%" if share < 0.01 else f"{share:.0%}"
+    if len(shares) == 2:
+        peaks, where = "two peaks", "in the smaller one"
+    else:
+        number = {3: "three", 4: "four"}.get(len(shares), str(len(shares)))
+        peaks, where = f"{number} peaks", "outside the largest one"
+    warn("posterior_not_unimodal", f"the posterior has {peaks}, with about {shown} of it {where}: "
+         "more loci or individuals may give a single peak")  # fmt: skip
 
 
 def _estimate(
@@ -932,9 +954,10 @@ def _estimate(
         "sds": result.raw["sds_log10"],
     }
     outside = outside_prior(posterior, model.prior)
-    _warn_if_cut_at_prior(outside, model.prior)
+    _warn_if_outside_prior(outside, model.prior)
+    _warn_if_not_unimodal(posterior)
     tails = [p for level in levels for p in ((1 - level) / 2, (1 + level) / 2)]
-    median, *ends = posterior_quantiles(posterior, [0.5, *tails], model.prior)
+    median, *ends = posterior_quantiles(posterior, [0.5, *tails])
     described = describe(dataset.data, dataset.gaps, maf=dataset.maf)
     simulator = model.meta["simulator"]
     if described.missing_rate and not simulator["missing_rate"] and not simulator["missing_range"]:

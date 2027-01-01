@@ -11,9 +11,9 @@ colours <- c(
 #' Draws the posterior of each estimate, one above another, with the median as a
 #' point. The darker part of a curve is the widest credible interval, and the
 #' line under it shows every interval, narrower ones thicker. Each curve is
-#' drawn to the same height, so heights are not comparable. Ne is on the scale
-#' it is estimated on, over the range of the prior: a curve that stops short at
-#' an end of its prior was cut off there.
+#' drawn to the same height, so heights are not comparable. Ne is on a linear
+#' axis that covers the posteriors and the models' priors; the posterior is not
+#' cut off at the prior.
 #'
 #' With many estimates, use a taller plot.
 #'
@@ -41,6 +41,9 @@ plot.ne_estimates <- function(x, ...) {
     return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = widths[k]))
   }))
   limits <- range(unlist(lapply(x$models, function(model) model$settings$prior)))
+  if (!is.null(curves)) {
+    limits <- range(limits, curves$ne)
+  }
   return(
     ggplot2::ggplot() +
       draw_curves(curves) +
@@ -83,17 +86,11 @@ draw_curves <- function(curves) {
   ))
 }
 
-# With less of the posterior than this inside the prior, Python puts the whole estimate at a limit.
-nothing_inside <- 1e-9
-
 # The curve of every estimate, each standing on the line of its row, and whether it is inside the interval.
 posterior_curves <- function(x, rows, level) {
   return(do.call(rbind, lapply(seq_len(nrow(rows)), function(i) {
     found <- rows[i, ]
-    if (1.0 - found$below_prior - found$above_prior < nothing_inside) {
-      return(NULL)
-    }
-    shape <- posterior_curve(x$mixtures[same_estimate(x$mixtures, found), ], x$models[[i]]$settings$prior)
+    shape <- posterior_curve(x$mixtures[same_estimate(x$mixtures, found), ])
     highest <- max(shape$density)
     ends <- interval_ends(found, level)
     shape$row <- found$row
@@ -103,15 +100,23 @@ posterior_curves <- function(x, rows, level) {
   })))
 }
 
-# The density of log10 Ne between the prior's limits, up to a factor.
-posterior_curve <- function(mixture, prior, points = 512L) {
-  log10_ne <- seq(log10(prior[1L]), log10(prior[2L]), length.out = points)
+# The density of log10 Ne over the whole posterior, up to a factor. Components too light to show
+# are left out of the range, which they could stretch far for no visible gain.
+posterior_curve <- function(mixture, points = 512L) {
+  shown <- mixture[mixture$weight >= 0.001 * sum(mixture$weight), , drop = FALSE]
+  if (nrow(shown) == 0L) {
+    shown <- mixture
+  }
+  low <- min(shown$mean - 6.0 * shown$sd)
+  high <- max(shown$mean + 6.0 * shown$sd)
+  log10_ne <- seq(low, high, length.out = points)
   total <- numeric(points)
   for (k in seq_len(nrow(mixture))) {
     total <- total + mixture$weight[k] * stats::dnorm(log10_ne, mixture$mean[k], mixture$sd[k])
   }
-  # Within the limits to the last bit: a value a hair beyond would be dropped from a linear axis.
-  return(data.frame(ne = pmin(pmax(10.0^log10_ne, prior[1L]), prior[2L]), density = total))
+  ne <- 10.0^log10_ne
+  # As a density of Ne: that of log10 Ne divided by Ne (the 1 / ln 10 cancels in the heights).
+  return(data.frame(ne = ne, density = total / ne))
 }
 
 # The credible levels of a table of estimates, in percent as its columns name them, widest first.

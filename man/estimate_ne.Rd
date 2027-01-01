@@ -38,8 +38,10 @@ Convert from years yourself. Without it, every population is estimated
 separately.}
 
 \item{prior}{Smallest and largest population size to simulate, from 2 to
-100000. The posterior of Ne is cut off there, with a warning if a visible
-part of it lay outside. Set the limits well beyond the values you think
+100000. The posterior of Ne is not cut off there, but is less reliable
+outside it, and a warning says when 1 \% or more of the posterior lies
+beyond either limit. The Ne of a simulated population varies a little
+around its size, so set the limits well beyond the values you think
 likely. A larger upper limit takes more time and memory.}
 
 \item{markers}{What the loci are: \code{"microsatellites"}, \code{"snps"} or \code{"auto"}.
@@ -122,14 +124,13 @@ or, if \code{generations} is given, one in all:
 \item \code{estimates}: a data frame with a row for each: the \code{dataset} and
 \code{population}; \code{estimate}, the posterior median of Ne; the ends of each
 credible interval, such as \code{lower_95} and \code{upper_95}; and \code{below_prior}
-and \code{above_prior}, the shares of the posterior cut off at the limits of
-the prior.
+and \code{above_prior}, the shares of the posterior below and above the
+prior's limits.
 \item \code{posteriors}: a data frame of the posterior of Ne in steps of half a
 percent, with columns \code{dataset}, \code{population}, \code{probability} and \code{ne}.
 \item \code{mixtures}: a data frame of the posterior as the network gives it, for
-log10 Ne and before it is cut off at the limits of the prior. It is a
-mixture of normal distributions, with a row for the \code{weight}, \code{mean} and
-\code{sd} of each.
+log10 Ne. It is a mixture of normal distributions, with a row for the
+\code{weight}, \code{mean} and \code{sd} of each.
 \item \code{files}: a data frame of the genepop files the data came from.
 \item \code{samples}: a data frame with a row for each sample: how many
 \code{individuals} and \code{loci} were used, and its \code{generation}. The

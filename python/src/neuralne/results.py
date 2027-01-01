@@ -1,6 +1,7 @@
 """What the public functions return: estimates, trained models and simulated data."""
 
 import json
+import math
 from dataclasses import dataclass, field, fields
 from itertools import accumulate
 from pathlib import Path
@@ -17,9 +18,11 @@ from neuralne.io.genepop import _POP
 if TYPE_CHECKING:
     from neuralne.nets.mixture import Mixture
 
-# With less of the posterior than this within the prior's limits, rounding error decides where its
-# quantiles fall, so all of them are put at the limit it lies beyond.
-NOTHING_INSIDE = 1e-9
+# Share of the posterior in the highest-density region that is tested for one part, and the grid
+# and bisections that find it (separated_peaks).
+HPD_MASS = 0.95
+HPD_POINTS = 4096
+HPD_BISECTIONS = 60
 
 MAX_ALLELE = 999  # a genepop file has three digits for each
 
@@ -165,8 +168,9 @@ class NeModel:
           alone 95 times in 100. The largest of all gaps goes beyond it more often, even for a sound
           model: a scale to judge `coverage_gap` by, not a test
 
-        Measured on posteriors before they are cut off at the prior's limits, with the median put at
-        the limit it lies beyond. So for Ne near a limit they differ from what estimates give.
+        Measured on the posteriors as the network gives them; `rmse` and `bias` put an estimate
+        beyond the prior's limits at the limit, so for Ne near a limit they differ from what
+        estimates give.
         """
         scores = self.meta["calibration"]
         measures = {name: scores[own] for name, own in CALIBRATION.items()}
@@ -222,9 +226,10 @@ class NeEstimate:
 
     **AI-written draft, awaiting review.**
 
-    The posterior is cut off at the smallest and largest Ne of the model's prior, since the model
-    has seen almost no values outside them. A population whose Ne is at a limit is not described
-    well: its interval may miss the true value.
+    The posterior is not cut off at the model's prior: a population whose Ne is near a limit may
+    then have an estimate or interval beyond it. The model has seen almost no values outside the
+    prior, so those parts of the posterior are less reliable, and `outside_prior` says how much
+    of the posterior there is there.
 
     Attributes:
         label: The file or population it is for.
@@ -232,10 +237,10 @@ class NeEstimate:
         files: The genepop files the data came from.
         estimate: The posterior median of Ne.
         intervals: One credible interval per level asked for.
-        posterior: The posterior of log10 Ne before it is cut off, a mixture of normal
-            distributions: its "weights", "means" and "sds".
-        outside_prior: The shares of the posterior that were cut off, below the prior's smallest
-            Ne and above its largest.
+        posterior: The posterior of log10 Ne, a mixture of normal distributions: its "weights",
+            "means" and "sds".
+        outside_prior: The shares of the posterior below the prior's smallest Ne and above its
+            largest.
         sample_sizes: Individuals used in each sample.
         n_loci: Loci used.
         generations: When each sample was taken (empty for one sample).
@@ -308,7 +313,7 @@ class NeEstimate:
         Returns:
             The value of Ne at each probability.
         """
-        return posterior_quantiles(self.posterior, probabilities, self.model.prior)
+        return posterior_quantiles(self.posterior, probabilities)
 
 
 def _reads_back(name: str, line: str) -> bool:
@@ -467,17 +472,16 @@ class SimulatedPop(PopSamples):
 
 
 def posterior_quantiles(
-    posterior: dict[str, list[float]], probabilities: list[float], prior: tuple[float, float]
+    posterior: dict[str, list[float]], probabilities: list[float]
 ) -> list[float]:
-    """Quantiles, on the scale of Ne, of a posterior cut off at the prior's limits.
+    """Quantiles, on the scale of Ne, of a posterior given as a mixture of normals on log10 Ne.
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
         probabilities: Probabilities between 0 and 1.
-        prior: Smallest and largest Ne.
 
     Returns:
-        The value of Ne at each probability.
+        The value of Ne at each probability, not limited by any prior.
 
     Raises:
         ValueError: If a probability is not between 0 and 1.
@@ -486,15 +490,9 @@ def posterior_quantiles(
 
     if not all(0 < p < 1 for p in probabilities):
         raise ValueError(f"probabilities must be between 0 and 1, got {probabilities}")
-    low, high = prior
-    below, above = outside_prior(posterior, prior)
-    inside = 1 - below - above
-    if inside < NOTHING_INSIDE:
-        return [float(high if above > below else low)] * len(probabilities)
-    # What is left is scaled up to 1, so its quantile p is this one of the whole mixture.
-    whole = torch.tensor([below + p * inside for p in probabilities], dtype=torch.float64)
+    whole = torch.tensor(probabilities, dtype=torch.float64)
     log10_ne = _mixture(posterior).quantiles(whole)
-    return (10 ** log10_ne[0]).clamp(low, high).tolist()
+    return (10 ** log10_ne[0]).tolist()
 
 
 def outside_prior(
@@ -514,6 +512,94 @@ def outside_prior(
     limits = torch.tensor([prior], dtype=torch.float64).log10()
     below, up_to_high = _mixture(posterior).cdf(limits)[0].tolist()
     return below, max(1 - up_to_high, 0.0)
+
+
+def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -> list[float]:
+    """Shares of the posterior in the separate parts of its highest-density region.
+
+    The highest-density region of `mass` is the set of Ne whose log10 density is at least a
+    threshold chosen so that the set holds `mass` of the posterior. Where the density falls
+    below the threshold and rises again, there is another part, and each part holds a local peak:
+    one part is a unimodal posterior by this test, more than one is not (an excess-mass
+    lambda-cluster; Müller & Sawitzki 1991).
+
+    Args:
+        posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
+        mass: Share of the posterior the region holds, between 0 and 1.
+
+    Returns:
+        The shares of the posterior in its parts, largest first; their sum is about `mass`. A
+        unimodal posterior has one part.
+
+    Raises:
+        ValueError: If `mass` is not between 0 and 1.
+    """
+    import torch
+
+    if not 0 < mass < 1:
+        raise ValueError(f"mass must be between 0 and 1, got {mass}")
+    weights, means, sds = (
+        torch.tensor(posterior[name], dtype=torch.float64) for name in ("weights", "means", "sds")
+    )
+    weights = weights / weights.sum()
+
+    def density(x: torch.Tensor) -> torch.Tensor:
+        """Posterior density of log10 Ne at x."""
+        z = (x.unsqueeze(-1) - means) / sds
+        log_terms = torch.log(weights) - 0.5 * z * z - torch.log(sds) - 0.5 * math.log(2 * math.pi)
+        return torch.logsumexp(log_terms, dim=-1).exp()
+
+    grid = torch.linspace(
+        float((means - 10 * sds).min()), float((means + 10 * sds).max()), HPD_POINTS,
+        dtype=torch.float64,
+    )  # fmt: skip
+    dens = density(grid)
+    mixture = _mixture(posterior)
+
+    def shares_at(level: float) -> list[float]:
+        """Shares of the posterior in the parts of {density >= level}."""
+        inside = (dens >= level).tolist()
+        edges = []
+        first = None
+        for i, each in enumerate(inside):
+            if each and first is None:
+                first = i
+            elif not each and first is not None:
+                edges.append((first, i - 1))
+                first = None
+        if first is not None:
+            edges.append((first, len(inside) - 1))
+        bounds = []
+        for start, end in edges:
+            # A crossing next to another grid point, by linear interpolation: the grid is fine.
+            left = float(grid[start])
+            if start > 0:
+                below, above = float(dens[start - 1]), float(dens[start])
+                left = float(
+                    grid[start - 1]
+                    + (level - below) / (above - below) * (grid[start] - grid[start - 1])
+                )
+            right = float(grid[end])
+            if end < len(inside) - 1:
+                below, above = float(dens[end]), float(dens[end + 1])
+                right = float(
+                    grid[end] + (level - below) / (above - below) * (grid[end + 1] - grid[end])
+                )
+            bounds.extend([left, right])
+        if not bounds:
+            return []
+        cdf = mixture.cdf(torch.tensor(bounds, dtype=torch.float64).unsqueeze(0))[0]
+        shares = (cdf[1::2] - cdf[0::2]).clamp(min=0).tolist()
+        return sorted(shares, reverse=True)
+
+    low, high = 0.0, float(dens.max())
+    for _ in range(HPD_BISECTIONS):
+        level = (low + high) / 2
+        if sum(shares_at(level)) >= mass:
+            low = level
+        else:
+            high = level
+    return shares_at(low)
 
 
 def _mixture(posterior: dict[str, list[float]]) -> "Mixture":
