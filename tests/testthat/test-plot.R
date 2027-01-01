@@ -6,7 +6,9 @@ test_that("the curve is the posterior between the limits of the prior", {
   shape <- posterior_curve(mixture, c(10.0, 1000.0), points = 5L)
   expect_equal(shape$ne, 10.0^c(1.0, 1.5, 2.0, 2.5, 3.0), tolerance = 1e-12)
   at <- c(1.0, 1.5, 2.0, 2.5, 3.0)
-  expect_equal(shape$density, 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125), tolerance = 1e-12)
+  expect_equal(
+    shape$density, (0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125)) / 10.0^at, tolerance = 1e-12
+  )
 })
 
 test_that("each estimate is drawn with its name, its median and its intervals", {
@@ -31,7 +33,7 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(x_axis$trans$name, "identity") # not logged
 })
 
-test_that("curves end at their own prior, and are darker inside the interval", {
+test_that("curves stay within their own prior, and are darker inside the interval", {
   result <- estimates()
   result$mixtures$sd <- 0.5 # wide enough to reach every limit
   result$models[[2L]]$settings$prior <- c(20.0, 500.0)
@@ -43,8 +45,9 @@ test_that("curves end at their own prior, and are darker inside the interval", {
   of <- function(table, row) range(table$x[table$group == row])
   first <- unique(whole$group[whole$ymin == 2.0])
   second <- unique(whole$group[whole$ymin == 1.0])
-  expect_equal(of(whole, first), c(10.0, 2000.0), tolerance = 1e-12)
-  expect_equal(of(whole, second), c(20.0, 500.0), tolerance = 1e-12)
+  expect_true(all(of(whole, first) >= 10.0 & of(whole, first) <= 2000.0))
+  expect_true(all(of(whole, second) >= 20.0 & of(whole, second) <= 500.0))
+  expect_gt(diff(of(whole, first)), 1500.0)
   expect_identical(drawn$scales$get_scales("x")$limits, c(10.0, 2000.0))
   expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
   expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)

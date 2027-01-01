@@ -65,9 +65,7 @@ write_genepop <- function(x, path) {
     abort_neuralne("invalid_input", "{.arg x} must come from {.fn read_genepop} or {.fn simulate_pop}.")
   }
   if (is.null(x$genotypes)) {
-    abort_neuralne("invalid_input", c(
-      "{.arg x} has no genotypes, as they were written to a file.", i = "Read them with {.code read_genepop(x$path)}."
-    ))
+    abort_neuralne("invalid_input", "{.arg x} must have genotypes.")
   }
   individuals <- unname(lapply(x$individuals, as.character))
   loci <- as.character(x$loci)

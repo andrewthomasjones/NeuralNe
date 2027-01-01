@@ -21,9 +21,9 @@ A ggplot object, which can be changed, as in
 Draws the posterior of each estimate, one above another, with the median as a
 point. The darker part of a curve is the widest credible interval, and the
 line under it shows every interval, narrower ones thicker. Each curve is
-drawn to the same height, so heights are not comparable. Ne is on the scale
-it is estimated on, over the range of the prior: a curve that stops short at
-an end of its prior was cut off there.
+drawn to the same height, so heights are not comparable. Ne is on a linear
+scale, over the range of the prior: a curve that stops short at an end of
+its prior was cut off there.
 }
 \details{
 With many estimates, use a taller plot.

@@ -251,7 +251,10 @@ def _show_progress(progress: neuralne.Progress, show_loss: bool = True) -> None:
     if progress.elapsed is not None:
         line += f" steps, {progress.elapsed:.0f} s"
         if show_loss and progress.loss is not None:
-            line += f", current loss {progress.loss:.3f}"
+            if progress.stage == "trained":  # the loss of the network kept, not the current one
+                line += f", kept the best network, loss {progress.loss:.3f}"
+            else:
+                line += f", current loss {progress.loss:.3f}"
     end = "\n" if progress.stage == "trained" else ""
     print(f"{_clear_line()}{line}", end=end, file=sys.stderr, flush=True)
 

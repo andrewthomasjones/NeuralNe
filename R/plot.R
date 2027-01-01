@@ -11,9 +11,9 @@ colours <- c(
 #' Draws the posterior of each estimate, one above another, with the median as a
 #' point. The darker part of a curve is the widest credible interval, and the
 #' line under it shows every interval, narrower ones thicker. Each curve is
-#' drawn to the same height, so heights are not comparable. Ne is on the scale
-#' it is estimated on, over the range of the prior: a curve that stops short at
-#' an end of its prior was cut off there.
+#' drawn to the same height, so heights are not comparable. Ne is on a linear
+#' scale, over the range of the prior: a curve that stops short at an end of
+#' its prior was cut off there.
 #'
 #' With many estimates, use a taller plot.
 #'
@@ -103,7 +103,8 @@ posterior_curves <- function(x, rows, level) {
   })))
 }
 
-# The density of log10 Ne between the prior's limits, up to a factor.
+# The density of Ne between the prior's limits, up to a factor: that of log10 Ne divided by Ne,
+# as a density changes with the scale (the 1 / ln 10 cancels in the heights).
 posterior_curve <- function(mixture, prior, points = 512L) {
   log10_ne <- seq(log10(prior[1L]), log10(prior[2L]), length.out = points)
   total <- numeric(points)
@@ -111,7 +112,8 @@ posterior_curve <- function(mixture, prior, points = 512L) {
     total <- total + mixture$weight[k] * stats::dnorm(log10_ne, mixture$mean[k], mixture$sd[k])
   }
   # Within the limits to the last bit: a value a hair beyond would be dropped from a linear axis.
-  return(data.frame(ne = pmin(pmax(10.0^log10_ne, prior[1L]), prior[2L]), density = total))
+  ne <- pmin(pmax(10.0^log10_ne, prior[1L]), prior[2L])
+  return(data.frame(ne = ne, density = total / ne))
 }
 
 # The credible levels of a table of estimates, in percent as its columns name them, widest first.

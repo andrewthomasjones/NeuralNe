@@ -557,14 +557,29 @@ def test_progress_on_a_terminal_names_the_set_and_may_hide_the_loss(capsys, monk
     events = [
         neuralne.Progress("a.gen", "simulating", 3, total=16, data="validation"),
         neuralne.Progress("a.gen", "training", 20, elapsed=4.2, loss=-0.5),
+        neuralne.Progress("a.gen", "trained", 20, elapsed=4.2, loss=-0.6),
     ]
     cli._show_progress(events[0])
     cli._show_progress(events[1])
     cli._show_progress(events[1], show_loss=False)
+    cli._show_progress(events[2])
     assert capsys.readouterr().err == (
         f"{clear}a.gen: simulating validation data, 3 of 16 batches"
         f"{clear}a.gen: training, 20 steps, 4 s, current loss -0.500"
         f"{clear}a.gen: training, 20 steps, 4 s"
+        f"{clear}a.gen: trained, 20 steps, 4 s, kept the best network, loss -0.600\n"
+    )
+
+
+def test_no_available_models_on_a_terminal(capsys, monkeypatch):
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    clear = "\r\033[K"
+    cli._show_progress(
+        neuralne.Progress("a.gen", "simulating", 0, available=False, differs="prior")
+    )
+    assert capsys.readouterr().err == (
+        f"{clear}neuralne: a.gen: no available trained models, the closest differs in: prior\n"
+        f"{clear}a.gen: simulating, 0"
     )
 
 
