@@ -1,6 +1,6 @@
 [project]
 name = "neuralne"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Neural posterior estimation of effective population size (Ne) from genepop files"
 readme = "README.md"
 authors = [{ name = "Andrew Jones", email = "andrewthomasjones@gmail.com" }]
