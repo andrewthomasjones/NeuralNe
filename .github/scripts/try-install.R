@@ -11,8 +11,8 @@ stopifnot(identical(sub(" .*", "", said), NeuralNe:::python_release))
 
 # From R's own temporary folder, so that nothing in the repository can be used by mistake.
 setwd(tempdir())
-data <- list(ne = 100L, sample_size = 10L, n_loci = 40L, path = "small.gen")
-invisible(NeuralNe:::call_python("simulate_pop", data))
+data <- simulate_pop(ne = 100L, sample_size = 10L, n_loci = 40L, verbose = FALSE)
+write_genepop(data, "small.gen")
 result <- estimate_ne(
   "small.gen", max_time = 600L, training = train_control(network = "small", max_steps = 200L), cache_dir = "models",
   check = TRUE
