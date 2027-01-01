@@ -1,8 +1,9 @@
 # NeuralNe 0.0.0.9000
 
 * Some of these need version 0.1.0a3 of the Python package `neuralne`, which `install_neuralne()`
-  now installs: the progress names and messages, the check names and the posterior reporting
-  below. With 0.1.0a2 the R package works as before for those.
+  now installs: the progress names and messages, the check names, the posterior reporting, linkage
+  maps used in full, datasets that can't be simulated, stopping a run when told to, and two
+  sessions training the same model below. With 0.1.0a2 the R package works as before for those.
 * `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
   spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
   gets a `progress` argument for the same.
@@ -63,4 +64,6 @@
   and of training, with the warning `NeuralNe_warning_simulations_skipped`. It happens with linked loci (a linkage
   map, or with a high `maf` also a number of chromosomes) when `prior` allows a very small Ne.
 * Two sessions that train the same model at the same time no longer damage it.
+* A training run stops when told to (for example by an interrupt), instead of going on or hanging
+  while it cleans up.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.
