@@ -6,6 +6,7 @@ import re
 import sys
 import warnings
 from collections.abc import Sequence
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -70,7 +71,9 @@ def _estimate(options: dict[str, Any]) -> None:
     Args:
         options: Arguments of `estimate_ne`.
     """
-    estimates = neuralne.estimate_ne(**_with_training(options), progress=_show_progress)
+    estimates = neuralne.estimate_ne(
+        **_with_training(options), progress=partial(_show_progress, show_loss=False)
+    )
     limits = [f"{end}_{100 * interval.level:g}"
               for interval in estimates[0].intervals for end in ("lower", "upper")]  # fmt: skip
     _show_reused([each.model for each in estimates], [each.label for each in estimates])
@@ -119,9 +122,10 @@ def _simulate(options: dict[str, Any]) -> None:
     """
     sizes = options.pop("sample_size")
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
+    path = options.pop("path")
     simulated = neuralne.simulate_pop(**options)
     print("path\tne\trealized_ne")
-    print(f"{simulated.path}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
+    print(f"{simulated.write_genepop(path)}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
 
 
 def _cache(options: dict[str, Any]) -> None:
@@ -213,11 +217,13 @@ def _clear_line() -> str:
     return "\r\033[K" if sys.stderr.isatty() else ""
 
 
-def _show_progress(progress: neuralne.Progress) -> None:
+def _show_progress(progress: neuralne.Progress, show_loss: bool = True) -> None:
     """Keep one line on the terminal up to date, or in a log say when each stage starts.
 
     Args:
         progress: The progress.
+        show_loss: Whether to show the validation loss. False while estimating, so that the
+            loss is shown only when a model is trained.
 
     Raises:
         KeyboardInterrupt: If the run was interrupted before.
@@ -225,19 +231,27 @@ def _show_progress(progress: neuralne.Progress) -> None:
     from neuralne.remote import stop_if_interrupted  # already loaded, by `main`
 
     stop_if_interrupted()
-    if not sys.stderr.isatty():
+    if progress.available is False:
+        said = "no available trained models"
         if progress.differs:
-            print(f"neuralne: {progress.label}: no trained model fits, the closest differs in: "
-                  f"{progress.differs}", file=sys.stderr, flush=True)  # fmt: skip
+            said += f", the closest differs in: {progress.differs}"
+        print(f"{_clear_line()}neuralne: {progress.label}: {said}", file=sys.stderr, flush=True)
+        if not sys.stderr.isatty():
             return
+    if not sys.stderr.isatty():
         first = not progress.done and progress.total is None
         if progress.stage == "trained" or first:
             print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)
         return
-    line = f"{progress.label}: {progress.stage}, {progress.done}"
+    if progress.data:
+        line = f"{progress.label}: {progress.stage} {progress.data} data, {progress.done}"
+    else:
+        line = f"{progress.label}: {progress.stage}, {progress.done}"
     line += f" of {progress.total} batches" if progress.total else ""
     if progress.elapsed is not None:
-        line += f" steps, {progress.elapsed:.0f} s, loss {progress.loss:.3f}"
+        line += f" steps, {progress.elapsed:.0f} s"
+        if show_loss and progress.loss is not None:
+            line += f", current loss {progress.loss:.3f}"
     end = "\n" if progress.stage == "trained" else ""
     print(f"{_clear_line()}{line}", end=end, file=sys.stderr, flush=True)
 
@@ -329,8 +343,8 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
         The parser.
     """
     parser = argparse.ArgumentParser(
-        prog="neuralne", description="Estimate contemporary effective population size (Ne) from "
-        "genepop files. AI-written draft, awaiting review.")  # fmt: skip
+        prog="neuralne", description="Estimate effective population size (Ne) from genepop "
+        "files. AI-written draft, awaiting review.")  # fmt: skip
     versions = f"{version('neuralne')} (message format {MESSAGE_FORMAT})"
     parser.add_argument("--version", action="version", version=versions)
     commands = parser.add_subparsers(dest="command", required=True)

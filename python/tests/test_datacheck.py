@@ -58,9 +58,18 @@ def test_check_flags_structure_and_ties_sit_mid_rank():
     mixed = np.concatenate([a, b])
     mixed = mixed[:, passing_loci([mixed], 0.0, 0.0)][:, :150]
     table = prior_predictive_check([mixed], design, n=60, seed=2).set_index("statistic")
-    assert table.loc["fis[1]", "outside"] and table.loc["fis[1]", "percentile"] > 0.99
-    assert table.loc["missing[1]", "percentile"] == 0.5
-    assert not table.loc["missing[1]", "outside"]
+    assert table.loc["fis", "outside"] and table.loc["fis", "percentile"] > 0.99
+    assert table.loc["missing", "percentile"] == 0.5
+    assert not table.loc["missing", "outside"]
+
+
+def test_a_single_sample_statistics_carry_no_index():
+    """One sample's statistics are named as in the documentation, without `[1]`."""
+    design = SamplingDesign.one_sample(20, 30)
+    data = simulate_dataset(design, 50.0, np.random.default_rng(0))
+    stats = dataset_statistics(data.samples)
+    assert {"he", "ho", "fis", "missing", "maf", "r2", "het_only"} <= set(stats)
+    assert not any("[" in name for name in stats)
 
 
 def test_frequency_change_on_known_values():
@@ -139,7 +148,7 @@ def test_het_only_rises_with_the_genotype_artifact():
     design = SamplingDesign.one_sample(50, 200)
     clean, dirty = [
         np.mean([dataset_statistics(simulate_indexed(design, 5, i, None, config).samples)
-                 ["het_only[1]"] for i in range(20)])
+                 ["het_only"] for i in range(20)])
         for config in (SimulatorConfig(maf=0.05),
                        SimulatorConfig(maf=0.05, het_artifact_loci=0.2))
     ]  # fmt: skip

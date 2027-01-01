@@ -22,6 +22,12 @@ from neuralne.simulate import LogUniformPrior, SimulatorConfig
 from neuralne.train.loop import _read_checkpoint
 
 
+def written(path, *args, **options):
+    """Simulate samples, write them to a genepop file, and return them with its path."""
+    simulated = neuralne.simulate_pop(*args, **options)
+    return replace(simulated, path=simulated.write_genepop(path))
+
+
 def request(sizes=(20,), low=0, missing=0.0, missing_range=None, steps=None, max_time=60, **plan):
     simulator = SimulatorConfig(
         min_sample_size=low, missing_rate=missing, missing_range=missing_range
@@ -204,7 +210,7 @@ def test_a_damaged_model_that_was_given_is_named(tmp_path):
 
 
 def test_a_damaged_model_is_trained_again(tmp_path):
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     options = neuralne.TrainingOptions(network="small", max_steps=2, eval_every=2, batch_size=8,
                                        n_validation=8, n_calibration=8)  # fmt: skip
     keep = {"training": options, "cache_dir": tmp_path}
@@ -329,7 +335,7 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path, caplog):
         network="small", max_steps=4, eval_every=2, batch_size=8, n_validation=8, n_calibration=8
     )
     settings = {"min_sample_size": 6, "maf": 0.0, "training": options, "cache_dir": tmp_path}
-    simulated = neuralne.simulate_pop(80, 12, 30, maf=0.2, path=tmp_path / "all.gen")
+    simulated = written(tmp_path / "all.gen", 80, 12, 30, maf=0.2)
     (first,) = neuralne.estimate_ne(simulated.path, **settings, cores=1)
     data = read_genepop(simulated.path)
     fewer = GenepopData(data.title, data.loci, [data.populations[0][1:]], [data.names[0][1:]])
@@ -343,7 +349,9 @@ def test_leaving_out_one_individual_uses_the_same_model(tmp_path, caplog):
         (exact,) = neuralne.estimate_ne(path, **{**settings, "min_sample_size": "exact"},
                                          cores=1)  # fmt: skip
     assert not exact.model.reused
-    (reason,) = [r.getMessage() for r in caplog.records if "No trained model fits" in r.message]
+    (reason,) = [
+        r.getMessage() for r in caplog.records if "No available trained models" in r.message
+    ]
     # The network for a range takes the sample size as an input, and one for exact sizes doesn't.
     assert reason.endswith("differs in: min_sample_size, sample sizes")
     assert len(neuralne.cached_models(tmp_path)) == 2
@@ -365,7 +373,7 @@ def test_the_default_filter_can_leave_fewer_loci_which_need_a_new_model(tmp_path
         (second,) = neuralne.train_ne_model(tmp_path / "fewer.gen", **settings)
     assert (first.settings["n_loci"], second.settings["n_loci"]) == (30, 29)
     assert not second.reused
-    (reason,) = [text for text in caplog.messages if "No trained model fits" in text]
+    (reason,) = [text for text in caplog.messages if "No available trained models" in text]
     assert reason.endswith("differs in: number of loci used")
 
 
@@ -388,7 +396,7 @@ def test_settings_are_named_as_the_arguments_are():
 
 
 def test_more_steps_train_again_and_replace_the_model(tmp_path):
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
              "n_calibration": 8}  # fmt: skip
     for steps, reused, history in [(2, False, [2]), (4, False, [2, 4]), (2, True, [2, 4])]:
@@ -403,7 +411,7 @@ def test_more_steps_train_again_and_replace_the_model(tmp_path):
 
 def test_an_interrupted_retraining_does_not_pass_for_a_longer_one(tmp_path, monkeypatch):
     """Regression: the shorter model was saved, but the longer one's record was still there."""
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     quick = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8,
              "n_calibration": 8}  # fmt: skip
     long, short = (neuralne.TrainingOptions(max_steps=steps, **quick) for steps in (4, 2))
@@ -455,7 +463,7 @@ QUICK = {"network": "small", "eval_every": 2, "batch_size": 8, "n_validation": 8
 
 
 def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypatch):
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
     (model,) = neuralne.train_ne_model(
         simulated.path, training=options, cache_dir=tmp_path, cores=1
@@ -472,7 +480,7 @@ def test_a_given_model_of_an_incompatible_version_is_refused(tmp_path, monkeypat
 
 def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch):
     """Regression: those used every day were removed 30 days after they were made."""
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
     settings = {"linkage": 2, "training": options, "cache_dir": tmp_path}
@@ -486,7 +494,7 @@ def test_simulations_are_kept_by_when_they_were_last_used(tmp_path, monkeypatch)
 
 def test_a_damaged_checkpoint_is_passed_over(tmp_path, monkeypatch):
     """Regression: every later run stopped with an error from PyTorch."""
-    simulated = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen")
+    simulated = written(tmp_path / "a.gen", 80, 8, 20)
     options = neuralne.TrainingOptions(max_steps=2, **QUICK)
     settings = {"training": options, "cache_dir": tmp_path}
 

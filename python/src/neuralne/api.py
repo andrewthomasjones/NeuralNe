@@ -105,7 +105,7 @@ def estimate_ne(
     check: bool = False,
     progress: Listener | None = None,
 ) -> list[NeEstimate]:
-    """Estimate contemporary effective population size (Ne) from genepop files.
+    """Estimate effective population size (Ne) from genepop files.
 
     **AI-written draft, awaiting review.**
 
@@ -324,8 +324,9 @@ def check_data(
         A row for each statistic of each dataset: the dataset, the population's number in its file
         (from 1; None for samples over time), the statistic and its value, the fraction of
         simulations below it (`fraction_below`, ties counting half), their 1, 5, 50, 95 and 99 %
-        quantiles (`q01` to `q99`), and whether it falls outside them. The number of the sample, or
-        of the two compared, follows a statistic's name, as in `he[1]` and `fb[1-2]`:
+        quantiles (`q01` to `q99`), and whether it falls outside them. With two or more samples,
+        the number of the sample, or of the two compared, follows a statistic's name, as in
+        `he[1]` and `fb[1-2]`; a single sample's statistics have no number:
 
         - `he`, `ho`: expected and observed heterozygosity; `fis`: 1 - ho / he
         - `missing`: share of genotypes missing
@@ -485,7 +486,7 @@ def simulate_pop(
     linkage: Linkage = "unlinked",
     maf: float | None = None,
     seed: int = 0,
-    path: str | Path | None = None,
+    progress: Listener | None = None,
 ) -> SimulatedPop:
     """Simulate samples from a population of known size, to try things on.
 
@@ -507,14 +508,13 @@ def simulate_pop(
         linkage: "unlinked", the number of chromosomes, or a (low, high) range to draw it from.
         maf: Lowest frequency of a locus's rarer allele: by default 0.05 for SNPs.
         seed: Seed of the simulation, a whole number from 0 to 2147483647.
-        path: Genepop file to write. The result's `write_genepop()` writes one later.
+        progress: A function to call with a `Progress` when the simulation starts.
 
     Returns:
-        The samples and the realized Ne.
+        The samples and the realized Ne. `write_genepop()` writes them to a genepop file.
 
     Raises:
         ValueError: If a setting can't be used; the message says why.
-        OSError: If the file can't be written.
         RuntimeError: If no such data can be simulated, such as too few loci left by `maf`.
     """
     seed = check_seed(seed)
@@ -546,12 +546,14 @@ def simulate_pop(
         sampling_plan=sampling,
         **linked,
     )
-    with listening():
+    with listening(progress):
+        if progress:
+            progress(Progress("simulated population", "simulating", 0))
         # The simulator itself would round an odd size to a multiple of four.
         size = 2 * math.floor(ne / 2 + 0.5)
         dataset = simulate_dataset(design, size, np.random.default_rng(seed), config)
     data = from_alleles(dataset.alleles) if dataset.alleles else from_counts(dataset.samples)
-    simulated = SimulatedPop(
+    return SimulatedPop(
         genotypes=tuple(data.populations),
         individuals=tuple(tuple(names) for names in data.names),
         loci=tuple(data.loci),
@@ -560,7 +562,6 @@ def simulate_pop(
         ne=ne,
         realized_ne=dataset.ne,
     )
-    return simulated if path is None else replace(simulated, path=simulated.write_genepop(path))
 
 
 def _refuse_in_worker() -> None:

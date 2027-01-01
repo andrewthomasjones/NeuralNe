@@ -1,7 +1,7 @@
 [project]
 name = "neuralne"
 version = "0.1.0a2"
-description = "Neural posterior estimation of contemporary effective population size (Ne) from genepop files"
+description = "Neural posterior estimation of effective population size (Ne) from genepop files"
 readme = "README.md"
 authors = [{ name = "Andrew Jones", email = "andrewthomasjones@gmail.com" }]
 requires-python = ">=3.11"

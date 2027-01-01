@@ -467,7 +467,7 @@ def test_simulated_pool_gives_the_trainer_threads_to_simulation(tmp_path, monkey
 
     used = []
 
-    def record(stream, budget):
+    def record(stream, budget, data=None):
         """Stand-in for `materialize` that records the budget it was given."""
         used.append(budget)
         return [{}] * (stream.n_batches - stream.start)
@@ -483,7 +483,7 @@ def test_simulated_pool_refuses_a_short_part(tmp_path, monkeypatch):
     """A part with fewer batches than asked for is an error, not an endless retry."""
     import neuralne.train.fit as fit
 
-    monkeypatch.setattr(fit, "materialize", lambda stream, budget: [])
+    monkeypatch.setattr(fit, "materialize", lambda stream, budget, data=None: [])
     with pytest.raises(RuntimeError, match="expected 2"):
         fit.simulated_pool(SamplingDesign.one_sample(10, 20), 3, 4, 8, LogUniformPrior(),
                            SimulatorConfig(), IN_PROCESS, tmp_path)  # fmt: skip
@@ -562,12 +562,12 @@ def test_interrupted_pool_resumes_from_its_saved_parts(tmp_path, monkeypatch, ca
     calls = []
     real = fit.materialize
 
-    def stop_after_one(stream, budget):
+    def stop_after_one(stream, budget, data=None):
         """Simulate the first part, then fail as an interruption would."""
         calls.append(stream.start)
         if len(calls) > 1:
             raise KeyboardInterrupt
-        return real(stream, budget)
+        return real(stream, budget, data)
 
     monkeypatch.setattr(fit, "materialize", stop_after_one)
     with pytest.raises(KeyboardInterrupt):
@@ -679,7 +679,9 @@ def test_pools_cached_before_burn_in_existed_are_reused(tmp_path, monkeypatch):
     key = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
     torch.save([{"stale": True}] * 2, tmp_path / f"{design.key()}_{key}.pt")
     calls = []
-    monkeypatch.setattr(fit, "materialize", lambda stream, budget: calls.append(1) or [{}] * 2)
+    monkeypatch.setattr(
+        fit, "materialize", lambda stream, budget, data=None: calls.append(1) or [{}] * 2
+    )
     batches = fit.simulated_pool(design, 3, 4, 8, prior, simulator, IN_PROCESS, tmp_path)
     assert batches[0] == {"stale": True} and not calls  # the old pool, reused
     other = SimulatorConfig(maf=0.1)
@@ -739,7 +741,7 @@ def test_pools_cached_before_the_map_fields_existed_are_reused(tmp_path, monkeyp
 
     calls = []
 
-    def simulate(stream, budget):
+    def simulate(stream, budget, data=None):
         calls.append(1)
         return [{}] * (stream.n_batches - stream.start)
 
@@ -819,7 +821,9 @@ def test_map_pools_written_before_map_encoding_are_not_reused(tmp_path, monkeypa
         return tmp_path / f"{design.key()}_{key}.pt"
 
     calls = []
-    monkeypatch.setattr(fit, "materialize", lambda stream, budget: calls.append(1) or [{}] * 2)
+    monkeypatch.setattr(
+        fit, "materialize", lambda stream, budget, data=None: calls.append(1) or [{}] * 2
+    )
     on_map = SimulatorConfig(founders="coalescent", **fields)
     for simulator, reused in [(SimulatorConfig(), True), (on_map, False)]:
         torch.save([{"stale": True}] * 2, old_path(simulator))

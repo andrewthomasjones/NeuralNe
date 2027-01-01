@@ -25,7 +25,7 @@ QUICK = {"network": "small", "max_steps": 4, "eval_every": 2, "batch_size": 8,
 @pytest.fixture(scope="module")
 def folder(tmp_path_factory):
     folder = tmp_path_factory.mktemp("cli")
-    neuralne.simulate_pop(100, 10, 25, path=folder / "a.gen")
+    neuralne.simulate_pop(100, 10, 25).write_genepop(folder / "a.gen")
     return folder
 
 
@@ -65,7 +65,7 @@ def test_an_estimate_by_request(folder, capsys, monkeypatch):
     assert model["kept_step"] in model["history"]["step"]
     assert model["settings"]["prior"] == [10.0, 1000.0]
     assert estimate["files"] == [str(folder / "a.gen")]
-    assert estimate["checks"]["statistic"][0] == "he[1]"
+    assert estimate["checks"]["statistic"][0] == "he"
     assert len(estimate["checks"]["observed"]) == len(estimate["checks"]["statistic"])
     steps = [e["done"] for e in sent if e["event"] == "progress" and e["stage"] == "training"]
     assert steps == [0, 2, 4]
@@ -177,10 +177,7 @@ def test_simulating_and_the_cache_by_request(folder, capsys):
                        generations=[0, 2])  # fmt: skip
     simulated = answer["value"]
     assert [np.shape(p) for p in simulated["genotypes"]] == [(5, 7, 2), (6, 7, 2)]
-    path = str(folder / "sent.gen")
-    written = ask(folder, capsys, "simulate_pop", ne=60, sample_size=[5, 6], n_loci=7,
-                  generations=[0, 2], path=path)[1]["value"]  # fmt: skip
-    assert (written["path"], set(simulated) - set(written)) == (path, {"genotypes"})
+    assert simulated["path"] is None
     empty = str(folder / "empty")
     assert ask(folder, capsys, "cached_models", cache_dir=empty)[1]["value"]["directory"] == []
     assert ask(folder, capsys, "clear_cache", cache_dir=empty)[1]["value"] == 0
@@ -542,14 +539,48 @@ def test_read_genepop_by_request(folder, capsys):
 
 def test_a_log_says_once_why_no_trained_model_fits(capsys):
     for event in (
-        neuralne.Progress("a.gen", "simulating", 0, differs="prior, linkage"),
+        neuralne.Progress("a.gen", "simulating", 0, available=False, differs="prior, linkage"),
+        neuralne.Progress("a.gen", "simulating", 0, available=False),
         neuralne.Progress("a.gen", "simulating", 0),
     ):
         cli._show_progress(event)
     assert capsys.readouterr().err.splitlines() == [
-        "neuralne: a.gen: no trained model fits, the closest differs in: prior, linkage",
+        "neuralne: a.gen: no available trained models, the closest differs in: prior, linkage",
+        "neuralne: a.gen: no available trained models",
         "neuralne: a.gen: simulating",
     ]
+
+
+def test_progress_on_a_terminal_names_the_set_and_may_hide_the_loss(capsys, monkeypatch):
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    clear = "\r\033[K"
+    events = [
+        neuralne.Progress("a.gen", "simulating", 3, total=16, data="validation"),
+        neuralne.Progress("a.gen", "training", 20, elapsed=4.2, loss=-0.5),
+    ]
+    cli._show_progress(events[0])
+    cli._show_progress(events[1])
+    cli._show_progress(events[1], show_loss=False)
+    assert capsys.readouterr().err == (
+        f"{clear}a.gen: simulating validation data, 3 of 16 batches"
+        f"{clear}a.gen: training, 20 steps, 4 s, current loss -0.500"
+        f"{clear}a.gen: training, 20 steps, 4 s"
+    )
+
+
+def test_estimate_on_the_command_line_shows_no_loss(folder, capsys, monkeypatch):
+    captured = []
+
+    def spy(**options):
+        captured.append(options["progress"])
+        options["progress"](neuralne.Progress("a.gen", "training", 20, elapsed=4.2, loss=-0.5))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(neuralne, "estimate_ne", spy)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    assert main(["estimate", str(folder / "a.gen")]) == 130
+    assert "current loss" not in capsys.readouterr().err
+    assert captured
 
 
 def test_a_genepop_file_is_written_by_request(folder, capsys):

@@ -218,7 +218,7 @@ class NeInterval:
 # FIXME_AI
 @dataclass(frozen=True)
 class NeEstimate:
-    """An estimate of contemporary effective population size.
+    """An estimate of effective population size.
 
     **AI-written draft, awaiting review.**
 
@@ -456,15 +456,6 @@ class SimulatedPop(PopSamples):
             One line.
         """
         return f"{super().__repr__()[:-1]}, realized Ne {self.realized_ne:.1f}>"
-
-    def sent_fields(self) -> tuple[str, ...]:
-        """What another program is sent: no genotypes, which can be many, if a file has them.
-
-        Returns:
-            The names of the fields.
-        """
-        names = tuple(field.name for field in fields(self))
-        return names if self.path is None else tuple(n for n in names if n != "genotypes")
 
     def _title(self) -> str:
         """The start of the title line of a file they are written to.

@@ -262,18 +262,18 @@ def fit_design(
     ):
         raise ValueError("locus permutation needs unlinked loci; these simulations have positions")
 
-    def held_out(stream_seed: int, n: int) -> list:
+    def held_out(stream_seed: int, n: int, data: str) -> list:
         """Materialize a fixed held-out set of about n datasets (cached alongside a pool)."""
         if pool:
             return simulated_pool(
-                design, stream_seed, batch_size, n, prior, simulator, budget, pool_dir
+                design, stream_seed, batch_size, n, prior, simulator, budget, pool_dir, data
             )
         n_batches = -(-n // batch_size)
         stream = SimulationStream(
             design, stream_seed, batch_size, prior, simulator, n_batches=n_batches
         )
         # Nothing trains while held-out sets are simulated: use the trainer's cores too.
-        return materialize(stream, budget.simulation_only())
+        return materialize(stream, budget.simulation_only(), data)
 
     # Provenance as training starts: a long run can outlive commits or edits in the checkout.
     provenance = git_commit()
@@ -287,8 +287,8 @@ def fit_design(
     # Simulation outside the training loop is part of the cost of a model; a pool or
     # held-out set read from the cache costs only the read.
     start = time.perf_counter()
-    validation = held_out(VALIDATION_SEED, n_validation)
-    calibration_set = held_out(CALIBRATION_SEED, n_calibration)
+    validation = held_out(VALIDATION_SEED, n_validation, "validation")
+    calibration_set = held_out(CALIBRATION_SEED, n_calibration, "calibration")
     provenance["held_out_s"] = time.perf_counter() - start
     # Said before training, whose own simulations will miss about the same share.
     held = [*validation, *calibration_set]
@@ -457,6 +457,7 @@ def simulated_pool(
     simulator: SimulatorConfig,
     budget: CoreBudget,
     pool_dir: str | Path,
+    data: str = "training",
 ) -> list:
     """Encoded batches of a stream: loaded from the cache, or simulated in parallel and cached.
 
@@ -473,6 +474,8 @@ def simulated_pool(
         budget: Core split; nothing trains while a pool is simulated, so its trainer
             threads become simulator workers too (`CoreBudget.simulation_only`).
         pool_dir: Folder of cached batches.
+        data: Which datasets these are, for progress: "validation", "calibration" or
+            "training".
 
     Returns:
         The encoded batches.
@@ -528,7 +531,7 @@ def simulated_pool(
                                   n_batches=min(first + chunk_size, n_batches))  # fmt: skip
         stream.start = first
         stream.total = n_batches  # for the log
-        chunk = materialize(stream, sim_budget)
+        chunk = materialize(stream, sim_budget, data)
         if len(chunk) != stream.n_batches - first:
             raise RuntimeError(f"pool part from batch {first} has {len(chunk)} batches, "
                                f"expected {stream.n_batches - first}")  # fmt: skip

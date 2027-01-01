@@ -76,7 +76,13 @@ class Progress:
         elapsed: Seconds of training so far, or None.
         loss: The latest validation loss (lower is better), or None.
         differs: Before a model is trained although others are kept: the settings that stop the
-            closest of them from being used, with commas between them. Else None.
+            closest of them from being used, with commas between them. Set only when `available`
+            is False and a cached model exists; else None.
+        data: Which datasets are being simulated: "validation" or "calibration" (those that test
+            the model), or "training" (those it learns from); None otherwise, such as during a
+            check.
+        available: False when the cache was looked in for a model to reuse and none could be
+            used; None otherwise.
     """
 
     label: str
@@ -89,6 +95,8 @@ class Progress:
     number: int = 1
     count: int = 1
     differs: str | None = None
+    data: Literal["validation", "calibration", "training"] | None = None
+    available: bool | None = None
 
 
 class WorkerStoppedError(RuntimeError):
@@ -187,12 +195,15 @@ IGNORED = {
 }
 
 _PROGRESS: dict[str, Callable[..., dict[str, Any]]] = {
-    "No trained model fits": lambda home, differs: {
-        "stage": "simulating", "done": 0, "differs": differs},
+    "No available trained models": lambda *args: {
+        "stage": "simulating", "done": 0, "available": False,
+        "differs": args[1] if args else None},
     "Fitting %s for design": lambda *_: {"stage": "simulating", "done": 0},
-    "Simulated batch %d of": lambda batch, total: {
-        "stage": "simulating", "done": batch, "total": total},
+    "Simulated %s batch %d of": lambda data, batch, total: {
+        "stage": "simulating", "done": batch, "total": total, "data": data},
     "Training %s: %d simulator": lambda *_: {"stage": "training", "done": 0},
+    "Training step %d:": lambda step, elapsed: {
+        "stage": "training", "done": step, "elapsed": elapsed},
     "Step %d: val loss": lambda step, loss, elapsed: {
         "stage": "training", "done": step, "loss": loss, "elapsed": elapsed},
     "Training stopped (%s)": lambda reason, steps, simulations, elapsed, loss, best: {

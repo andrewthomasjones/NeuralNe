@@ -7,7 +7,7 @@ same statistics of simulations from the training prior and simulator at the data
 simulated range (e.g. heterozygosity, FIS from population structure or inbreeding, LD r² from
 linkage or admixture) flags a model misspecification the posterior cannot reveal by itself.
 
-Statistics, per sample k (suffix `[k]`, 1-based):
+Statistics, per sample k (suffix `[k]`, 1-based; a single sample's statistics have no suffix):
 - `he`, `ho`: mean expected (unbiased, 2n/(2n-1): Nei 1978, eq. 2) and observed
   heterozygosity over loci;
 - `fis`: 1 - Ho / He, from the means;
@@ -201,11 +201,13 @@ def dataset_statistics(samples: list[np.ndarray]) -> dict[str, float]:
         samples: The samples, in time order (SNP counts or microsatellite allele arrays).
 
     Returns:
-        Statistic name (with the sample index) -> value.
+        Statistic name -> value. With one sample, names have no index; with several, each
+        statistic carries its sample's number as `[k]`, and the change between them as `[k-k']`.
     """
     stats = {}
     for k, sample in enumerate(samples, start=1):
-        stats |= {f"{name}[{k}]": v for name, v in sample_statistics(sample).items()}
+        named = sample_statistics(sample)
+        stats |= named if len(samples) == 1 else {f"{name}[{k}]": v for name, v in named.items()}
     if samples[0].ndim == 3 and len(samples) > 1:
         logger.warning("No frequency-change statistic for temporal microsatellite data")
     if samples[0].ndim == 2:
