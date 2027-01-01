@@ -1,36 +1,5 @@
 # NeuralNe 0.0.0.9000
 
-* Several of these need version 0.1.0a3 of the Python package `neuralne`, which `install_neuralne()`
-  now installs; among them are the progress and message changes ("no available trained models"),
-  the check names, the posterior reporting, linkage maps used in full, datasets that can't be
-  simulated, the clearer genepop checks and file format, stopping a run when told to, and two
-  sessions training the same model. With 0.1.0a2 the R package works as before for those.
-* `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
-  spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
-  gets a `progress` argument for the same.
-* The progress shows the training step every few steps and names which datasets are simulated: those
-  that test the model (validation, calibration) or those it learns from. The loss is labelled "current
-  loss" and "lowest loss so far" and shown only when a model is trained: `train_ne_model()` and
-  `neuralne train`, not `estimate_ne()` or `neuralne estimate`.
-* When no trained model can be used, the message says "no available trained models", and names the
-  closest cached model only when there is one that nearly fits.
-* `check_data()` names a single sample's statistics without a number (`he`, not `he[1]`).
-* `plot()` draws Ne on a linear scale and without the numbers beside the curves.
-* `estimate_ne()` no longer cuts the posterior off at the limits of the prior: the estimate,
-  intervals and half-percent posterior come from the whole mixture and may fall outside the prior.
-  `below_prior` and `above_prior` are still the shares outside it. The warning that part of the
-  posterior lies outside the prior is given from 1 % (was 0.1 %), its class is now
-  `NeuralNe_warning_posterior_outside_prior` (was `NeuralNe_warning_posterior_cut_at_prior`), and
-  `print()` and `summary()` say "outside the prior" instead of "cut off".
-* A new warning, `NeuralNe_warning_posterior_not_unimodal`, is given when the 95 % highest-density
-  region of the posterior has more than one part (the posterior has more than one peak). It says
-  how much of that region is in the smaller part and that more loci or individuals may give a
-  single peak.
-* `plot()` of estimates draws the whole posterior, not cut off at the prior, with an x axis that
-  covers the posteriors, their intervals and the models' priors.
-* `install_neuralne()` lists the packages it downloads and says the disk space taken once installed.
-* The word "contemporary" is no longer used: the package, its output and its documentation say
-  "effective population size (Ne)".
 * `ne_cache_dir()` reports where trained models are cached.
 * `install_neuralne()` installs the Python package that NeuralNe uses, with a Python of its own.
 * `estimate_ne()` estimates effective population size from genepop files, with training options from `train_control()`.
@@ -65,6 +34,4 @@
   and of training, with the warning `NeuralNe_warning_simulations_skipped`. It happens with linked loci (a linkage
   map, or with a high `maf` also a number of chromosomes) when `prior` allows a very small Ne.
 * Two sessions that train the same model at the same time no longer damage it.
-* A training run stops when told to (for example by an interrupt), instead of going on or hanging
-  while it cleans up.
 * `help("NeuralNe_conditions")` lists the classes of the warnings and errors.
