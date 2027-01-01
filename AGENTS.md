@@ -1,6 +1,6 @@
 # AGENTS.md: how we work on NeuralNe
 
-NeuralNe estimates contemporary effective population size (Ne) from genepop files by neural posterior estimation: an R package at the repository root that wraps the Python package in `python/`.
+NeuralNe estimates effective population size (Ne) from genepop files by neural posterior estimation: an R package at the repository root that wraps the Python package in `python/`.
 
 Standing rules for anyone working on this repository: people, Claude Code and its subagents.
 Changing a rule here is a strategic decision: ask Andrew first and log the answer in `decisions.md`.

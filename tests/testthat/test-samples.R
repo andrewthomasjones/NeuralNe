@@ -47,7 +47,7 @@ test_that("what holds no genotypes that can be written is refused", {
   }
   refused(list(), "read_genepop")
   empty <- new_ne_samples(list(individuals = list(list("i")), loci = list("x"), markers = "snps"))
-  refused(empty, "no genotypes")
+  refused(empty, "must have genotypes")
   samples <- read_genepop("a.gen")
   expect_error(write_genepop(samples, ""), "path", class = "NeuralNe_error_invalid_input")
   samples$genotypes[[1L]] <- samples$genotypes[[1L]][1L, , ]

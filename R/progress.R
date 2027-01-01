@@ -2,9 +2,9 @@
 
 # A spinner with the time spent, for work with no steps to count, such as simulating one population.
 # Returns the functions that call_python() takes: `wait`, several times a second, and `done`.
-show_spinner <- function(text, frame = parent.frame(), dynamic = cli::is_dynamic_tty()) {
+show_spinner <- function(text, frame = parent.frame(), dynamic = cli::is_dynamic_tty(), now = Sys.time) {
   state <- new.env()
-  state$since <- Sys.time()
+  state$since <- now()
   if (dynamic) {
     state$bar <- cli::cli_progress_bar(
       format = "{cli::pb_spin} {cli::pb_extra$text}", total = NA, clear = TRUE, .envir = frame,
@@ -13,7 +13,7 @@ show_spinner <- function(text, frame = parent.frame(), dynamic = cli::is_dynamic
   }
   wait <- function() {
     if (dynamic) {
-      spent <- as.numeric(difftime(Sys.time(), state$since, units = "secs"))
+      spent <- as.numeric(difftime(now(), state$since, units = "secs"))
       shown <- paste0(text, ", ", as_duration(spent))
       cli::cli_progress_update(id = state$bar, extra = list(text = shown), .envir = frame)
     }

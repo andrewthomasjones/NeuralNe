@@ -151,13 +151,19 @@ test_that("a spinner counts the time of work with no steps", {
     cli_progress_done = function(...) done$called <- TRUE,
     .package = "cli"
   )
-  spinner <- show_spinner("simulating samples", dynamic = TRUE)
+  times <- as.POSIXct(c(0.0, 0.0, 2.4), origin = "2020-01-01", tz = "UTC")
+  clock <- new.env()
+  clock$tick <- 0L
+  now <- function() {
+    clock$tick <- clock$tick + 1L
+    return(times[min(clock$tick, length(times))])
+  }
+  spinner <- show_spinner("simulating samples", dynamic = TRUE, now = now)
   spinner$wait()
-  Sys.sleep(1.1)
   spinner$wait()
   spinner$done()
   expect_identical(drawn$bar[1L], "simulating samples, 0 s")
-  expect_match(drawn$bar[2L], "^simulating samples, [1-9] s")
+  expect_identical(drawn$bar[2L], "simulating samples, 2 s")
   expect_true(done$called)
   quiet <- show_spinner("simulating samples", dynamic = FALSE)
   expect_no_message(quiet$wait())
