@@ -153,3 +153,16 @@ test_that("a real estimate comes back, and its model can be used again", {
     estimate_ne(file, max_time = -1L, verbose = FALSE), "or NULL for no limit", class = "NeuralNe_error_invalid_input"
   )
 })
+
+test_that("estimate_ne asks for progress without the loss, and train_ne_model with it", {
+  local_stand_in()
+  seen <- new.env()
+  local_mocked_bindings(show_progress = function(max_time, ..., show_loss = TRUE) {
+    seen$show_loss <- show_loss
+    return(list(event = function(event) NULL, wait = function() NULL))
+  })
+  estimate_ne("a.gen")
+  expect_false(seen$show_loss)
+  train_ne_model("a.gen")
+  expect_true(seen$show_loss)
+})
