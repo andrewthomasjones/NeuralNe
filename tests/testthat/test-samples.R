@@ -46,7 +46,8 @@ test_that("what holds no genotypes that can be written is refused", {
     return(expect_error(write_genepop(x, "new.gen"), words, class = "NeuralNe_error_invalid_input"))
   }
   refused(list(), "read_genepop")
-  refused(simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen"), "no genotypes")
+  empty <- new_ne_samples(list(individuals = list(list("i")), loci = list("x"), markers = "snps"))
+  refused(empty, "no genotypes")
   samples <- read_genepop("a.gen")
   expect_error(write_genepop(samples, ""), "path", class = "NeuralNe_error_invalid_input")
   samples$genotypes[[1L]] <- samples$genotypes[[1L]][1L, , ]
@@ -92,17 +93,34 @@ test_that("genotypes whose names are out of step with the samples' are refused",
 
 test_that("a simulation gives the size asked for and the realized one", {
   local_stand_in()
-  made <- simulate_pop(100L, c(2L, 1L), 3L, path = "new.gen", generations = c(0L, 4L))
+  made <- simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L))
   expect_null(made$genotypes)
+  expect_null(made$path)
   expect_identical(made$generations, c(0L, 4L))
   expect_identical(c(made$ne, made$realized_ne), c(100.0, 91.744))
   sent <- request_of(simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L), missing_rate = 0.1))
-  expect_setequal(names(sent), names(formals(simulate_pop)))
-  expect_null(sent$path)
+  expect_setequal(names(sent), setdiff(names(formals(simulate_pop)), "verbose"))
   expect_identical(
     sent[c("ne", "sample_size", "missing_rate")], list(ne = 100L, sample_size = list(2L, 1L), missing_rate = 0.1)
   )
-  expect_error(simulate_pop(100L, 5L, 3L, path = ""), "path", class = "NeuralNe_error_invalid_input")
+  expect_error(simulate_pop(100L, 5L, 3L, verbose = "yes"), "verbose", class = "NeuralNe_error_invalid_input")
+})
+
+test_that("simulating a population shows a spinner unless verbose is FALSE", {
+  local_stand_in()
+  drawn <- new.env()
+  local_mocked_bindings(
+    cli_progress_bar = function(...) "bar",
+    cli_progress_update = function(id, extra, ...) assign(id, c(drawn[[id]], extra$text), envir = drawn),
+    cli_progress_done = function(...) NULL,
+    is_dynamic_tty = function() TRUE,
+    .package = "cli"
+  )
+  simulate_pop(100L, 5L, 3L)
+  expect_match(drawn$bar[1L], "^simulating samples, ")
+  rm("bar", envir = drawn)
+  simulate_pop(100L, 5L, 3L, verbose = FALSE)
+  expect_null(drawn$bar)
 })
 
 test_that("samples print as a few lines, without the genotypes", {
@@ -120,9 +138,8 @@ test_that("the real Python package writes what it reads", {
     ne = 100L, sample_size = c(4L, 3L), n_loci = 5L, generations = c(0L, 2L), missing_rate = 0.3, seed = 3L
   )
   simulated <- do.call(simulate_pop, settings)
-  written <- do.call(simulate_pop, c(settings, path = file))
   expect_true(anyNA(simulated$genotypes[[1L]]))
-  expect_identical(written$realized_ne, simulated$realized_ne)
+  expect_identical(basename(write_genepop(simulated, file)), basename(file))
   expect_identical(lapply(read_genepop(file)$genotypes, unname), lapply(simulated$genotypes, unname))
 })
 

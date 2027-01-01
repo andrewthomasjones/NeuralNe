@@ -10,10 +10,10 @@ colours <- c(
 #' **AI-written draft, awaiting review.**
 #' Draws the posterior of each estimate, one above another, with the median as a
 #' point. The darker part of a curve is the widest credible interval, and the
-#' line under it shows every interval, narrower ones thicker. The numbers are on
-#' the right. Each curve is drawn to the same height, so heights are not
-#' comparable. Ne is on a log scale, over the range of the prior: a curve that
-#' stops short at an end of its prior was cut off there.
+#' line under it shows every interval, narrower ones thicker. Each curve is
+#' drawn to the same height, so heights are not comparable. Ne is on the scale
+#' it is estimated on, over the range of the prior: a curve that stops short at
+#' an end of its prior was cut off there.
 #'
 #' With many estimates, use a taller plot.
 #'
@@ -40,10 +40,6 @@ plot.ne_estimates <- function(x, ...) {
     ends <- interval_ends(rows, shown[k])
     return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = widths[k]))
   }))
-  widest <- interval_ends(rows, shown[1L])
-  numbers <- paste0(
-    as_shown_each(rows$estimate), "\n", as_shown_each(widest[[1L]]), " to ", as_shown_each(widest[[2L]])
-  )
   limits <- range(unlist(lapply(x$models, function(model) model$settings$prior)))
   return(
     ggplot2::ggplot() +
@@ -57,20 +53,18 @@ plot.ne_estimates <- function(x, ...) {
         shape = 21L, size = 3.5, stroke = 1.1, fill = colours[["main"]], colour = "white"
       ) +
       ggplot2::scale_linewidth_identity() +
-      ggplot2::scale_x_log10(limits = limits, breaks = log_breaks, labels = as_plain_each, expand = c(0.02, 0.0)) +
+      ggplot2::scale_x_continuous(limits = limits, labels = as_plain_each, expand = c(0.02, 0.0)) +
       ggplot2::scale_y_continuous(
-        breaks = rows$row, labels = wrapped(rows$dataset), limits = c(0.85, nrow(rows) + 0.85), expand = c(0.0, 0.0),
-        sec.axis = ggplot2::dup_axis(labels = numbers)
+        breaks = rows$row, labels = wrapped(rows$dataset), limits = c(0.85, nrow(rows) + 0.85), expand = c(0.0, 0.0)
       ) +
       ggplot2::labs(
-        title = "Contemporary effective population size", x = expression(N[e] ~ "(log scale)"), y = NULL,
+        title = "Effective population size", x = expression(N[e]), y = NULL,
         subtitle = paste0("Posterior, with its median and ", shown[1L], "% credible interval")
       ) +
       plot_theme() +
       ggplot2::theme(
-        panel.grid.major.y = ggplot2::element_blank(), axis.title.y.right = ggplot2::element_blank(),
-        axis.text.y = ggplot2::element_text(colour = colours[["text"]], vjust = 0.0),
-        axis.text.y.right = ggplot2::element_text(colour = colours[["text"]], hjust = 0.0, vjust = 0.0)
+        panel.grid.major.y = ggplot2::element_blank(),
+        axis.text.y = ggplot2::element_text(colour = colours[["text"]], vjust = 0.0)
       )
   )
 }
@@ -116,7 +110,8 @@ posterior_curve <- function(mixture, prior, points = 512L) {
   for (k in seq_len(nrow(mixture))) {
     total <- total + mixture$weight[k] * stats::dnorm(log10_ne, mixture$mean[k], mixture$sd[k])
   }
-  return(data.frame(ne = 10.0^log10_ne, density = total))
+  # Within the limits to the last bit: a value a hair beyond would be dropped from a linear axis.
+  return(data.frame(ne = pmin(pmax(10.0^log10_ne, prior[1L]), prior[2L]), density = total))
 }
 
 # The credible levels of a table of estimates, in percent as its columns name them, widest first.
@@ -144,10 +139,6 @@ wrapped <- function(names, width = 24L) {
     }
     return(paste(trimws(rows), collapse = "\n"))
   }, character(1L), USE.NAMES = FALSE))
-}
-
-as_shown_each <- function(values) {
-  return(vapply(values, as_shown, character(1L)))
 }
 
 # Labels of an axis, where NA is a break outside the limits.

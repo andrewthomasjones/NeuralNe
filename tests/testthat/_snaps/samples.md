@@ -11,5 +11,4 @@
       3 SNPs in 2 samples of 2, 1 individuals
       Generations: 0, 4
       Simulated: Ne 100, realized as 91.7
-      File: /data/new.gen
 

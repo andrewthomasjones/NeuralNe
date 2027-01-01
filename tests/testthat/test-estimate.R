@@ -131,7 +131,7 @@ test_that("a real estimate comes back, and its model can be used again", {
   skip_without_neuralne()
   folder <- withr::local_tempdir()
   file <- file.path(folder, "a.gen")
-  call_python("simulate_pop", list(ne = 80L, sample_size = 12L, n_loci = 40L, path = file))
+  write_genepop(simulate_pop(ne = 80L, sample_size = 12L, n_loci = 40L), file)
   quick <- train_control(
     "small", max_steps = 20L, eval_every = 10L, batch_size = 8L, n_validation = 16L, n_calibration = 16L
   )

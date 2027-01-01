@@ -8,14 +8,14 @@ simulate_pop(
   ne,
   sample_size,
   n_loci,
-  path = NULL,
   generations = NULL,
   sampling = "I",
   markers = "snps",
   missing_rate = 0,
   linkage = "unlinked",
   maf = NULL,
-  seed = 0L
+  seed = 0L,
+  verbose = getOption("NeuralNe.verbose", TRUE)
 )
 }
 \arguments{
@@ -27,8 +27,6 @@ around it.}
 time.}
 
 \item{n_loci}{Loci, all of them variable in the sample.}
-
-\item{path}{Genepop file to write. One that exists is replaced.}
 
 \item{generations}{When each sample is taken, in whole generations, for
 samples over time.}
@@ -52,12 +50,13 @@ SNPs.}
 \item{seed}{Seed of the simulation, a whole number from 0 to 2147483647. R's
 own random numbers are neither used nor changed. 1000003 and 1000033 are
 kept for testing models, and refused.}
+
+\item{verbose}{Show a progress bar?}
 }
 \value{
 A list of class \code{ne_samples}, as \code{\link[=read_genepop]{read_genepop()}} gives, and in it
 also \code{ne}, the size asked for, and \code{realized_ne}, the Ne of the population
-that was simulated, which is what an estimate should recover. If a file is
-written, \code{genotypes} is left out: \code{read_genepop()} reads it.
+that was simulated, which is what an estimate should recover.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
@@ -70,5 +69,5 @@ simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{\link[=write_genepop]{write_genepop()}} to save the samples later.
+\code{\link[=write_genepop]{write_genepop()}} to save the samples.
 }

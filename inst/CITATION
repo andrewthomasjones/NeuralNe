@@ -1,7 +1,7 @@
 # A placeholder, until there is a paper to cite.
 bibentry(
   "Manual",
-  title = "NeuralNe: Neural Posterior Estimation of Contemporary Effective Population Size",
+  title = "NeuralNe: Neural Posterior Estimation of Effective Population Size",
   author = person("Andrew", "Jones"),
   year = "2026",
   note = paste("R package version", meta$Version),

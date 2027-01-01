@@ -3,7 +3,7 @@
     Code
       print(result)
     Output
-      Contemporary effective population size (Ne)
+      Effective population size (Ne)
       
       c.gen, population 2
         posterior median:     126

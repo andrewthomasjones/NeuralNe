@@ -2,7 +2,7 @@
 % Please edit documentation in R/estimate.R
 \name{estimate_ne}
 \alias{estimate_ne}
-\title{Estimate contemporary effective population size}
+\title{Estimate effective population size}
 \usage{
 estimate_ne(
   files,
@@ -143,15 +143,14 @@ whether it was \code{reused}, the \code{settings} it was trained for, its
 \code{calibration} on simulated data, the \code{history} of its training, and the
 \code{stop_reason}. The network kept is the one with the best \code{loss} in the
 \code{history}, not the last one; differences of 0.001 or less may not count.
-The progress shows \code{exp(loss)}.
 \item \code{call}: the call.
 }
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-\code{estimate_ne()} estimates contemporary effective population size (Ne) from
-genepop files. A model is trained on simulations that match the data's
-sample sizes, loci and missing genotypes, then gives a posterior for Ne.
+\code{estimate_ne()} estimates effective population size (Ne) from genepop files.
+A model is trained on simulations that match the data's sample sizes, loci
+and missing genotypes, then gives a posterior for Ne.
 }
 \details{
 Training takes up to \code{max_time} for each population. The model is kept, and

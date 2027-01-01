@@ -1,5 +1,19 @@
 # NeuralNe 0.0.0.9000
 
+* `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
+  spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
+  gets a `progress` argument for the same.
+* The progress shows the training step every few steps and names which datasets are simulated: those
+  that test the model (validation, calibration) or those it learns from. The loss is labelled "current
+  loss" and "lowest loss so far" and shown only when a model is trained: `train_ne_model()` and
+  `neuralne train`, not `estimate_ne()` or `neuralne estimate`.
+* When no trained model can be used, the message says "no available trained models", and names the
+  closest cached model only when there is one that nearly fits.
+* `check_data()` names a single sample's statistics without a number (`he`, not `he[1]`).
+* `plot()` draws Ne on a linear scale and without the numbers beside the curves.
+* `install_neuralne()` lists the packages it downloads and says the disk space taken once installed.
+* The word "contemporary" is no longer used: the package, its output and its documentation say
+  "effective population size (Ne)".
 * `ne_cache_dir()` reports where trained models are cached.
 * `install_neuralne()` installs the Python package that NeuralNe uses, with a Python of its own.
 * `estimate_ne()` estimates effective population size from genepop files, with training options from `train_control()`.
