@@ -1,8 +1,8 @@
 # NeuralNe 0.0.0.9000
 
 * Some of these need the next early release of the Python package `neuralne`, 0.1.0a3, which is
-  not on PyPI yet: the progress names and messages, and the check names below. With 0.1.0a2 the
-  R package works as before for those.
+  not on PyPI yet: the progress names and messages, the check names and the posterior reporting
+  below. With 0.1.0a2 the R package works as before for those.
 * `simulate_pop()` no longer writes a genepop file: `write_genepop()` saves the samples. It shows a
   spinner with the time spent while it runs, and no progress with `verbose = FALSE`. The Python package
   gets a `progress` argument for the same.
@@ -14,6 +14,18 @@
   closest cached model only when there is one that nearly fits.
 * `check_data()` names a single sample's statistics without a number (`he`, not `he[1]`).
 * `plot()` draws Ne on a linear scale and without the numbers beside the curves.
+* `estimate_ne()` no longer cuts the posterior off at the limits of the prior: the estimate,
+  intervals and half-percent posterior come from the whole mixture and may fall outside the prior.
+  `below_prior` and `above_prior` are still the shares outside it. The warning that part of the
+  posterior lies outside the prior is given from 1 % (was 0.1 %), its class is now
+  `NeuralNe_warning_posterior_outside_prior` (was `NeuralNe_warning_posterior_cut_at_prior`), and
+  `print()` and `summary()` say "outside the prior" instead of "cut off".
+* A new warning, `NeuralNe_warning_posterior_not_unimodal`, is given when the 95 % highest-density
+  region of the posterior has more than one part (the posterior has more than one peak). It says
+  how much of that region is in the smaller part and that more loci or individuals may give a
+  single peak.
+* `plot()` of estimates draws the whole posterior, not cut off at the prior, with an x axis that
+  covers the posteriors, their intervals and the models' priors.
 * `install_neuralne()` lists the packages it downloads and says the disk space taken once installed.
 * The word "contemporary" is no longer used: the package, its output and its documentation say
   "effective population size (Ne)".

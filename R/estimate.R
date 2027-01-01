@@ -4,7 +4,9 @@
 #' **AI-written draft, awaiting review.**
 #' `estimate_ne()` estimates effective population size (Ne) from genepop files.
 #' A model is trained on simulations that match the data's sample sizes, loci
-#' and missing genotypes, then gives a posterior for Ne.
+#' and missing genotypes, then gives a posterior for Ne. The posterior is not
+#' cut off at the limits of `prior`: a warning says when a visible part of it
+#' lies outside them, or when it has more than one peak.
 #'
 #' Training takes up to `max_time` for each population. The model is kept, and
 #' used again for data and settings that it suits. If a run is interrupted, the
@@ -18,8 +20,10 @@
 #'   Convert from years yourself. Without it, every population is estimated
 #'   separately.
 #' @param prior Smallest and largest population size to simulate, from 2 to
-#'   100000. The posterior of Ne is cut off there, with a warning if a visible
-#'   part of it lay outside. Set the limits well beyond the values you think
+#'   100000. The posterior of Ne is not cut off there, but is less reliable
+#'   outside it, and a warning says when 1 % or more of the posterior lies
+#'   beyond either limit. The Ne of a simulated population varies a little
+#'   around its size, so set the limits well beyond the values you think
 #'   likely. A larger upper limit takes more time and memory.
 #' @param markers What the loci are: `"microsatellites"`, `"snps"` or `"auto"`.
 #'   `"auto"` goes by a tag in the file's title line, `[microsatellites]` or
@@ -80,14 +84,13 @@
 #'   - `estimates`: a data frame with a row for each: the `dataset` and
 #'     `population`; `estimate`, the posterior median of Ne; the ends of each
 #'     credible interval, such as `lower_95` and `upper_95`; and `below_prior`
-#'     and `above_prior`, the shares of the posterior cut off at the limits of
-#'     the prior.
+#'     and `above_prior`, the shares of the posterior below and above the
+#'     prior's limits.
 #'   - `posteriors`: a data frame of the posterior of Ne in steps of half a
 #'     percent, with columns `dataset`, `population`, `probability` and `ne`.
 #'   - `mixtures`: a data frame of the posterior as the network gives it, for
-#'     log10 Ne and before it is cut off at the limits of the prior. It is a
-#'     mixture of normal distributions, with a row for the `weight`, `mean` and
-#'     `sd` of each.
+#'     log10 Ne. It is a mixture of normal distributions, with a row for the
+#'     `weight`, `mean` and `sd` of each.
 #'   - `files`: a data frame of the genepop files the data came from.
 #'   - `samples`: a data frame with a row for each sample: how many
 #'     `individuals` and `loci` were used, and its `generation`. The

@@ -36,7 +36,7 @@ that is missing
 \description{
 \strong{AI-written draft, awaiting review.}
 Puts what an estimate rests on beside it: the data used and left out, how
-much of the posterior the prior cut off, and the model.
+much of the posterior is outside the prior, and the model.
 }
 \examples{
 # A result that comes with the package

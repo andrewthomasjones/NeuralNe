@@ -14,10 +14,7 @@
   "check_data missing_cutoff": null,
   "check_data missing_range": null,
   "check_data n": null,
-  "check_data prior": [
-    "a9a382d0a1b6",
-    "ae8ba640186c"
-  ],
+  "check_data prior": null,
   "check_data sampling": [
     "39fa63b509e9",
     "a082ac0baa56"
@@ -67,10 +64,7 @@
     "078c9752b2b7",
     "895fc9a47180"
   ],
-  "estimate_ne prior": [
-    "a9a382d0a1b6",
-    "ae8ba640186c"
-  ],
+  "estimate_ne prior": null,
   "estimate_ne sampling": [
     "39fa63b509e9",
     "a082ac0baa56"
@@ -185,10 +179,7 @@
   ],
   "train_ne_model missing_cutoff": null,
   "train_ne_model missing_range": null,
-  "train_ne_model prior": [
-    "a9a382d0a1b6",
-    "ae8ba640186c"
-  ],
+  "train_ne_model prior": null,
   "train_ne_model sampling": [
     "39fa63b509e9",
     "a082ac0baa56"

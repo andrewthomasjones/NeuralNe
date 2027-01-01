@@ -67,7 +67,7 @@ result
 #> Effective population size (Ne): posterior median and credible interval
 #>
 #>        dataset estimate lower_95 upper_95
-#>  simulated.gen      103     71.4      163
+#>  simulated.gen      103     71.4      164
 ```
 
 `plot(result)` draws the posterior, and `summary(result)` says more about the data and the model.

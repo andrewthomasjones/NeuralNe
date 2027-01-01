@@ -8,12 +8,13 @@ import warnings
 from dataclasses import asdict, replace
 from inspect import signature
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 import torch
-from scipy.stats import norm, truncnorm
+from scipy.stats import norm
 
 import neuralne
 from neuralne import api, provenance, results
@@ -21,7 +22,7 @@ from neuralne.cache import current_cache
 from neuralne.estimators import NPEEstimator
 from neuralne.events import WorkerStoppedError
 from neuralne.io import from_alleles, read_genepop, to_counts, write_genepop
-from neuralne.results import NeModel, outside_prior, posterior_quantiles
+from neuralne.results import NeModel, outside_prior, posterior_quantiles, separated_peaks
 from neuralne.settings import check_seed
 from neuralne.simulate import SimulationError
 from neuralne.train import CoreBudget
@@ -77,10 +78,9 @@ def test_estimate_agrees_with_the_estimator(simulated, estimated):
         parts = norm.cdf(np.log10(ne), raw["means_log10"], raw["sds_log10"])
         return float(np.dot(raw["weights"], parts))
 
-    # The estimator's own posterior, cut off at the prior: 10 to 2000.
-    low, high = share_below(10), share_below(2000)
+    # The estimator's own posterior, whole: not cut off at the prior (10 to 2000).
     for ne, p in ((most.lower, 0.025), (estimate.estimate, 0.5), (most.upper, 0.975)):
-        assert (share_below(ne) - low) / (high - low) == pytest.approx(p, abs=1e-6)
+        assert share_below(ne) == pytest.approx(p, abs=1e-6)
     assert most.lower < half.lower < estimate.estimate < half.upper < most.upper
     assert estimate.quantiles([0.25, 0.75]) == [half.lower, half.upper]
     percentiles = estimate.percentiles
@@ -266,27 +266,30 @@ def test_cores_must_be_positive(simulated, tmp_path):
 
 def test_posterior_quantiles_of_a_normal():
     posterior = {"weights": [0.3, 0.7], "means": [2.0, 2.0], "sds": [0.1, 0.1]}
-    got = posterior_quantiles(posterior, [0.025, 0.5, 0.975], (1, 10_000))
+    got = posterior_quantiles(posterior, [0.025, 0.5, 0.975])
     np.testing.assert_allclose(got, 10 ** (2 + 0.1 * np.array([-1.959964, 0, 1.959964])), rtol=1e-6)
     with pytest.raises(ValueError, match="between 0 and 1"):
-        posterior_quantiles(posterior, [0.0], (1, 10_000))
+        posterior_quantiles(posterior, [0.0])
 
 
 @pytest.mark.parametrize("prior", [(80, 150), (10, 90), (120, 2000), (130, 131)])
-def test_posterior_quantiles_stop_at_the_prior(prior):
+def test_the_posterior_is_not_cut_at_the_prior(prior):
     posterior = {"weights": [1.0], "means": [2.0], "sds": [0.1]}
     low, high = (np.log10(prior) - 2) / 0.1
     p = [0.001, 0.3, 0.5, 0.999]
-    expected = 10 ** truncnorm.ppf(p, low, high, loc=2, scale=0.1)
-    np.testing.assert_allclose(posterior_quantiles(posterior, p, prior), expected, rtol=1e-6)
+    expected = 10 ** norm.ppf(p, loc=2, scale=0.1)
+    np.testing.assert_allclose(posterior_quantiles(posterior, p), expected, rtol=1e-6)
     np.testing.assert_allclose(outside_prior(posterior, prior), [norm.cdf(low), norm.sf(high)],
                                atol=1e-12)  # fmt: skip
 
 
 @pytest.mark.parametrize(("mean", "limit"), [(6.0, 2000), (-3.0, 10)])
-def test_a_posterior_wholly_outside_the_prior_is_at_its_limit(mean, limit):
+def test_a_posterior_wholly_outside_the_prior_follows_it(mean, limit):
     posterior = {"weights": [1.0], "means": [mean], "sds": [0.05]}
-    assert posterior_quantiles(posterior, [0.025, 0.5, 0.975], (10, 2000)) == [limit] * 3
+    got = posterior_quantiles(posterior, [0.025, 0.5, 0.975])
+    expected = 10 ** norm.ppf([0.025, 0.5, 0.975], loc=mean, scale=0.05)
+    np.testing.assert_allclose(got, expected, rtol=1e-6)
+    assert all(value > limit for value in got) if mean > 0 else all(value < limit for value in got)
 
 
 def test_a_model_for_other_data_is_refused_before_any_estimate(estimated, tmp_path, monkeypatch):
@@ -490,23 +493,29 @@ def test_population_sizes_that_cannot_be_simulated(ne):
         neuralne.simulate_pop(ne, 5, 10)
 
 
-def test_a_posterior_cut_at_the_prior_is_noted(simulated, estimated, tmp_path):
+def test_a_posterior_outside_the_prior_is_noted(simulated, estimated, tmp_path):
     folder = shutil.copytree(estimated[0].model.directory, tmp_path / "model")
     record = json.loads((folder / "meta.json").read_text())
-    for low, high, cut, advice in (
-        (10.0, 40.0, r"\([\d.]+% below 10 and [\d.]+% above 40\)",
+    for low, high, outside, advice in (
+        (10.0, 40.0, r"part of the posterior lies outside the prior's limits "
+         r"\([\d.]+% below 10 and [\d.]+% above 40\)",
          "consider running it again with a prior that starts below 10 and ends above 40$"),
-        (1500.0, 1e5, r"\([\d.]+% below 1500\)",
+        (1500.0, 1e5, r"part of the posterior lies outside the prior's limits "
+         r"\([\d.]+% below 1500\)",
          "consider running it again with a prior that starts below 1500$"),
     ):  # fmt: skip
         prior = {"low": low, "high": high}
         (folder / "meta.json").write_text(json.dumps({**record, "prior": prior}))
-        with pytest.warns(neuralne.NeWarning, match=f"{cut}: {advice}") as seen:
+        with pytest.warns(neuralne.NeWarning, match=f"{outside}: {advice}") as seen:
             (estimate,) = neuralne.estimate_ne(simulated.path, model=folder, cores=1)
         codes = [w.message.code for w in seen if isinstance(w.message, neuralne.NeWarning)]
-        assert codes.count("posterior_cut_at_prior") == 1
+        assert codes.count("posterior_outside_prior") == 1
         (interval,) = estimate.intervals
-        assert low <= interval.lower < estimate.estimate < interval.upper <= high
+        median, lower, upper = posterior_quantiles(estimate.posterior, [0.5, 0.025, 0.975])
+        assert (estimate.estimate, interval.lower, interval.upper) == pytest.approx(
+            (median, lower, upper)
+        )
+        assert not (low <= interval.lower and interval.upper <= high)
         below, above = estimate.outside_prior
         assert (below, above) == outside_prior(estimate.posterior, (low, high))
         assert f"{below:.1%} below" in str([w.message for w in seen])
@@ -515,20 +524,102 @@ def test_a_posterior_cut_at_the_prior_is_noted(simulated, estimated, tmp_path):
 @pytest.mark.parametrize(
     ("shares", "prior", "words"),
     [
-        ((0.0011, 0), (2, 50), r"\(0.1% below 2\): 2 is the smallest Ne there can be$"),
+        ((0.011, 0), (2, 50), r"\(1.1% below 2\): 2 is the smallest Ne there can be$"),
         ((0, 0.2), (2, 1e5), r"\(20.0% above 100000\): 100000 is the largest Ne that can be sim"),
         ((0.1, 0.2), (2, 50), r"a prior that ends above 50; 2 is the smallest Ne there can be$"),
     ],
 )
 def test_a_limit_that_cannot_be_moved_is_said_to_be_final(shares, prior, words):
     with pytest.warns(neuralne.NeWarning, match=words) as seen:
-        api._warn_if_cut_at_prior(shares, prior)
+        api._warn_if_outside_prior(shares, prior)
     assert ("running it again" in str(seen[0].message)) == ("ends above" in words)
 
 
 def test_a_posterior_within_the_prior_gives_no_warning(recwarn):
-    api._warn_if_cut_at_prior((0.0009, 0.0009), (10, 2000))
+    api._warn_if_outside_prior((0.0099, 0.0099), (10, 2000))
     assert not recwarn.list
+
+
+def test_a_posterior_outside_the_prior_from_one_percent_is_noted():
+    with pytest.warns(neuralne.NeWarning, match=r"1\.0% below 10") as seen:
+        api._warn_if_outside_prior((0.01, 0), (10, 2000))
+    assert seen[0].message.code == "posterior_outside_prior"
+
+
+def test_separated_peaks_finds_a_second_peak():
+    unimodal = {"weights": [0.3, 0.7], "means": [2.0, 2.05], "sds": [0.1, 0.1]}
+    (one,) = separated_peaks(unimodal)
+    assert one == pytest.approx(0.95, abs=1e-4)
+    two = {"weights": [0.7, 0.3], "means": [1.5, 2.5], "sds": [0.15, 0.15]}
+    shares = separated_peaks(two)
+    assert len(shares) == 2
+    assert sum(shares) == pytest.approx(0.95, abs=1e-3)
+    assert shares[0] > shares[1] and shares[1] == pytest.approx(0.27, abs=0.02)
+    assert len(separated_peaks(two, mass=0.9999)) == 1  # the valley is filled in at the edges
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        separated_peaks(two, mass=1.0)
+
+
+def test_an_estimate_with_two_peaks_is_noted(simulated, estimated, monkeypatch):
+    class Fake:
+        """An estimator whose posterior is two separate peaks."""
+
+        def __init__(self, *_):
+            pass
+
+        def estimate(self, *_):
+            raw = {"weights": [0.6, 0.4], "means_log10": [1.5, 2.5], "sds_log10": [0.1, 0.1]}
+            return SimpleNamespace(raw=raw)
+
+    monkeypatch.setattr(api, "NPEEstimator", Fake)
+    monkeypatch.setattr(api, "load_network", lambda directory: None)
+    match = r"the posterior has at least two peaks, with about "
+    with pytest.warns(neuralne.NeWarning, match=match) as seen:
+        (estimate,) = neuralne.estimate_ne(simulated.path, model=estimated[0].model, cores=1)
+    codes = [w.message.code for w in seen if isinstance(w.message, neuralne.NeWarning)]
+    assert codes.count("posterior_not_unimodal") == 1
+    assert estimate.estimate == pytest.approx(posterior_quantiles(estimate.posterior, [0.5])[0])
+
+
+def test_a_posterior_that_is_not_unimodal_is_noted():
+    two = {"weights": [0.7, 0.3], "means": [1.5, 2.5], "sds": [0.15, 0.15]}
+    with pytest.warns(
+        neuralne.NeWarning,
+        match=r"the posterior has at least two peaks, with about 29% of its 95% "
+        r"highest-density region in the smaller one: more loci or individuals may give "
+        r"a single peak",
+    ) as seen:
+        api._warn_if_not_unimodal(two)
+    assert seen[0].message.code == "posterior_not_unimodal"
+    three = {"weights": [0.5, 0.3, 0.2], "means": [1.0, 2.5, 4.0], "sds": [0.1, 0.1, 0.1]}
+    away = 1 - max(separated_peaks(three)) / sum(separated_peaks(three))
+    with pytest.warns(
+        neuralne.NeWarning,
+        match=rf"the posterior has at least three peaks, with about "
+        rf"{away:.0%} of its 95% highest-density region outside the largest one",
+    ) as seen:
+        api._warn_if_not_unimodal(three)
+    assert seen[0].message.code == "posterior_not_unimodal"
+    almost = {"weights": [0.96, 0.04], "means": [2.0, 6.0], "sds": [0.1, 0.06]}
+    assert len(separated_peaks(almost)) == 2
+    with pytest.warns(
+        neuralne.NeWarning,
+        match=r"the posterior has at least two peaks, with under 1% of its 95% "
+        r"highest-density region in the smaller one",
+    ):
+        api._warn_if_not_unimodal(almost)
+    # Three modes whose smallest sits below the region's threshold still give two parts.
+    small_mode = {
+        "weights": [0.496, 0.496, 0.008],
+        "means": [1.0, 3.0, 5.0],
+        "sds": [0.15, 0.15, 0.02],
+    }
+    assert len(separated_peaks(small_mode)) == 2
+    with pytest.warns(neuralne.NeWarning, match=r"the posterior has at least two peaks"):
+        api._warn_if_not_unimodal(small_mode)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        api._warn_if_not_unimodal({"weights": [0.3, 0.7], "means": [2.0, 2.05], "sds": [0.1, 0.1]})
 
 
 def test_repeated_levels_and_wrong_types_are_refused():

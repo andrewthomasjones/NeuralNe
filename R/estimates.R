@@ -56,7 +56,7 @@ one_posterior <- function(each) {
   ))
 }
 
-# The posterior as the network gives it, of log10 Ne and not yet cut off at the prior's limits.
+# The posterior as the network gives it, a mixture on log10 Ne, not limited by the prior.
 one_mixture <- function(each) {
   parts <- c(weight = "weights", mean = "means", sd = "sds")
   return(as.data.frame(lapply(parts, function(part) as_numbers(each$posterior[[part]]))))
@@ -101,10 +101,10 @@ as_numbers <- function(values, kind = numeric(1L)) {
 }
 
 # A share of the posterior beyond the prior that is worth a word. Python warns from the same share.
-visible_tail <- 0.001
+visible_tail <- 0.01
 
-# Which estimates have a posterior that the prior visibly cut off.
-cut_off <- function(estimates) {
+# Which estimates have a visible part of the posterior outside the prior's limits.
+visibly_outside_prior <- function(estimates) {
   return(pmax(estimates$below_prior, estimates$above_prior) >= visible_tail)
 }
 
@@ -127,7 +127,7 @@ NULL
 #' @export
 print.ne_estimates <- function(x, digits = 3L, ...) {
   found <- x$estimates
-  beyond <- cut_off(found)
+  beyond <- visibly_outside_prior(found)
   shown <- found[setdiff(names(found), c("population", "below_prior", "above_prior"))] # `dataset` says which
   numbers <- vapply(shown, is.double, logical(1L))
   shown[numbers] <- lapply(shown[numbers], function(value) {
@@ -136,7 +136,7 @@ print.ne_estimates <- function(x, digits = 3L, ...) {
   cat("Effective population size (Ne): posterior median and credible interval\n\n")
   print(shown, row.names = FALSE)
   if (any(beyond)) {
-    cat("\nCut off at a limit of the prior: ", toString(found$dataset[beyond]), "\n", sep = "")
+    cat("\nPart of the posterior is outside the prior: ", toString(found$dataset[beyond]), "\n", sep = "")
   }
   if (!is.null(x$checks)) {
     cat(

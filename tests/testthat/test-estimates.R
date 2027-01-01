@@ -1,4 +1,9 @@
-test_that("each estimate is a row, with its intervals and what the prior cut off", {
+test_that("a visible part outside the prior is from one percent", {
+  expect_false(visibly_outside_prior(data.frame(below_prior = 0.0099, above_prior = 0.0)))
+  expect_true(visibly_outside_prior(data.frame(below_prior = 0.0, above_prior = 0.01)))
+})
+
+test_that("each estimate is a row, with its intervals and what lies outside the prior", {
   expect_identical(estimates()$estimates, data.frame(
     dataset = c("c.gen, population 2", "a.gen, b.gen"), population = c(2L, NA), estimate = c(125.55, 80.0),
     lower_50 = c(47.25, 60.0), upper_50 = c(336.9, 100.5), lower_99.5 = c(12.74, 20.5), upper_99.5 = c(1431.2, 300.0),
@@ -53,7 +58,7 @@ test_that("a result is the same after it is saved", {
   expect_identical(readRDS(file), estimates())
 })
 
-test_that("printing shows the estimates and names those that were cut off", {
+test_that("printing shows the estimates and names those outside the prior", {
   expect_snapshot(print(estimates()))
 })
 

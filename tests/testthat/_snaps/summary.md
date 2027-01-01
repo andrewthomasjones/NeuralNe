@@ -6,15 +6,15 @@
       Effective population size (Ne)
       
       c.gen, population 2
-        posterior median:     126
-        99.5 % interval:      12.7 to 1,430
-        50 % interval:        47.2 to 337
-        cut off by the prior: 0 % below, 4 % above
-        individuals:          12 (2 left out)
-        loci:                 40 (1 left out)
-        missing genotypes:    12 %
-        model:                95 % intervals held the true Ne in 88 % of simulated data
-        training ended by:    plateau
+        posterior median:  126
+        99.5 % interval:   12.7 to 1,430
+        50 % interval:     47.2 to 337
+        outside the prior: 0 % below, 4 % above
+        individuals:       12 (2 left out)
+        loci:              40 (1 left out)
+        missing genotypes: 12 %
+        model:             95 % intervals held the true Ne in 88 % of simulated data
+        training ended by: plateau
       
       a.gen, b.gen
         posterior median:  80
