@@ -3,7 +3,7 @@
     Code
       print(estimates())
     Output
-      Contemporary effective population size (Ne): posterior median and credible interval
+      Effective population size (Ne): posterior median and credible interval
       
                    dataset estimate lower_50 upper_50 lower_99.5 upper_99.5
        c.gen, population 2      126     47.2      337       12.7      1,430

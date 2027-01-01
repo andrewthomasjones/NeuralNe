@@ -133,7 +133,7 @@ print.ne_estimates <- function(x, digits = 3L, ...) {
   shown[numbers] <- lapply(shown[numbers], function(value) {
     return(format(signif(value, digits), big.mark = ",", scientific = FALSE))
   })
-  cat("Contemporary effective population size (Ne): posterior median and credible interval\n\n")
+  cat("Effective population size (Ne): posterior median and credible interval\n\n")
   print(shown, row.names = FALSE)
   if (any(beyond)) {
     cat("\nCut off at a limit of the prior: ", toString(found$dataset[beyond]), "\n", sep = "")

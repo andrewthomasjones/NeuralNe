@@ -79,7 +79,7 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
   if (!all(c("dataset", "estimate", "below_prior", "above_prior", summary_columns) %in% names(x))) {
     return(NextMethod()) # some of its columns, which are a data frame like any other
   }
-  cat("Contemporary effective population size (Ne)\n")
+  cat("Effective population size (Ne)\n")
   for (i in seq_len(nrow(x))) {
     each <- as.list(x[i, ])
     shown <- c("posterior median" = as_shown(each$estimate, digits))

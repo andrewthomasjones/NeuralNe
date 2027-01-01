@@ -2,7 +2,7 @@
 
 > **AI-written draft, awaiting review.**
 
-Neural posterior estimation of contemporary effective population size (Ne) from genepop files.
+Neural posterior estimation of effective population size (Ne) from genepop files.
 
 This is the Python package behind the [NeuralNe](https://github.com/andrewthomasjones/NeuralNe)
 R package. It can also be used on its own from Python.
@@ -25,7 +25,8 @@ processors.
 import neuralne
 
 # Simulated data to try: 30 individuals from a population of 100, at 500 SNPs
-neuralne.simulate_pop(ne=100, sample_size=30, n_loci=500, path="example.gen")
+simulated = neuralne.simulate_pop(ne=100, sample_size=30, n_loci=500)
+simulated.write_genepop("example.gen")
 
 # Trains a model that suits the data, for at most 10 minutes, then estimates Ne
 (result,) = neuralne.estimate_ne("example.gen", max_time=600)

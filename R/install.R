@@ -157,8 +157,12 @@ install_size <- function(gpu, system = Sys.info()[["sysname"]]) {
 
 ask_to_install <- function(gpu) {
   cli::cli_inform(c(
-    i = "This downloads about {install_size(gpu)[['download']]} MB (Python, PyTorch and others).",
-    " " = "It takes about {install_size(gpu)[['disk']]} MB of disk space, in {.path {python_home()}}."
+    i = paste(
+      "This downloads about {install_size(gpu)[['download']]} MB: Python, PyTorch, neuralne",
+      "and its dependencies (msprime, numpy, pandas, platformdirs, scipy, tskit), and will",
+      "take up about {install_size(gpu)[['disk']]} MB of disk space once installed, in",
+      "{.path {python_home()}}."
+    )
   ))
   return(utils::menu(c("Yes", "No"), title = "Install it now?") == 1L)
 }

@@ -13,7 +13,7 @@
 #'   `directory`, whether it was `reused`, the `settings` it was trained for,
 #'   its `calibration` on simulated data, the `history` of its training, the
 #'   `kept_step`, whose network was kept as the best on the validation data, and
-#'   the `stop_reason`.
+#'   the `stop_reason`. The progress shows `exp(loss)`.
 #' @seealso [load_ne_model()] to get a model again later, and [check_data()] to
 #'   compare the data with the simulations first.
 #' @examplesIf NeuralNe:::has_neuralne()

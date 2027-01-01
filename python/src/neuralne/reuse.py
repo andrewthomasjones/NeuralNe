@@ -109,10 +109,12 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
             with contextlib.suppress(OSError):  # a folder that can only be read
                 (Path(home) / REQUEST).touch()  # so that a model in use is not taken for an old one
             return model
-    if others and not suitable:
+    if others:
         _, home, differs = min(others)
-        logger.info("No trained model fits. The closest, in %s, differs in: %s", home,
+        logger.info("No available trained models. The closest, in %s, differs in: %s", home,
                     ", ".join(differs))  # fmt: skip
+    else:
+        logger.info("No available trained models")
     return None
 
 

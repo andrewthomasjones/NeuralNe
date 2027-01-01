@@ -1,5 +1,5 @@
 # FIXME_AI
-"""Neural posterior estimation of contemporary effective population size (Ne).
+"""Neural posterior estimation of effective population size (Ne).
 
 **AI-written draft, awaiting review.**
 

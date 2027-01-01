@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 WORKER_EXIT_TIMEOUT_S = 5.0  # longest wait for terminated workers to be reaped
 QUEUE_CLOSE_TIMEOUT_S = 1.0  # longest wait for their queues to close, which takes no time
+PROGRESS_EVERY_STEPS = 10  # training steps between progress messages, unless a check is due
 
 Batch = dict[str, torch.Tensor]
 
@@ -415,13 +416,17 @@ def _interrupts_held() -> Iterator[None]:
             handlers[number](number, None)
 
 
-def materialize(stream: BatchStream, budget: CoreBudget | None = None) -> list[Batch]:
+def materialize(
+    stream: BatchStream, budget: CoreBudget | None = None, data: str | None = None
+) -> list[Batch]:
     """Make every batch of a finite stream, e.g. a fixed validation set, in parallel.
 
     Args:
         stream: A stream with a finite `n_batches`.
         budget: Core split; its simulator workers make the batches. Defaults to
             `CoreBudget.auto()`.
+        data: Which datasets these are, for progress: "validation", "calibration" or
+            "training". None says nothing about them.
 
     Returns:
         The batches from `stream.start` to `n_batches`, in order.
@@ -440,7 +445,8 @@ def materialize(stream: BatchStream, budget: CoreBudget | None = None) -> list[B
         batches = []
         for index in range(stream.start, stream.n_batches):
             batches.append(next(it))
-            logger.debug("Simulated batch %d of %d", index + 1, total)
+            if data:
+                logger.debug("Simulated %s batch %d of %d", data, index + 1, total)
         return batches
 
 
@@ -656,6 +662,8 @@ def train(
             compute += time.perf_counter() - step_start
             steps += 1
             simulations += len(batch["target"])
+            if steps % PROGRESS_EVERY_STEPS == 0 and steps % config.eval_every != 0:
+                logger.debug("Training step %d: %.1f s", steps, time.perf_counter() - start)
 
             if steps % config.eval_every == 0:
                 val_loss = evaluate(model, validation, device)

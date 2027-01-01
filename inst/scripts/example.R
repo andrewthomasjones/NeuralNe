@@ -11,8 +11,9 @@ pkgload::load_all(quiet = TRUE)
 
 folder <- file.path("inst", "extdata")
 data <- file.path(folder, "simulated.gen")
-simulated <- simulate_pop(ne = 100L, sample_size = 40L, n_loci = 300L, seed = 1L, path = data)
+simulated <- simulate_pop(ne = 100L, sample_size = 40L, n_loci = 300L, seed = 1L)
 print(simulated)
+write_genepop(simulated, data)
 
 cache <- tempfile("cache-")
 trained <- train_ne_model(

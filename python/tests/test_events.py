@@ -19,6 +19,12 @@ from neuralne.settings import ModelSettings, plan_model
 SOURCE = Path(neuralne.__file__).parent
 
 
+def written(path, *args, **options):
+    """Simulate samples, write them to a genepop file, and return them with its path."""
+    simulated = neuralne.simulate_pop(*args, **options)
+    return replace(simulated, path=simulated.write_genepop(path))
+
+
 def warning_formats():
     """The start of every logger.warning in the package, with the module it is in."""
     for path in sorted(SOURCE.rglob("*.py")):
@@ -106,15 +112,18 @@ def test_warnings_and_progress_of_an_estimate(tmp_path, quick):
 
 
 def test_progress_says_why_no_trained_model_fits(tmp_path, quick):
-    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
-    seen = []
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
+    calls = []
     for prior in ((10, 1000), (10, 900)):
+        seen = []
         neuralne.train_ne_model(path, prior=prior, training=quick, cache_dir=tmp_path, cores=1,
                                 progress=seen.append)  # fmt: skip
-    # The first had no other model to compare with.
-    assert [p.differs for p in seen if p.differs] == ["prior"]
-    (told,) = [p for p in seen if p.differs]
-    assert (told.stage, told.done, told.label) == ("simulating", 0, "a.gen")
+        calls.append([p for p in seen if p.available is False])
+    # The first had no model at all to compare with; the second names the closest, which differs.
+    (empty,) = calls[0]
+    assert (empty.stage, empty.done, empty.label, empty.differs) == ("simulating", 0, "a.gen", None)
+    (told,) = calls[1]
+    assert (told.stage, told.done, told.label, told.differs) == ("simulating", 0, "a.gen", "prior")
 
 
 def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
@@ -130,7 +139,7 @@ def test_individuals_are_placed_in_their_population_or_sample(tmp_path):
 
 
 def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
-    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
     for reused in (False, True):
         (model,), found = caught(
             neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path, cores=1
@@ -148,7 +157,7 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
 
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
     monkeypatch.setattr("neuralne.train.fit.SIMULATION_BOUND", -1.0)  # always "slow"
-    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
     with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
         warnings.simplefilter("error", neuralne.NeWarning)
         neuralne.train_ne_model(path, training=quick, cache_dir=tmp_path, cores=1)
@@ -206,12 +215,44 @@ def test_progress_of_simulating_first(tmp_path, quick, monkeypatch):
     # On the default cores, as the one test of the whole of training with worker processes.
     simulating = [p for p in seen if p.stage == "simulating" and p.total]
     # 8 datasets to a batch: two sets of 8 that test the model, then 16 that it learns from.
-    assert [(p.done, p.total) for p in simulating] == [(1, 1), (1, 1), (1, 2), (2, 2)]
+    assert [(p.done, p.total, p.data) for p in simulating] == [
+        (1, 1, "validation"),
+        (1, 1, "calibration"),
+        (1, 2, "training"),
+        (2, 2, "training"),
+    ]
     assert (seen[0].stage, seen[0].done, seen[0].total) == ("simulating", 0, None)
 
 
+def test_progress_every_few_steps_but_loss_only_at_checks(tmp_path):
+    """The bar's step number moves before the first check, which is where the loss is made."""
+    counts = np.random.default_rng(1).integers(0, 3, (10, 20)).astype(np.int8)
+    path = write_genepop(tmp_path / "a.gen", from_counts([counts]))
+    options = neuralne.TrainingOptions(
+        network="small", max_steps=32, eval_every=30, batch_size=8, n_validation=8,
+        n_calibration=8,
+    )  # fmt: skip
+    seen = []
+    neuralne.train_ne_model(path, training=options, cache_dir=tmp_path, cores=1,
+                            progress=seen.append)  # fmt: skip
+    training = [p for p in seen if p.stage == "training" and p.done]
+    assert [(p.done, p.loss is None) for p in training] == [(10, True), (20, True), (30, False)]
+    assert all(p.elapsed > 0 for p in training)
+    (trained,) = [p for p in seen if p.stage == "trained"]
+    assert (trained.done, trained.loss is None) == (32, False)
+
+
+def test_progress_of_simulating_a_population(tmp_path):
+    seen = []
+    simulated = neuralne.simulate_pop(50, 5, 10, progress=seen.append)
+    assert [(p.label, p.stage, p.done, p.available) for p in seen] == [
+        ("simulated population", "simulating", 0, None)
+    ]
+    assert simulated.path is None
+
+
 def test_the_users_own_log_is_left_as_it_was(tmp_path, quick):
-    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
     logger = logging.getLogger("neuralne.train.loop")
     before = (logger.level, list(logger.filters), logger.disabled)
     root, logged = logging.getLogger(), logging.handlers.BufferingHandler(10**6)
@@ -269,7 +310,7 @@ def test_every_call_warns_again_and_names_the_callers_line(tmp_path):
 
 def test_a_detailed_log_stays_detailed(tmp_path, quick, caplog):
     """Regression: without progress, the user's own INFO messages were lost."""
-    path = neuralne.simulate_pop(80, 8, 20, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
     with caplog.at_level(logging.DEBUG, logger="neuralne"):
         caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path, cores=1)
     assert any(r.name == "neuralne.train.loop" and "Step 2" in r.message for r in caplog.records)

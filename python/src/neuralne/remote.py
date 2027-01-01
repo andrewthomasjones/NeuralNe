@@ -51,7 +51,7 @@ PREFIX = "@neuralne "
 FUNCTIONS = ("cache_size", "cached_models", "check_data", "clear_cache", "estimate_ne",
              "load_model", "read_genepop", "simulate_pop", "train_ne_model",
              "write_genepop")  # fmt: skip
-WITH_PROGRESS = ("estimate_ne", "train_ne_model")
+WITH_PROGRESS = ("estimate_ne", "simulate_pop", "train_ne_model")
 
 
 class VersionMismatchError(ValueError):

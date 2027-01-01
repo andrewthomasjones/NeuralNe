@@ -14,7 +14,7 @@ test_that("the bar says what is being done and counts the time itself", {
   )
   expect_identical(
     as_progress(state_of(stage = "training", done = 1200L, loss = -0.5, seconds = 250L, lowest = -0.8), 3600L),
-    "training, step 1200, 4 min 10 s of at most 1 h, loss 0.607, lowest 0.449: a.gen"
+    "training, step 1200, 4 min 10 s of at most 1 h, current loss: 0.607, lowest loss so far: 0.449: a.gen"
   )
   expect_identical(
     as_progress(state_of(stage = "training", done = 0L), NULL), "training, step 0, 0 s: a.gen"
@@ -61,12 +61,12 @@ test_that("the lowest loss so far is shown, for each model, and that of the netw
   }
   suppressMessages(progress$event(event("training", -0.8)))
   progress$event(event("training", 0.5))
-  expect_match(drawn$bar, "loss 1.65, lowest 0.449", fixed = TRUE)
+  expect_match(drawn$bar, "current loss: 1.65, lowest loss so far: 0.449", fixed = TRUE)
   progress$event(event("training", "NaN"))
-  expect_match(drawn$bar, "loss NaN, lowest 0.449", fixed = TRUE)
+  expect_match(drawn$bar, "current loss: NaN, lowest loss so far: 0.449", fixed = TRUE)
   expect_message(progress$event(event("trained", -0.8)), "kept the best network, loss 0.449", fixed = TRUE)
   progress$event(event("training", 0.5, number = 2L))
-  expect_match(drawn$bar, "loss 1.65, lowest 1.65", fixed = TRUE)
+  expect_match(drawn$bar, "current loss: 1.65, lowest loss so far: 1.65", fixed = TRUE)
 })
 
 test_that("a run that is continued shows the time spent before", {
@@ -94,18 +94,80 @@ test_that("how many models are trained is said when training starts, not at a da
   expect_no_match(second, "estimates")
 })
 
-test_that("why no trained model fits is said, in a log and beside the bar", {
+test_that("why no trained model could be used is said, in a log and beside the bar", {
   local_mocked_bindings(
     cli_progress_bar = function(...) "bar", cli_progress_update = function(...) NULL, .package = "cli"
   )
   event <- list(label = "a.gen", stage = "simulating", done = 0L, number = 1L, count = 1L)
   for (dynamic in c(TRUE, FALSE)) {
     progress <- show_progress(60L, dynamic = dynamic)
-    said <- capture_messages(progress$event(c(event, differs = "prior, {maf}")))
-    expect_match(said, "a.gen: no trained model fits. The closest differs in: prior, {maf}.", fixed = TRUE, all = FALSE)
-    expect_length(said, if (dynamic) 1L else 2L)
+    none <- capture_messages(progress$event(c(event, available = FALSE)))
+    expect_match(none, "a.gen: no available trained models.", fixed = TRUE, all = FALSE)
+    expect_length(none, if (dynamic) 1L else 2L)
+    said <- capture_messages(progress$event(c(event, available = FALSE, differs = "prior, {maf}")))
+    expect_match(
+      said, "a.gen: no available trained models. The closest differs in: prior, {maf}.", fixed = TRUE, all = FALSE
+    )
+    expect_length(said, 1L)
     expect_no_message(progress$event(event))
   }
+})
+
+test_that("a simulated set is named, and the loss is hidden when asked", {
+  drawn <- new.env()
+  local_mocked_bindings(
+    cli_progress_bar = function(...) "bar",
+    cli_progress_update = function(id, extra, ...) assign(id, c(drawn[[id]], extra$text), envir = drawn),
+    .package = "cli"
+  )
+  progress <- show_progress(60L, dynamic = TRUE, show_loss = FALSE)
+  event <- function(stage, done, ...) list(label = "a.gen", stage = stage, done = done, number = 1L, count = 1L, ...)
+  progress$event(event("simulating", 3L, total = 16L, data = "validation"))
+  expect_identical(drawn$bar[length(drawn$bar)], "simulating validation data, batch 3 of 16: a.gen")
+  progress$event(event("training", 20L, elapsed = 4L, loss = -0.5))
+  expect_identical(drawn$bar[length(drawn$bar)], "training, step 20, 4 s of at most 1 min: a.gen")
+  end <- capture_messages(progress$event(event("trained", 30L, elapsed = 5L, loss = -0.6)))
+  expect_match(end, "a.gen: trained in 5 s (30 steps; kept the best network).", fixed = TRUE)
+
+  shown <- show_progress(60L, dynamic = TRUE)
+  shown$event(event("training", 20L, elapsed = 4L, loss = -0.5))
+  losses <- "current loss: 0.607, lowest loss so far: 0.607: a.gen"
+  expect_identical(
+    drawn$bar[length(drawn$bar)], paste("training, step 20, 4 s of at most 1 min,", losses)
+  )
+  # A step without a check keeps the loss of the last one.
+  shown$event(event("training", 30L, elapsed = 5L))
+  expect_identical(
+    drawn$bar[length(drawn$bar)], paste("training, step 30, 5 s of at most 1 min,", losses)
+  )
+})
+
+test_that("a spinner counts the time of work with no steps", {
+  drawn <- new.env()
+  done <- new.env()
+  local_mocked_bindings(
+    cli_progress_bar = function(...) "bar",
+    cli_progress_update = function(id, extra, ...) assign(id, c(drawn[[id]], extra$text), envir = drawn),
+    cli_progress_done = function(...) done$called <- TRUE,
+    .package = "cli"
+  )
+  times <- as.POSIXct(c(0.0, 0.0, 2.4), origin = "2020-01-01", tz = "UTC")
+  clock <- new.env()
+  clock$tick <- 0L
+  now <- function() {
+    clock$tick <- clock$tick + 1L
+    return(times[min(clock$tick, length(times))])
+  }
+  spinner <- show_spinner("simulating samples", dynamic = TRUE, now = now)
+  spinner$wait()
+  spinner$wait()
+  spinner$done()
+  expect_identical(drawn$bar[1L], "simulating samples, 0 s")
+  expect_identical(drawn$bar[2L], "simulating samples, 2 s")
+  expect_true(done$called)
+  quiet <- show_spinner("simulating samples", dynamic = FALSE)
+  expect_no_message(quiet$wait())
+  quiet$done()
 })
 
 test_that("a log has one line for each stage", {

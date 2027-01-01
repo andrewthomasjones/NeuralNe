@@ -77,8 +77,9 @@ A data frame with a row for each statistic of each dataset: the
 over time), the \code{statistic}, its \code{observed} value, the 1, 5, 50, 95 and
 99 \% quantiles of the simulations (\code{q01} to \code{q99}), the \code{fraction_below}
 (of the simulations, with ties counting half), and whether the value is
-\code{outside} them. The number of the sample, or of the two compared, follows
-the name of the statistic, as in \code{he[1]} and \code{fb[1-2]}:
+\code{outside} them. With two or more samples, the number of the sample, or of
+the two compared, follows the name of the statistic, as in \code{he[1]} and
+\code{fb[1-2]}; a single sample's statistics have no number:
 \itemize{
 \item \code{he}, \code{ho}: expected and observed heterozygosity; \code{fis}: 1 - ho / he
 \item \code{missing}: share of genotypes missing

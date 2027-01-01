@@ -19,8 +19,9 @@
 #'   over time), the `statistic`, its `observed` value, the 1, 5, 50, 95 and
 #'   99 % quantiles of the simulations (`q01` to `q99`), the `fraction_below`
 #'   (of the simulations, with ties counting half), and whether the value is
-#'   `outside` them. The number of the sample, or of the two compared, follows
-#'   the name of the statistic, as in `he[1]` and `fb[1-2]`:
+#'   `outside` them. With two or more samples, the number of the sample, or of
+#'   the two compared, follows the name of the statistic, as in `he[1]` and
+#'   `fb[1-2]`; a single sample's statistics have no number:
 #'   - `he`, `ho`: expected and observed heterozygosity; `fis`: 1 - ho / he
 #'   - `missing`: share of genotypes missing
 #'   - `maf`: mean frequency of the rarer allele (SNPs)

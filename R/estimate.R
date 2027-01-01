@@ -1,10 +1,10 @@
 #FIXME_AI
-#' Estimate contemporary effective population size
+#' Estimate effective population size
 #'
 #' **AI-written draft, awaiting review.**
-#' `estimate_ne()` estimates contemporary effective population size (Ne) from
-#' genepop files. A model is trained on simulations that match the data's
-#' sample sizes, loci and missing genotypes, then gives a posterior for Ne.
+#' `estimate_ne()` estimates effective population size (Ne) from genepop files.
+#' A model is trained on simulations that match the data's sample sizes, loci
+#' and missing genotypes, then gives a posterior for Ne.
 #'
 #' Training takes up to `max_time` for each population. The model is kept, and
 #' used again for data and settings that it suits. If a run is interrupted, the
@@ -101,7 +101,6 @@
 #'     `calibration` on simulated data, the `history` of its training, and the
 #'     `stop_reason`. The network kept is the one with the best `loss` in the
 #'     `history`, not the last one; differences of 0.001 or less may not count.
-#'     The progress shows `exp(loss)`.
 #'   - `call`: the call.
 #' @seealso [summary()][summary.ne_estimates()] and
 #'   [plot()][plot.ne_estimates()] for the result, [diagnostics()] for how well
@@ -130,7 +129,7 @@ estimate_ne <- function(
   if (verbose && is.null(model)) {
     advise_on_sampling(generations, sampling)
   }
-  progress <- if (verbose) show_progress(max_time)
+  progress <- if (verbose) show_progress(max_time, show_loss = FALSE)
   value <- call_python("estimate_ne", arguments, on_progress = progress$event, on_wait = progress$wait)
   result <- new_ne_estimates(value, sys.call())
   if (verbose && is.null(model)) {

@@ -10,7 +10,7 @@
 
 > **AI-written draft, awaiting review.**
 
-NeuralNe estimates contemporary effective population size (Ne) from genepop files by neural
+NeuralNe estimates effective population size (Ne) from genepop files by neural
 posterior estimation. It trains a neural network on simulated populations that match your data's
 sample sizes, loci and missing genotypes. The network then gives a posterior for Ne, with credible
 intervals.
@@ -64,7 +64,7 @@ file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 model <- system.file("extdata", "model", package = "NeuralNe")
 result <- estimate_ne(file, model = model)
 result
-#> Contemporary effective population size (Ne): posterior median and credible interval
+#> Effective population size (Ne): posterior median and credible interval
 #>
 #>        dataset estimate lower_95 upper_95
 #>  simulated.gen      103     71.4      163

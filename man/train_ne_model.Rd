@@ -106,7 +106,7 @@ A list of trained models, one for each population or, if
 \code{directory}, whether it was \code{reused}, the \code{settings} it was trained for,
 its \code{calibration} on simulated data, the \code{history} of its training, the
 \code{kept_step}, whose network was kept as the best on the validation data, and
-the \code{stop_reason}.
+the \code{stop_reason}. The progress shows \code{exp(loss)}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}

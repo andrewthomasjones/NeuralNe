@@ -38,6 +38,12 @@ QUICK = {
 }
 
 
+def written(path, *args, **options):
+    """Simulate samples, write them to a genepop file, and return them with its path."""
+    simulated = neuralne.simulate_pop(*args, **options)
+    return replace(simulated, path=simulated.write_genepop(path))
+
+
 @pytest.fixture(scope="module")
 def options():
     return neuralne.TrainingOptions(**QUICK)
@@ -46,7 +52,7 @@ def options():
 @pytest.fixture(scope="module")
 def simulated(tmp_path_factory):
     path = tmp_path_factory.mktemp("data") / "one.gen"
-    return neuralne.simulate_pop(100, 12, 40, missing_rate=0.02, seed=3, path=path)
+    return written(path, 100, 12, 40, missing_rate=0.02, seed=3)
 
 
 @pytest.fixture(scope="module")
@@ -215,7 +221,7 @@ def test_nothing_is_trained_when_a_later_file_is_unusable(simulated, tmp_path, m
 
 
 def test_samples_over_time_give_one_estimate(tmp_path, options):
-    data = neuralne.simulate_pop(100, (10, 8), 30, generations=(2, 5), path=tmp_path / "two.gen")
+    data = written(tmp_path / "two.gen", 100, (10, 8), 30, generations=(2, 5))
     (estimate,) = neuralne.estimate_ne(
         data.path, generations=(2, 5), training=options, cores=1, cache_dir=tmp_path
     )
@@ -293,14 +299,14 @@ def test_a_model_for_other_data_is_refused_before_any_estimate(estimated, tmp_pa
     with pytest.raises(ValueError, match=r"^two.gen, population 2: the model was trained for "
                        r"samples of 12 individuals, not 9: train a model"):  # fmt: skip
         neuralne.estimate_ne(path, model=model, cores=1)
-    path = neuralne.simulate_pop(60, (12, 12), 30, generations=(0, 2), path=path).path
+    path = written(path, 60, (12, 12), 30, generations=(0, 2)).path
     with pytest.raises(ValueError, match=r"of 12 individuals, not 12 and 12; 40 variable loci, "
                        "not 30"):  # fmt: skip
         neuralne.estimate_ne(path, model=model, generations=(0, 2), cores=1)
 
 
 def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
-    path = neuralne.simulate_pop(60, (8, 8), 20, generations=(0, 2), path=tmp_path / "a").path
+    path = written(tmp_path / "a", 60, (8, 8), 20, generations=(0, 2)).path
     (model,) = neuralne.train_ne_model(path, generations=(0, 2), training=options, prior=(10, 500),
                                        min_sample_size=5, cache_dir=tmp_path, cores=1)  # fmt: skip
     with pytest.raises(ValueError, match="samples 2 generations apart, not 3: train"):
@@ -310,12 +316,12 @@ def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
 
 
 def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, options):
-    path = neuralne.simulate_pop(60, 8, 20, path=tmp_path / "a").path
+    path = written(tmp_path / "a", 60, 8, 20).path
     (model,) = neuralne.train_ne_model(path, training=options, min_sample_size=5,
                                        cache_dir=tmp_path, cores=1)  # fmt: skip
-    fewer = neuralne.simulate_pop(60, 6, 20, path=tmp_path / "b").path
+    fewer = written(tmp_path / "b", 60, 6, 20).path
     assert neuralne.estimate_ne(fewer, model=model, cores=1)[0].model.directory == model.directory
-    too_few = neuralne.simulate_pop(60, 4, 20, path=tmp_path / "c").path
+    too_few = written(tmp_path / "c", 60, 4, 20).path
     with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
         neuralne.estimate_ne(too_few, model=model, cores=1)
 
@@ -324,7 +330,7 @@ def test_datasets_that_cannot_be_simulated_are_left_out_with_a_warning(
     options, tmp_path, monkeypatch
 ):
     """Regression: one such dataset stopped check_data(), while training left it out silently."""
-    data = neuralne.simulate_pop(80, 10, 24, seed=5, path=tmp_path / "a.gen")
+    data = written(tmp_path / "a.gen", 80, 10, 24, seed=5)
     file = tmp_path / "map.csv"
     rows = [f"{locus},{i + 1}" for i, locus in enumerate(data.loci)]
     file.write_text("\n".join(["locus,chromosome", *rows]))
@@ -361,7 +367,7 @@ def mapped(options, tmp_path_factory):
     vary, so that a place given to the wrong locus shows.
     """
     folder = tmp_path_factory.mktemp("map")
-    whole = neuralne.simulate_pop(80, 10, 24, linkage=3, seed=5, path=folder / "all.gen")
+    whole = written(folder / "all.gen", 80, 10, 24, linkage=3, seed=5)
     (counts,) = to_counts(read_genepop(whole.path))
     counts[:, 11] = 2
     path = neuralne.io.write_genepop(folder / "a.gen", neuralne.io.from_counts([counts]))
@@ -435,7 +441,7 @@ def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
 
 def test_the_check_simulates_on_the_map(tmp_path):
     """Loci close together are inherited together, which shows in the simulations' r2."""
-    data = neuralne.simulate_pop(60, 40, 40, seed=5, path=tmp_path / "a.gen")
+    data = written(tmp_path / "a.gen", 60, 40, 40, seed=5)
     middle = []
     for name, place in (
         ("apart", lambda j: (j % 10, 25 * (j // 10))),
@@ -445,7 +451,7 @@ def test_the_check_simulates_on_the_map(tmp_path):
         file = tmp_path / f"{name}.csv"
         file.write_text("\n".join(["locus,chromosome,position", *rows]))
         table = neuralne.check_data(data.path, linkage=file, prior=(30, 200), n=40)
-        middle.append(table.set_index("statistic").loc["r2[1]", "q50"])
+        middle.append(table.set_index("statistic").loc["r2", "q50"])
     apart, together = middle
     assert together > 2 * apart
 
@@ -561,7 +567,7 @@ def test_a_worker_that_stops_is_explained(simulated, tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows does not use TMPDIR")
 def test_training_with_a_long_temporary_folder(tmp_path):
     """It works, or is refused at once: it must not hang."""
-    path = neuralne.simulate_pop(60, 6, 10, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 60, 6, 10).path
     long = tmp_path / ("x" * 100)
     long.mkdir()
     script = tmp_path / "script.py"
@@ -603,7 +609,7 @@ def test_estimating_keeps_to_the_cores_and_leaves_pytorch_as_it_was(
 
 def test_a_script_without_a_guard_is_told_so(tmp_path):
     """Regression: only an error of Python's own, about "bootstrapping", said why."""
-    path = neuralne.simulate_pop(60, 6, 10, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 60, 6, 10).path
     script = tmp_path / "script.py"
     script.write_text(
         "import neuralne\n"
@@ -693,7 +699,7 @@ def test_check_data_compares_with_matching_simulations(simulated):
     table = neuralne.check_data(simulated.path, n=30, seed=1)
     assert set(table["dataset"]) == {"one.gen"}
     assert table["fraction_below"].between(0, 1).all()
-    row = table.set_index("statistic").loc["missing[1]"]
+    row = table.set_index("statistic").loc["missing"]
     counts = to_counts(read_genepop(simulated.path))[0]
     assert row["observed"] == pytest.approx((counts < 0).mean())
     assert row["q01"] < 0.02 < row["q99"]
@@ -741,7 +747,7 @@ def test_the_check_simulates_what_a_given_model_was_trained_on(simulated, estima
             (estimate,) = neuralne.estimate_ne(
                 simulated.path, model=with_simulator(model, **changes), check=True, cores=1
             )
-        missing = estimate.checks.set_index("statistic").loc["missing[1]"]
+        missing = estimate.checks.set_index("statistic").loc["missing"]
         assert missing["outside"], changes
 
 
@@ -816,8 +822,8 @@ def test_check_data_flags_data_unlike_the_simulations(tmp_path):
     mixed = np.ones((12, 40), dtype=np.int8)
     neuralne.io.write_genepop(tmp_path / "odd.gen", neuralne.io.from_counts([mixed]))
     table = neuralne.check_data(tmp_path / "odd.gen", n=30).set_index("statistic")
-    assert table.loc["ho[1]", "observed"] == 1
-    assert table.loc["ho[1]", "outside"]
+    assert table.loc["ho", "observed"] == 1
+    assert table.loc["ho", "outside"]
 
 
 def test_simulated_snps(simulated):
@@ -846,9 +852,7 @@ def test_a_simulated_population_can_be_written_later(tmp_path, markers):
     simulated = neuralne.simulate_pop(60, (5, 7), 8, **ask)
     assert (simulated.path, simulated.generations, simulated.markers) == (None, (3, 5), markers)
     path = simulated.write_genepop(tmp_path / "later.gen")
-    at_once = neuralne.simulate_pop(60, (5, 7), 8, path=tmp_path / "at-once.gen", **ask)
-    assert at_once.path == tmp_path / "at-once.gen"
-    assert path.read_bytes() == at_once.path.read_bytes()
+    assert path.read_text().startswith("Simulated by neuralne")
     data = read_genepop(path)
     assert (tuple(data.loci), tuple(map(tuple, data.names))) == (
         simulated.loci, simulated.individuals)  # fmt: skip
@@ -874,14 +878,14 @@ def test_simulated_microsatellites():
 
 def test_simulated_files_say_what_the_loci_are(tmp_path):
     path = tmp_path / "m.gen"
-    neuralne.simulate_pop(50, 10, 6, markers="microsatellites", path=path)
+    written(path, 50, 10, 6, markers="microsatellites")
     assert path.read_text().startswith("Simulated by neuralne [microsatellites]\n")
-    neuralne.simulate_pop(50, 10, 6, path=path)
+    written(path, 50, 10, 6)
     assert path.read_text().startswith("Simulated by neuralne [SNPs]\n")
 
 
 def test_markers_reach_every_function(tmp_path, options, monkeypatch):
-    path = neuralne.simulate_pop(80, 8, 5, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 5).path
     asked = {"markers": "microsatellites"}
     with pytest.warns(neuralne.NeWarning, match="no locus has more than two alleles"):
         neuralne.check_data(path, n=10, **asked)
@@ -895,7 +899,7 @@ def test_markers_reach_every_function(tmp_path, options, monkeypatch):
 
 
 def test_a_model_of_the_other_marker_type_is_refused(tmp_path, options, monkeypatch):
-    path = neuralne.simulate_pop(80, 8, 5, path=tmp_path / "a.gen").path
+    path = written(tmp_path / "a.gen", 80, 8, 5).path
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
     keep = {"training": options, "cache_dir": tmp_path}
     (snps,) = neuralne.train_ne_model(path, **keep, cores=1)
@@ -974,7 +978,7 @@ def test_an_estimate_says_what_was_left_out(tmp_path, estimated):
 def test_the_settings_of_a_model(tmp_path, monkeypatch):
     monkeypatch.setattr("neuralne.settings.AUTO_POOL", 16)
     options = neuralne.TrainingOptions(**QUICK)
-    snps = neuralne.simulate_pop(80, (9, 8), 12, generations=(0, 2), path=tmp_path / "s.gen")
+    snps = written(tmp_path / "s.gen", 80, (9, 8), 12, generations=(0, 2))
     keep = {"training": options, "cache_dir": tmp_path}
     (linked,) = neuralne.train_ne_model(
         snps.path, generations=(4, 6), sampling="I", linkage=(3, 5), missing_range=(0, 0.1),
@@ -988,7 +992,7 @@ def test_the_settings_of_a_model(tmp_path, monkeypatch):
         "founders": "coalescent", "network": "small", "seed": 4,
         "neuralne_version": neuralne.__version__,
     }  # fmt: skip
-    msats = neuralne.simulate_pop(80, 9, 5, markers="microsatellites", path=tmp_path / "m.gen")
+    msats = written(tmp_path / "m.gen", 80, 9, 5, markers="microsatellites")
     (single,) = neuralne.train_ne_model(msats.path, **keep, cores=1)
     settings = single.settings
     assert (settings["markers"], settings["generations"]) == ("microsatellites", ())
@@ -1057,8 +1061,7 @@ def test_the_model_record_is_plain_json(estimated):
 
 def test_read_genepop_gives_back_what_simulate_pop_wrote(tmp_path):
     path = tmp_path / "a.gen"
-    simulated = neuralne.simulate_pop(60, (5, 7), 9, generations=(0, 3), missing_rate=0.1,
-                                      seed=2, path=path)  # fmt: skip
+    simulated = written(path, 60, (5, 7), 9, generations=(0, 3), missing_rate=0.1, seed=2)
     read = neuralne.read_genepop(path)
     assert type(read) is neuralne.PopSamples
     for one, other in zip(read.genotypes, simulated.genotypes, strict=True):

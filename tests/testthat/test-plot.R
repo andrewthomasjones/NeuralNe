@@ -6,7 +6,9 @@ test_that("the curve is the posterior between the limits of the prior", {
   shape <- posterior_curve(mixture, c(10.0, 1000.0), points = 5L)
   expect_equal(shape$ne, 10.0^c(1.0, 1.5, 2.0, 2.5, 3.0), tolerance = 1e-12)
   at <- c(1.0, 1.5, 2.0, 2.5, 3.0)
-  expect_equal(shape$density, 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125), tolerance = 1e-12)
+  expect_equal(
+    shape$density, (0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125)) / 10.0^at, tolerance = 1e-12
+  )
 })
 
 test_that("each estimate is drawn with its name, its median and its intervals", {
@@ -15,20 +17,23 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   lines <- ggplot2::layer_data(drawn, 4L)
   # The first estimate is on top. Wider intervals come first and are thinner.
   expect_identical(lines$y, c(2.0, 1.0, 2.0, 1.0))
-  expect_equal(10.0^lines$x, c(12.74, 20.5, 47.25, 60.0), tolerance = 1e-12)
-  expect_equal(10.0^lines$xend, c(1431.2, 300.0, 336.9, 100.5), tolerance = 1e-12)
+  expect_equal(lines$x, c(12.74, 20.5, 47.25, 60.0), tolerance = 1e-12)
+  expect_equal(lines$xend, c(1431.2, 300.0, 336.9, 100.5), tolerance = 1e-12)
   expect_lt(lines$linewidth[1L], lines$linewidth[3L])
   points <- ggplot2::layer_data(drawn, 5L)
-  expect_equal(10.0^points$x, c(125.55, 80.0), tolerance = 1e-12)
+  expect_equal(points$x, c(125.55, 80.0), tolerance = 1e-12)
   expect_identical(as.numeric(points$y), c(2.0, 1.0))
   axis <- drawn$scales$get_scales("y")
   expect_identical(as.numeric(axis$breaks), c(2.0, 1.0))
   expect_identical(axis$labels, c("c.gen, population 2", "a.gen, b.gen"))
-  expect_identical(axis$secondary.axis$labels, c("126\n12.7 to 1,430", "80\n20.5 to 300"))
+  expect_s3_class(axis$secondary.axis, "waiver") # no numbers on the right
+  expect_identical(drawn$labels$title, "Effective population size")
   expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
+  x_axis <- drawn$scales$get_scales("x")
+  expect_identical(x_axis$trans$name, "identity") # not logged
 })
 
-test_that("curves end at their own prior, and are darker inside the interval", {
+test_that("curves stay within their own prior, and are darker inside the interval", {
   result <- estimates()
   result$mixtures$sd <- 0.5 # wide enough to reach every limit
   result$models[[2L]]$settings$prior <- c(20.0, 500.0)
@@ -37,12 +42,13 @@ test_that("curves end at their own prior, and are darker inside the interval", {
   drawn <- plot(result)
   whole <- ggplot2::layer_data(drawn, 1L)
   dark <- ggplot2::layer_data(drawn, 2L)
-  of <- function(table, row) range(10.0^table$x[table$group == row])
+  of <- function(table, row) range(table$x[table$group == row])
   first <- unique(whole$group[whole$ymin == 2.0])
   second <- unique(whole$group[whole$ymin == 1.0])
-  expect_equal(of(whole, first), c(10.0, 2000.0), tolerance = 1e-12)
+  expect_equal(of(whole, first)[1L], 10.0, tolerance = 1e-12)
+  expect_lt(of(whole, first)[2L], 2000.0)
   expect_equal(of(whole, second), c(20.0, 500.0), tolerance = 1e-12)
-  expect_identical(drawn$scales$get_scales("x")$limits, log10(c(10.0, 2000.0)))
+  expect_identical(drawn$scales$get_scales("x")$limits, c(10.0, 2000.0))
   expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
   expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)
 })

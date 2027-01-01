@@ -65,9 +65,7 @@ write_genepop <- function(x, path) {
     abort_neuralne("invalid_input", "{.arg x} must come from {.fn read_genepop} or {.fn simulate_pop}.")
   }
   if (is.null(x$genotypes)) {
-    abort_neuralne("invalid_input", c(
-      "{.arg x} has no genotypes, as they were written to a file.", i = "Read them with {.code read_genepop(x$path)}."
-    ))
+    abort_neuralne("invalid_input", "{.arg x} must have genotypes.")
   }
   individuals <- unname(lapply(x$individuals, as.character))
   loci <- as.character(x$loci)
@@ -125,7 +123,6 @@ fits_names <- function(own, wanted) {
 #' @param sample_size Individuals sampled, or a number for each sample over
 #'   time.
 #' @param n_loci Loci, all of them variable in the sample.
-#' @param path Genepop file to write. One that exists is replaced.
 #' @param generations When each sample is taken, in whole generations, for
 #'   samples over time.
 #' @param sampling `"I"` if those sampled can be among the next generation's
@@ -142,25 +139,34 @@ fits_names <- function(own, wanted) {
 #' @param seed Seed of the simulation, a whole number from 0 to 2147483647. R's
 #'   own random numbers are neither used nor changed. 1000003 and 1000033 are
 #'   kept for testing models, and refused.
+#' @param verbose Show a progress bar?
 #' @return A list of class `ne_samples`, as [read_genepop()] gives, and in it
 #'   also `ne`, the size asked for, and `realized_ne`, the Ne of the population
-#'   that was simulated, which is what an estimate should recover. If a file is
-#'   written, `genotypes` is left out: `read_genepop()` reads it.
-#' @seealso [write_genepop()] to save the samples later.
+#'   that was simulated, which is what an estimate should recover.
+#' @seealso [write_genepop()] to save the samples.
 #' @examplesIf NeuralNe:::has_neuralne()
 #' simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
 #' @export
 simulate_pop <- function(
-  ne, sample_size, n_loci, path = NULL, generations = NULL, sampling = "I", markers = "snps",
-  missing_rate = 0.0, linkage = "unlinked", maf = NULL, seed = 0L
+  ne, sample_size, n_loci, generations = NULL, sampling = "I", markers = "snps",
+  missing_rate = 0.0, linkage = "unlinked", maf = NULL, seed = 0L,
+  verbose = getOption("NeuralNe.verbose", TRUE)
 ) {
   absent <- c(ne = missing(ne), sample_size = missing(sample_size), n_loci = missing(n_loci))
   if (any(absent)) {
     abort_neuralne("invalid_input", "{.arg {names(absent)[absent]}} must be given.")
   }
+  if (!rlang::is_bool(verbose)) {
+    abort_neuralne("invalid_input", "{.arg verbose} must be `TRUE` or `FALSE`.")
+  }
   arguments <- mget(names(formals()))
-  arguments["path"] <- list(if (!is.null(path)) as_path(path))
-  return(new_ne_samples(call_python("simulate_pop", arguments)))
+  arguments$verbose <- NULL
+  waiting <- if (verbose) show_spinner("simulating samples")
+  if (verbose) {
+    on.exit(waiting$done(), add = TRUE)
+  }
+  value <- call_python("simulate_pop", arguments, on_wait = waiting$wait)
+  return(new_ne_samples(value))
 }
 
 as_path <- function(path, call = rlang::caller_env()) {
