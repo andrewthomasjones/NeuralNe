@@ -20,12 +20,12 @@
   posterior lies outside the prior is given from 1 % (was 0.1 %), its class is now
   `NeuralNe_warning_posterior_outside_prior` (was `NeuralNe_warning_posterior_cut_at_prior`), and
   `print()` and `summary()` say "outside the prior" instead of "cut off".
-* A new warning, `NeuralNe_warning_posterior_not_unimodal`, is given when the central 95 %
-  highest-density region of the posterior has more than one part (the posterior has more than one
-  peak). It says how much of the posterior is in the smaller peak and that more loci or individuals
-  may give a single peak.
+* A new warning, `NeuralNe_warning_posterior_not_unimodal`, is given when the 95 % highest-density
+  region of the posterior has more than one part (the posterior has more than one peak). It says
+  how much of that region is in the smaller part and that more loci or individuals may give a
+  single peak.
 * `plot()` of estimates draws the whole posterior, not cut off at the prior, with an x axis that
-  covers the posteriors and the priors.
+  covers the posteriors, their intervals and the models' priors.
 * `install_neuralne()` lists the packages it downloads and says the disk space taken once installed.
 * The word "contemporary" is no longer used: the package, its output and its documentation say
   "effective population size (Ne)".

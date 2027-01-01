@@ -59,11 +59,28 @@ test_that("curves follow the whole posterior, beyond the prior, and are darker i
 
 test_that("a curve is drawn even when the whole posterior is outside the prior", {
   result <- estimates()
-  result$estimates$above_prior[1L] <- 1.0
-  result$estimates$above_prior[2L] <- 1.0
+  result$mixtures$mean <- 4.0
+  result$mixtures$sd <- 0.1 # every curve is above the prior's upper limit of 2000
   drawn <- plot(result)
+  whole <- ggplot2::layer_data(drawn, 1L)
   expect_length(drawn$layers, 5L)
-  expect_gt(nrow(ggplot2::layer_data(drawn, 1L)), 0L)
+  expect_gt(nrow(whole), 0L)
+  expect_gt(min(whole$x), 2000.0)
+  limits <- drawn$scales$get_scales("x")$limits
+  expect_gte(limits[2L], max(whole$x))
+  expect_no_warning(ggplot2::ggplotGrob(drawn))
+})
+
+test_that("the x axis covers the estimates and intervals beyond the curves and priors", {
+  result <- estimates()
+  result$mixtures$mean <- 2.0
+  result$mixtures$sd <- 0.1 # curves from 25 to 400, inside the prior of 10 to 2000
+  result$estimates$estimate[2L] <- 5.0
+  result$estimates$upper_99.5[1L] <- 50000.0
+  drawn <- plot(result)
+  limits <- drawn$scales$get_scales("x")$limits
+  expect_equal(limits, c(5.0, 50000.0), tolerance = 1e-12)
+  expect_no_warning(ggplot2::ggplotGrob(drawn))
 })
 
 test_that("a model's losses are drawn as the progress shows them", {

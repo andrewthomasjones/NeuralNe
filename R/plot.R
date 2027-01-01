@@ -12,8 +12,8 @@ colours <- c(
 #' point. The darker part of a curve is the widest credible interval, and the
 #' line under it shows every interval, narrower ones thicker. Each curve is
 #' drawn to the same height, so heights are not comparable. Ne is on a linear
-#' axis that covers the posteriors and the models' priors; the posterior is not
-#' cut off at the prior.
+#' axis that covers the posteriors, their intervals and the models' priors; the
+#' posterior is not cut off at the prior.
 #'
 #' With many estimates, use a taller plot.
 #'
@@ -40,10 +40,10 @@ plot.ne_estimates <- function(x, ...) {
     ends <- interval_ends(rows, shown[k])
     return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = widths[k]))
   }))
-  limits <- range(unlist(lapply(x$models, function(model) model$settings$prior)))
-  if (!is.null(curves)) {
-    limits <- range(limits, curves$ne)
-  }
+  limits <- range(
+    unlist(lapply(x$models, function(model) model$settings$prior)),
+    curves$ne, rows$estimate, intervals$lower, intervals$upper
+  )
   return(
     ggplot2::ggplot() +
       draw_curves(curves) +
@@ -72,11 +72,8 @@ plot.ne_estimates <- function(x, ...) {
   )
 }
 
-# Layers for the curves, or none.
+# Layers for the curves.
 draw_curves <- function(curves) {
-  if (is.null(curves)) {
-    return(NULL)
-  }
   area <- ggplot2::aes(.data$ne, ymin = .data$row, ymax = .data$top, group = .data$row)
   outline <- ggplot2::aes(.data$ne, .data$top, group = .data$row)
   return(list(
@@ -100,8 +97,10 @@ posterior_curves <- function(x, rows, level) {
   })))
 }
 
-# The density of log10 Ne over the whole posterior, up to a factor. Components too light to show
-# are left out of the range, which they could stretch far for no visible gain.
+# The density of Ne over the whole posterior, up to a factor. Components with under 0.1 % of the
+# weight are left out of the range, which they could stretch far for no visible gain. Components
+# are chosen by weight, not peak height: a narrow component at the network's smallest sd could be
+# tall yet clipped, which realistic posteriors avoid.
 posterior_curve <- function(mixture, points = 512L) {
   shown <- mixture[mixture$weight >= 0.001 * sum(mixture$weight), , drop = FALSE]
   if (nrow(shown) == 0L) {

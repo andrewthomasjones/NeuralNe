@@ -573,7 +573,7 @@ def test_an_estimate_with_two_peaks_is_noted(simulated, estimated, monkeypatch):
 
     monkeypatch.setattr(api, "NPEEstimator", Fake)
     monkeypatch.setattr(api, "load_network", lambda directory: None)
-    match = r"the posterior has two peaks, with about "
+    match = r"the posterior has at least two peaks, with about "
     with pytest.warns(neuralne.NeWarning, match=match) as seen:
         (estimate,) = neuralne.estimate_ne(simulated.path, model=estimated[0].model, cores=1)
     codes = [w.message.code for w in seen if isinstance(w.message, neuralne.NeWarning)]
@@ -585,8 +585,9 @@ def test_a_posterior_that_is_not_unimodal_is_noted():
     two = {"weights": [0.7, 0.3], "means": [1.5, 2.5], "sds": [0.15, 0.15]}
     with pytest.warns(
         neuralne.NeWarning,
-        match=r"the posterior has two peaks, with about 29% of "
-        r"it in the smaller one: more loci or individuals may give a single peak",
+        match=r"the posterior has at least two peaks, with about 29% of its 95% "
+        r"highest-density region in the smaller one: more loci or individuals may give "
+        r"a single peak",
     ) as seen:
         api._warn_if_not_unimodal(two)
     assert seen[0].message.code == "posterior_not_unimodal"
@@ -594,11 +595,28 @@ def test_a_posterior_that_is_not_unimodal_is_noted():
     away = 1 - max(separated_peaks(three)) / sum(separated_peaks(three))
     with pytest.warns(
         neuralne.NeWarning,
-        match=rf"the posterior has three peaks, with about "
-        rf"{away:.0%} of it outside the largest one",
+        match=rf"the posterior has at least three peaks, with about "
+        rf"{away:.0%} of its 95% highest-density region outside the largest one",
     ) as seen:
         api._warn_if_not_unimodal(three)
     assert seen[0].message.code == "posterior_not_unimodal"
+    almost = {"weights": [0.96, 0.04], "means": [2.0, 6.0], "sds": [0.1, 0.06]}
+    assert len(separated_peaks(almost)) == 2
+    with pytest.warns(
+        neuralne.NeWarning,
+        match=r"the posterior has at least two peaks, with under 1% of its 95% "
+        r"highest-density region in the smaller one",
+    ):
+        api._warn_if_not_unimodal(almost)
+    # Three modes whose smallest sits below the region's threshold still give two parts.
+    small_mode = {
+        "weights": [0.496, 0.496, 0.008],
+        "means": [1.0, 3.0, 5.0],
+        "sds": [0.15, 0.15, 0.02],
+    }
+    assert len(separated_peaks(small_mode)) == 2
+    with pytest.warns(neuralne.NeWarning, match=r"the posterior has at least two peaks"):
+        api._warn_if_not_unimodal(small_mode)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         api._warn_if_not_unimodal({"weights": [0.3, 0.7], "means": [2.0, 2.05], "sds": [0.1, 0.1]})

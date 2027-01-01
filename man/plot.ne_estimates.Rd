@@ -22,8 +22,8 @@ Draws the posterior of each estimate, one above another, with the median as a
 point. The darker part of a curve is the widest credible interval, and the
 line under it shows every interval, narrower ones thicker. Each curve is
 drawn to the same height, so heights are not comparable. Ne is on a linear
-axis that covers the posteriors and the models' priors; the posterior is not
-cut off at the prior.
+axis that covers the posteriors, their intervals and the models' priors; the
+posterior is not cut off at the prior.
 }
 \details{
 With many estimates, use a taller plot.

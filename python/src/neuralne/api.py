@@ -914,8 +914,11 @@ def _warn_if_outside_prior(shares: tuple[float, float], prior: tuple[float, floa
          f"({' and '.join(outside)}): {'; '.join(advice + final)}")  # fmt: skip
 
 
+# FIXME_AI
 def _warn_if_not_unimodal(posterior: dict[str, list[float]]) -> None:
     """Warn if the posterior's highest-density region falls into more than one part.
+
+    **AI-written draft, awaiting review.**
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
@@ -924,14 +927,17 @@ def _warn_if_not_unimodal(posterior: dict[str, list[float]]) -> None:
     if len(shares) < 2:
         return
     share = 1 - max(shares) / sum(shares)
-    shown = "under 1%" if share < 0.01 else f"{share:.0%}"
+    amount = "under 1%" if share < 0.01 else f"about {share:.0%}"
     if len(shares) == 2:
-        peaks, where = "two peaks", "in the smaller one"
+        peaks, where = "at least two peaks", "in the smaller one"
     else:
         number = {3: "three", 4: "four"}.get(len(shares), str(len(shares)))
-        peaks, where = f"{number} peaks", "outside the largest one"
-    warn("posterior_not_unimodal", f"the posterior has {peaks}, with about {shown} of it {where}: "
-         "more loci or individuals may give a single peak")  # fmt: skip
+        peaks, where = f"at least {number} peaks", "outside the largest one"
+    message = (
+        f"the posterior has {peaks}, with {amount} of its 95% highest-density region "
+        f"{where}: more loci or individuals may give a single peak"
+    )
+    warn("posterior_not_unimodal", message)
 
 
 def _estimate(

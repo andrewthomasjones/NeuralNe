@@ -471,10 +471,13 @@ class SimulatedPop(PopSamples):
         return "Simulated by neuralne"
 
 
+# FIXME_AI
 def posterior_quantiles(
     posterior: dict[str, list[float]], probabilities: list[float]
 ) -> list[float]:
     """Quantiles, on the scale of Ne, of a posterior given as a mixture of normals on log10 Ne.
+
+    **AI-written draft, awaiting review.**
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
@@ -514,14 +517,19 @@ def outside_prior(
     return below, max(1 - up_to_high, 0.0)
 
 
+# FIXME_AI
 def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -> list[float]:
     """Shares of the posterior in the separate parts of its highest-density region.
 
-    The highest-density region of `mass` is the set of Ne whose log10 density is at least a
-    threshold chosen so that the set holds `mass` of the posterior. Its connected parts are
-    lambda-clusters of the density (Müller & Sawitzki 1991): each holds a local peak, so more
-    than one part means the posterior has more than one peak. A small second peak below the
-    threshold's density leaves one part.
+    **AI-written draft, awaiting review.**
+
+    The highest-density region of `mass` is the set of Ne whose log10 density is at least the
+    largest threshold for which the set holds `mass` of the posterior (Hyndman 1996). Its
+    connected parts are lambda-clusters of the density (Müller & Sawitzki 1991, who credit
+    Hartigan 1975): each holds a local peak, so more than one part means the posterior has more
+    than one peak. A small second peak below the threshold's density leaves one part. Reading
+    the parts as a sign of more than one peak is our own use; the region and clusters are the
+    published ones.
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
@@ -550,6 +558,8 @@ def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -
         log_terms = torch.log(weights) - 0.5 * z * z - torch.log(sds) - 0.5 * math.log(2 * math.pi)
         return torch.logsumexp(log_terms, dim=-1).exp()
 
+    # One grid over every component's ±10 sd: fine for realistic posteriors, though a spike
+    # narrower than a grid step could be missed, which would lose the warning.
     grid = torch.linspace(
         float((means - 10 * sds).min()), float((means + 10 * sds).max()), HPD_POINTS,
         dtype=torch.float64,
@@ -587,8 +597,6 @@ def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -
                     grid[end] + (level - below) / (above - below) * (grid[end + 1] - grid[end])
                 )
             bounds.extend([left, right])
-        if not bounds:
-            return []
         cdf = mixture.cdf(torch.tensor(bounds, dtype=torch.float64).unsqueeze(0))[0]
         shares = (cdf[1::2] - cdf[0::2]).clamp(min=0).tolist()
         return sorted(shares, reverse=True)
