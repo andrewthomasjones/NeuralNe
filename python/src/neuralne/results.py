@@ -527,9 +527,9 @@ def separated_peaks(posterior: dict[str, list[float]], mass: float = HPD_MASS) -
     largest threshold for which the set holds `mass` of the posterior (Hyndman 1996). Its
     connected parts are lambda-clusters of the density (Müller & Sawitzki 1991, who credit
     Hartigan 1975): each holds a local peak, so more than one part means the posterior has more
-    than one peak. A small second peak below the threshold's density leaves one part. Reading
-    the parts as a sign of more than one peak is our own use; the region and clusters are the
-    published ones.
+    than one peak. A small second peak below the threshold's density leaves one part. Using
+    the parts as a warning diagnostic is our own; the region and clusters are the published
+    ones.
 
     Args:
         posterior: "weights", "means" and "sds" of a normal mixture on log10 Ne.
