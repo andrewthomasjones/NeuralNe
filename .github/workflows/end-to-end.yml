@@ -1,14 +1,14 @@
 # The R package with the real Python package, from this repository's source: every test and example that
 # needs both, none of which may be skipped but one that is not for the system it runs on. And the R
 # package as CRAN has it, where nothing may start Python. On a PR it runs on Linux when the PR changes
-# the code of either half, R's tests, the example data or README.md, or is labelled `end-to-end`.
+# the code of either half, R's tests, the example data or README.md/README.Rmd, or is labelled `end-to-end`.
 # weekly.yml and, before a release, R-CMD-check.yml run it on every system.
 name: end-to-end
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths: ["**", "!**.md", "README.md"]  # README.md has code that is run
+    paths: ["**", "!**.md", "README.md", "README.Rmd"]  # README.md has code that is run
   workflow_call:
   workflow_dispatch:
 
@@ -46,7 +46,7 @@ jobs:
           PR: ${{ github.event_name == 'pull_request' }}
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'end-to-end') }}
         run: |
-          both='^(R/|DESCRIPTION$|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/|README\.md$|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end\.R|without-python\.R|run-together\.sh)))'
+          both='^(R/|DESCRIPTION$|python/(src/|pyproject\.toml|uv\.lock)|inst/extdata/|tests/testthat/|README\.md$|README\.Rmd$|\.github/(workflows/end-to-end\.yml|scripts/(end-to-end\.R|without-python\.R|run-together\.sh|check-readme\.R)))'
           run=true
           if [[ "$PR" == true && "$LABELLED" != true ]]; then
             files="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"
@@ -61,6 +61,8 @@ jobs:
         if: steps.wanted.outputs.run == 'true'
         with:
           use-public-rspm: true
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
+        if: steps.wanted.outputs.run == 'true'
       - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2
         if: steps.wanted.outputs.run == 'true'
         with:
@@ -72,6 +74,11 @@ jobs:
       - name: Install the Python package
         if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
         run: cd python && uv sync --locked
+      - name: README.md is generated from README.Rmd
+        if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
+        env:
+          PYTHON: python/.venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}
+        run: Rscript .github/scripts/check-readme.R "$PYTHON"
       # At the same time, each with one core or two. The tests as on CRAN have a copy of their own, since
       # testthat writes in the folder of the tests.
       - name: Tests and examples, with Python and without

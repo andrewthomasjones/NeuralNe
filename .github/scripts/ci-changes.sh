@@ -26,7 +26,7 @@ head="${2:-HEAD}"
 # Documentation: Markdown. (The process files, agent settings and review reports are not in this
 # repository.) If the project runs README snippets in its tests, add (^|/)README\.md$ to CODE_RE
 # so README changes run them.
-DOCS_RE='(\.md$)'
+DOCS_RE='(\.(md|Rmd)$)'
 CODE_RE='^(\.github/)'
 code=true
 todo=false

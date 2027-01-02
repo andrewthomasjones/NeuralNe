@@ -36,9 +36,16 @@ if ("examples" %in% parts) {
 
   # All of README.md's R code in one go, but for blocks below a line that says not to run them.
   lines <- readLines("README.md", encoding = "UTF-8")
-  starts <- which(lines == "```r")
+  starts <- grep("^``` ?[rR]$", lines)
   stopifnot(identical(starts, grep("^\\s*[`~]{3,}\\s*[{]?[rR]\\b", lines))) # no other way to start one
-  starts <- starts[lines[starts - 1L] != "<!-- not run -->"]
+  previous <- vapply(starts, function(start) {
+    i <- start - 1L
+    while (i >= 1L && !nzchar(trimws(lines[i]))) {
+      i <- i - 1L
+    }
+    return(i >= 1L && lines[i] == "<!-- not run -->")
+  }, logical(1L))
+  starts <- starts[!previous]
   stopifnot(length(starts) > 0L)
   blocks <- lapply(starts, function(start) {
     end <- start + which(lines[-seq_len(start)] == "```")[1L]

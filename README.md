@@ -1,11 +1,15 @@
+
+<!-- README.md is generated from README.Rmd. Please edit that file -->
+
 # NeuralNe
 
 <!-- badges: start -->
+
 [![Weekly checks](https://github.com/andrewthomasjones/NeuralNe/actions/workflows/weekly.yml/badge.svg?branch=main)](https://github.com/andrewthomasjones/NeuralNe/actions/workflows/weekly.yml)
 [![PyPI](https://img.shields.io/pypi/v/neuralne)](https://pypi.org/project/neuralne/)
 [![R coverage](https://img.shields.io/codecov/c/github/andrewthomasjones/NeuralNe?flag=r&label=R%20coverage)](https://app.codecov.io/gh/andrewthomasjones/NeuralNe)
 [![Python coverage](https://img.shields.io/codecov/c/github/andrewthomasjones/NeuralNe?flag=python&label=Python%20coverage)](https://app.codecov.io/gh/andrewthomasjones/NeuralNe)
-[![License: GPL (>= 3)](https://img.shields.io/badge/license-GPL%20(%3E%3D%203)-blue)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: GPL (\>= 3)](https://img.shields.io/badge/license-GPL%20(%3E%3D%203)-blue)](https://www.gnu.org/licenses/gpl-3.0)
 <!-- badges: end -->
 
 > **AI-written draft, awaiting review.**
@@ -28,7 +32,8 @@ it for published work yet.
 NeuralNe needs R 4.2 or later. Install it from GitHub:
 
 <!-- not run -->
-```r
+
+``` r
 # install.packages("pak")
 pak::pak("andrewthomasjones/NeuralNe")
 ```
@@ -37,7 +42,8 @@ Then install the Python package, once. It downloads 230 to 380 MB and takes 1 to
 a folder that only NeuralNe uses. You need no Python of your own, and any that you have is left alone.
 
 <!-- not run -->
-```r
+
+``` r
 NeuralNe::install_neuralne()
 ```
 
@@ -57,7 +63,7 @@ If something doesn't work, `NeuralNe::neuralne_sitrep()` shows what is installed
 The package comes with simulated data, of a population with an Ne of about 100, and a small model
 trained for them. With that model an estimate takes seconds:
 
-```r
+``` r
 library(NeuralNe)
 
 file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
@@ -65,7 +71,7 @@ model <- system.file("extdata", "model", package = "NeuralNe")
 result <- estimate_ne(file, model = model)
 result
 #> Effective population size (Ne): posterior median and credible interval
-#>
+#> 
 #>        dataset estimate lower_95 upper_95
 #>  simulated.gen      103     71.4      164
 ```
@@ -77,7 +83,8 @@ next time. Each population in the file gets an estimate, and by default up to an
 after some time to simulate. `max_time` sets that limit, in seconds:
 
 <!-- not run -->
-```r
+
+``` r
 result <- estimate_ne("my-data.gen", max_time = 600)
 ```
 
@@ -85,7 +92,8 @@ If the samples are of one population over time, say when each was taken, in gene
 give one estimate together:
 
 <!-- not run -->
-```r
+
+``` r
 result <- estimate_ne("my-samples.gen", generations = c(0, 4))
 ```
 
@@ -107,4 +115,4 @@ Everyone taking part is asked to follow the
 
 ## License
 
-GPL (>= 3); see [LICENSE.md](https://github.com/andrewthomasjones/NeuralNe/blob/main/LICENSE.md).
+GPL (\>= 3); see [LICENSE.md](https://github.com/andrewthomasjones/NeuralNe/blob/main/LICENSE.md).
