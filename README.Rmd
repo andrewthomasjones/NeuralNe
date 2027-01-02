@@ -29,7 +29,7 @@ knitr::opts_chunk$set(
 > **AI-written draft, awaiting review.**
 
 NeuralNe estimates effective population size (Ne) from genepop files by neural
-posterior estimation. It trains a neural network on simulated populations that match your data's
+posterior estimation. It fits a neural network on simulated populations that match your data's
 sample sizes, loci and missing genotypes. The network then gives a posterior for Ne, with credible
 intervals.
 
@@ -73,7 +73,7 @@ If something doesn't work, `NeuralNe::neuralne_sitrep()` shows what is installed
 ## Quick start
 
 The package comes with simulated data, of a population with an Ne of about 100, and a small model
-trained for them. With that model an estimate takes seconds:
+fitted for them. With that model an estimate takes seconds:
 
 ```{r, warning = FALSE}
 library(NeuralNe)
@@ -86,8 +86,8 @@ result
 
 `plot(result)` draws the posterior, and `summary(result)` says more about the data and the model.
 
-For your own data, leave out `model`. A model that suits the data is then trained, and kept for the
-next time. Each population in the file gets an estimate, and by default up to an hour of training,
+For your own data, leave out `model`. An NPE model that suits the data is then fitted, and kept for
+the next time. Each population in the file gets an estimate, and by default up to an hour of fitting,
 after some time to simulate. `max_time` sets that limit, in seconds:
 
 <!-- not run -->

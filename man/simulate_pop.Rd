@@ -55,8 +55,8 @@ kept for testing models, and refused.}
 }
 \value{
 A list of class \code{ne_samples}, as \code{\link[=read_genepop]{read_genepop()}} gives, and in it
-also \code{ne}, the size asked for, and \code{realized_ne}, the Ne of the population
-that was simulated, which is what an estimate should recover.
+also \code{target_ne}, the size asked for, and \code{realized_ne}, the Ne of the
+population that was simulated, which is what an estimate should recover.
 }
 \description{
 \strong{AI-written draft, awaiting review.}

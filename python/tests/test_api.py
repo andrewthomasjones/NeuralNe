@@ -208,7 +208,7 @@ def test_every_setting_reaches_training(simulated, tmp_path, monkeypatch):
 
 
 def test_a_folder_without_a_model(tmp_path):
-    with pytest.raises(FileNotFoundError, match="no trained model"):
+    with pytest.raises(FileNotFoundError, match="no fitted model"):
         NeModel.load(tmp_path)
 
 
@@ -299,8 +299,8 @@ def test_a_model_for_other_data_is_refused_before_any_estimate(estimated, tmp_pa
                for n in (12, 9)]  # fmt: skip
     path = neuralne.io.write_genepop(tmp_path / "two.gen", neuralne.io.from_counts(samples))
     monkeypatch.setattr(api, "_estimate", None)  # calling it would fail
-    with pytest.raises(ValueError, match=r"^two.gen, population 2: the model was trained for "
-                       r"samples of 12 individuals, not 9: train a model"):  # fmt: skip
+    with pytest.raises(ValueError, match=r"^two.gen, population 2: the model was fitted for "
+                       r"samples of 12 individuals, not 9: fit a model"):  # fmt: skip
         neuralne.estimate_ne(path, model=model, cores=1)
     path = written(path, 60, (12, 12), 30, generations=(0, 2)).path
     with pytest.raises(ValueError, match=r"of 12 individuals, not 12 and 12; 40 variable loci, "
@@ -312,7 +312,7 @@ def test_a_model_for_other_sampling_times_is_refused(tmp_path, options):
     path = written(tmp_path / "a", 60, (8, 8), 20, generations=(0, 2)).path
     (model,) = neuralne.train_ne_model(path, generations=(0, 2), training=options, prior=(10, 500),
                                        min_sample_size=5, cache_dir=tmp_path, cores=1)  # fmt: skip
-    with pytest.raises(ValueError, match="samples 2 generations apart, not 3: train"):
+    with pytest.raises(ValueError, match="samples 2 generations apart, not 3: fit"):
         neuralne.estimate_ne(path, generations=(1, 4), model=model, cores=1)
     with pytest.raises(ValueError, match=r"of 8 and 8 individuals, or down to 5, not 8[;:]"):
         neuralne.estimate_ne(path, model=model, cores=1)
@@ -325,7 +325,7 @@ def test_a_model_for_a_range_of_sample_sizes_takes_smaller_samples(tmp_path, opt
     fewer = written(tmp_path / "b", 60, 6, 20).path
     assert neuralne.estimate_ne(fewer, model=model, cores=1)[0].model.directory == model.directory
     too_few = written(tmp_path / "c", 60, 4, 20).path
-    with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: train"):
+    with pytest.raises(ValueError, match=r"of 8 individuals, or down to 5, not 4: fit"):
         neuralne.estimate_ne(too_few, model=model, cores=1)
 
 
@@ -420,7 +420,7 @@ def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
         return api.find_model(asked["cache_dir"], request)
 
     for linkage in ("unlinked", 3, (2, 5)):
-        with pytest.raises(ValueError, match=r"^a.gen: the model was trained on a linkage map: "):
+        with pytest.raises(ValueError, match=r"^a.gen: the model was fitted on a linkage map: "):
             neuralne.estimate_ne(data.path, model=estimate.model, linkage=linkage, cores=1)
     other = tmp_path / "map.csv"
     text = file.read_text()
@@ -430,7 +430,7 @@ def test_a_model_trained_on_a_map_is_used_only_with_that_map(mapped, tmp_path):
     for changed in (moved, text.replace(",Z,", ",Y,"), without):
         assert changed != text
         other.write_text(changed)
-        with pytest.raises(ValueError, match="was trained on another linkage map than"):
+        with pytest.raises(ValueError, match="was fitted on another linkage map than"):
             neuralne.estimate_ne(data.path, model=estimate.model, linkage=other, cores=1)
         assert kept_for(other) is None
     assert kept_for(file).directory == estimate.model.directory
@@ -921,7 +921,7 @@ def test_simulated_snps(simulated):
     counts = to_counts(read_genepop(simulated.path))[0]
     assert counts.shape == (12, 40)
     assert 0 < (counts < 0).mean() < 0.06
-    assert simulated.ne == 100
+    assert simulated.target_ne == 100
     assert 60 < simulated.realized_ne < 160
     assert simulated.realized_ne != 100
     np.testing.assert_array_equal(read_genepop(simulated.path).populations[0],
@@ -955,7 +955,7 @@ def test_an_odd_population_size_is_rounded_up():
     """Regression: 101 was simulated as 100, and 103 as 104."""
     for ne in (101, 103):
         odd, even = (neuralne.simulate_pop(n, 5, 10, seed=1) for n in (ne, ne + 1))
-        assert (odd.ne, odd.realized_ne) == (ne, even.realized_ne)
+        assert (odd.target_ne, odd.realized_ne) == (ne, even.realized_ne)
         np.testing.assert_array_equal(odd.genotypes[0], even.genotypes[0])
 
 

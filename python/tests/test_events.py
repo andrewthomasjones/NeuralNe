@@ -155,8 +155,17 @@ def test_a_reused_model_that_was_cut_short_warns_again(tmp_path, quick):
     assert "reached max_time before its loss levelled off" in warning.message
 
 
+def test_the_slow_simulation_warning_uses_fitting_words(tmp_path, quick, monkeypatch):
+    monkeypatch.setattr("neuralne.train.fit.SINGLE_CORE_BOUND", -1.0)
+    path = written(tmp_path / "a.gen", 80, 8, 20).path
+    _, found = caught(neuralne.train_ne_model, path, training=quick, cache_dir=tmp_path, cores=1)
+    (warning,) = [w for w in found if w.code == "slow_simulation"]
+    assert "fitting an NPE model waited for simulations" in warning.message
+    assert "more cores" in warning.message
+
+
 def test_warnings_as_errors_do_not_lose_the_model(tmp_path, quick, monkeypatch):
-    monkeypatch.setattr("neuralne.train.fit.SIMULATION_BOUND", -1.0)  # always "slow"
+    monkeypatch.setattr("neuralne.train.fit.SINGLE_CORE_BOUND", -1.0)  # always "slow"
     path = written(tmp_path / "a.gen", 80, 8, 20).path
     with warnings.catch_warnings(), pytest.raises(neuralne.NeWarning):
         warnings.simplefilter("error", neuralne.NeWarning)

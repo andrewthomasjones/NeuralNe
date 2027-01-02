@@ -4,6 +4,7 @@
 new_ne_estimates <- function(value, call) {
   result <- list(
     estimates = bind(value, one_estimate),
+    outside_prior = bind(value, one_outside),
     posteriors = bind(value, one_posterior),
     mixtures = bind(value, one_mixture),
     files = bind(value, estimate_files),
@@ -44,10 +45,13 @@ one_estimate <- function(each) {
     out[[paste0("lower_", level)]] <- as_numbers(interval$lower)
     out[[paste0("upper_", level)]] <- as_numbers(interval$upper)
   }
-  beyond <- as_numbers(each$outside_prior)
-  out$below_prior <- beyond[1L]
-  out$above_prior <- beyond[2L]
   return(out)
+}
+
+# The shares of each posterior below and above the prior's limits.
+one_outside <- function(each) {
+  beyond <- as_numbers(each$outside_prior)
+  return(data.frame(below_prior = beyond[1L], above_prior = beyond[2L]))
 }
 
 one_posterior <- function(each) {
@@ -127,8 +131,8 @@ NULL
 #' @export
 print.ne_estimates <- function(x, digits = 3L, ...) {
   found <- x$estimates
-  beyond <- visibly_outside_prior(found)
-  shown <- found[setdiff(names(found), c("population", "below_prior", "above_prior"))] # `dataset` says which
+  beyond <- visibly_outside_prior(x$outside_prior)
+  shown <- found[setdiff(names(found), "population")] # `dataset` says which
   numbers <- vapply(shown, is.double, logical(1L))
   shown[numbers] <- lapply(shown[numbers], function(value) {
     return(format(signif(value, digits), big.mark = ",", scientific = FALSE))

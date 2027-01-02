@@ -2,7 +2,7 @@
 % Please edit documentation in R/train.R
 \name{load_ne_model}
 \alias{load_ne_model}
-\title{Load a trained model from its folder}
+\title{Load a fitted model from its folder}
 \usage{
 load_ne_model(directory)
 }
@@ -16,7 +16,7 @@ always marked as \code{reused}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-\code{load_ne_model()} gives a model trained earlier, to look at with
+\code{load_ne_model()} gives a model fitted earlier, to look at with
 \code{\link[=diagnostics]{diagnostics()}} or \code{plot()}, or to use again as the \code{model} of
 \code{\link[=estimate_ne]{estimate_ne()}}.
 }

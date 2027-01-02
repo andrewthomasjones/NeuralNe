@@ -1,8 +1,8 @@
 ---
-title: "Checking the data and the training"
+title: "Checking the data and the fitting"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Checking the data and the training}
+  %\VignetteIndexEntry{Checking the data and the fitting}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -13,6 +13,6 @@ vignette: >
 
 *To be written.*
 
-## Check the training
+## Check the fitting
 
 *To be written.*

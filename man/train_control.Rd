@@ -2,7 +2,7 @@
 % Please edit documentation in R/estimate.R
 \name{train_control}
 \alias{train_control}
-\title{Options for training a model}
+\title{Options for fitting an NPE model}
 \usage{
 train_control(
   network = "default",
@@ -26,19 +26,19 @@ train_control(
 
 \item{learning_rate}{Starting learning rate.}
 
-\item{lr_cuts}{Times the learning rate is cut before a plateau ends training.}
+\item{lr_cuts}{Times the learning rate is cut before a plateau ends fitting.}
 
 \item{lr_factor}{What each cut multiplies the learning rate by.}
 
 \item{patience}{Checks without improvement before a cut, or before stopping.}
 
-\item{eval_every}{Training steps between checks on the validation data.}
+\item{eval_every}{Fitting steps between checks on the validation data.}
 
-\item{max_steps}{Most training steps, or \code{NULL} for no limit but time.}
+\item{max_steps}{Most fitting steps, or \code{NULL} for no limit but time.}
 
 \item{grad_clip}{Largest gradient norm, or \code{NULL} for no limit.}
 
-\item{batch_size}{Simulated datasets per training step.}
+\item{batch_size}{Simulated datasets per fitting step.}
 
 \item{n_validation}{Simulated datasets that decide when to stop.}
 
@@ -52,7 +52,7 @@ it is: \code{"flip"}, \code{"permute"}, both or none.}
 Apple's).}
 
 \item{resume}{Continue an interrupted run that had the same settings? If
-\code{FALSE}, training starts afresh, and nothing is kept to continue it from if
+\code{FALSE}, fitting starts afresh, and nothing is kept to continue it from if
 it is interrupted.}
 }
 \value{
@@ -61,7 +61,7 @@ are used.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-How the network is trained, for the \code{training} argument of \code{\link[=estimate_ne]{estimate_ne()}}
+How the network is fitted, for the \code{training} argument of \code{\link[=estimate_ne]{estimate_ne()}}
 and \code{\link[=train_ne_model]{train_ne_model()}}.
 The defaults suit most data.
 }

@@ -21,31 +21,31 @@ ne_cache_clear(
 \code{\link[=ne_cache_dir]{ne_cache_dir()}}.}
 
 \item{what}{What to delete: any of \code{"models"}, \code{"simulations"} and
-\code{"checkpoints"} (unfinished training).}
+\code{"checkpoints"} (unfinished fitting).}
 }
 \value{
 \code{ne_cache_models()} returns a data frame with a row for each model,
-oldest first: its \code{directory}, when it was \code{created} (in UTC), what it was trained
-for, the \code{stop_reason} of its training, and its size in \code{bytes}. A setting
+oldest first: its \code{directory}, when it was \code{created} (in UTC), what it was fitted
+for, the \code{stop_reason} of its fitting, and its size in \code{bytes}. A setting
 with several values, such as \code{sample_sizes}, is text with commas between
 them. \code{ne_cache_size()} returns the bytes used by each kind, a named
 vector. \code{ne_cache_clear()} returns the bytes freed, invisibly.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-Trained models are kept until you delete them. Simulations and the state of
-unfinished training only save time if a run is repeated, so they are kept
+Fitted models are kept until you delete them. Simulations and the state of
+unfinished fitting only save time if a run is repeated, so they are kept
 for 30 days after they were last written. So is everything, models too, that
 was left by a version of NeuralNe whose files this one can't use. What is
 older is deleted whenever \code{\link[=estimate_ne]{estimate_ne()}} or \code{\link[=train_ne_model]{train_ne_model()}} looks for a
 model.
 }
 \details{
-\code{ne_cache_models()} lists the trained models. Those made by a version of
+\code{ne_cache_models()} lists the fitted models. Those made by a version of
 NeuralNe whose simulations or networks differ are left out, as they are not
 used again. \code{ne_cache_size()} gives the disk space used, theirs included.
 \code{ne_cache_clear()} deletes, without asking. Other files in the folder are
-left alone. Don't use it while a model is being trained.
+left alone. Don't use it while a model is being fitted.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}

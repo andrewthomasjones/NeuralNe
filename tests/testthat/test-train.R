@@ -30,7 +30,7 @@ test_that("a model prints as a few lines", {
   ))
   expect_snapshot(print(model))
   model$kept_step <- 100L
-  expect_output(print(model), "146 steps, ended by max_time; kept the network of step 100\n", fixed = TRUE)
+  expect_output(print(model), "146 steps; stopped at the time limit; kept the network of step 100\n", fixed = TRUE)
   model$settings$generations <- NULL
   expect_no_match(capture.output(print(model)), "generations")
 })

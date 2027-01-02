@@ -2,7 +2,7 @@
 % Please edit documentation in R/summary.R
 \name{diagnostics}
 \alias{diagnostics}
-\title{How well models were trained}
+\title{How well models were fitted}
 \usage{
 diagnostics(x)
 }
@@ -15,9 +15,10 @@ A data frame with a row for each model:
 \itemize{
 \item \code{dataset}, \code{population}: the estimate it was used for, if \code{x} is a result
 of \code{estimate_ne()}
-\item \code{stop_reason}: \code{"plateau"} (it no longer improved), \code{"max_time"} or
-\code{"max_steps"}. If it is not \code{"plateau"}, longer training may help.
-\item \code{steps}, \code{minutes}: how long it trained
+\item \code{stop_reason}: how fitting ended, in words: \code{"stopped improving"},
+\code{"time limit"} or \code{"step limit"}. If it did not stop by itself, fitting
+longer may help.
+\item \code{steps}, \code{minutes}: how long fitting took
 \item \code{kept_step}: the step whose network was kept, the best on the validation
 data. \code{NA} with version 0.1.0a1 of the Python package, which doesn't say.
 \item \code{lowest_loss}: the lowest \code{exp(loss)} on the validation data
@@ -37,8 +38,8 @@ for a sound model.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-Shows how the training of a model ended, and how accurate it is on simulated
-data that it never trained on. This says how good the model is for data like
+Shows how the fitting of a model ended, and how accurate it is on simulated
+data that it was not fitted on. This says how good the model is for data like
 its simulations. Whether yours are like them is for \code{\link[=check_data]{check_data()}}.
 }
 \details{
@@ -53,5 +54,5 @@ diagnostics(result)
 plot(result$models[[1]])
 }
 \seealso{
-\link[=plot.ne_model]{plot()} of a model for its course of training.
+\link[=plot.ne_model]{plot()} of a model for its course of fitting.
 }

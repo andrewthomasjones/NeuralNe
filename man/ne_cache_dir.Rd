@@ -11,8 +11,8 @@ A length-one character vector: the path of the cache directory.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-Trained models, simulation pools and training checkpoints are kept in one
-per-user cache directory so that a model trained once can be reused.
+Fitted models, simulation pools and fitting checkpoints are kept in one
+per-user cache directory so that a model fitted once can be reused.
 \code{ne_cache_dir()} reports where that directory is. It does not create it.
 }
 \details{

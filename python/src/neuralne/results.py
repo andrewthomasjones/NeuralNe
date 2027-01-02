@@ -1,4 +1,4 @@
-"""What the public functions return: estimates, trained models and simulated data."""
+"""What the public functions return: estimates, fitted models and simulated data."""
 
 import json
 import math
@@ -49,7 +49,7 @@ HISTORY = {
 # FIXME_AI
 @dataclass(frozen=True)
 class NeModel:
-    """A trained model on disk.
+    """A fitted model on disk.
 
     **AI-written draft, awaiting review.**
 
@@ -57,7 +57,7 @@ class NeModel:
         directory: Folder holding the model.
         meta: The model's full record. What it holds can change from version to version: use
             `settings` and the other properties where they will do.
-        reused: Whether it was already trained, rather than trained by this call.
+        reused: Whether it was already fitted, rather than fitted by this call.
     """
 
     directory: Path
@@ -87,7 +87,7 @@ class NeModel:
 
         Args:
             directory: Folder holding the model.
-            reused: Whether it was already trained.
+            reused: Whether it was already fitted.
 
         Returns:
             The model.
@@ -99,21 +99,21 @@ class NeModel:
         directory = as_path("directory", directory)
         record = directory / "meta.json"
         if not record.is_file():
-            raise FileNotFoundError(f"there is no trained model in {directory}")
+            raise FileNotFoundError(f"there is no fitted model in {directory}")
         try:
             meta = json.loads(record.read_text())
         except ValueError as error:
-            raise ValueError(f"the model in {directory} is damaged: train it again "
+            raise ValueError(f"the model in {directory} is damaged: fit it again "
                              f"({error})") from error  # fmt: skip
         return cls(directory, meta, reused)
 
     @property
     def settings(self) -> dict[str, Any]:
-        """What the model was trained for, under the names `estimate_ne` gives its arguments.
+        """What the model was fitted for, under the names `estimate_ne` gives its arguments.
 
         `generations` counts from the first sample. For a model of one sample it is empty and
-        `sampling` is None. `missing_rate` is None if a range was trained over. `linkage` is "map"
-        if the model was trained on the data's own map. Also here:
+        `sampling` is None. `missing_rate` is None if a range was fitted over. `linkage` is "map"
+        if the model was fitted on the data's own map. Also here:
         `sample_sizes`, `n_loci`, `network`, `created` and `neuralne_version`.
         """
         meta = self.meta
@@ -151,12 +151,12 @@ class NeModel:
 
     @property
     def prior(self) -> tuple[float, float]:
-        """Smallest and largest Ne the model was trained on."""
+        """Smallest and largest Ne the model was fitted on."""
         return self.meta["prior"]["low"], self.meta["prior"]["high"]
 
     @property
     def calibration(self) -> dict[str, float]:
-        """Accuracy and interval coverage on simulated data the model never trained on.
+        """Accuracy and interval coverage on simulated data the model was not fitted on.
 
         - `datasets`: how many were simulated for this
         - `rmse`, `bias`: of the estimate, on the scale of log10 Ne
@@ -178,7 +178,7 @@ class NeModel:
 
     @property
     def history(self) -> dict[str, list[float]]:
-        """The course of training: one value for each check on the validation data.
+        """The course of fitting: one value for each check on the validation data.
 
         `step`; `elapsed`, in seconds; `loss`, on the validation data, and `training_loss` (lower is
         better); and `learning_rate`.
@@ -187,16 +187,16 @@ class NeModel:
 
     @property
     def kept_step(self) -> int:
-        """The training step whose network was kept: the best on the validation data.
+        """The fitting step whose network was kept: the best on the validation data.
 
         A later one must be better by more than 0.001 to replace it, except at a check made because
-        training stopped between two others. So this may not have the lowest loss in `history`.
+        fitting stopped between two others. So this may not have the lowest loss in `history`.
         """
         return self.meta["result"]["best_step"]
 
     @property
     def stop_reason(self) -> str:
-        """Why training stopped: "plateau" (it no longer improved), "max_time" or "max_steps"."""
+        """Why fitting stopped: "plateau" (it no longer improved), "max_time" or "max_steps"."""
         reason = self.meta["result"]["stop_reason"]
         return "max_time" if reason == "max_seconds" else reason
 
@@ -446,12 +446,12 @@ class SimulatedPop(PopSamples):
     Has what `PopSamples` has, and:
 
     Attributes:
-        ne: The population size asked for, before any rounding.
+        target_ne: The population size asked for, before any rounding.
         realized_ne: The Ne of the pedigree that was simulated, which varies by chance around
-            `ne` and is what a method should recover.
+            `target_ne` and is what a method should recover.
     """
 
-    ne: float
+    target_ne: float
     realized_ne: float
 
     def __repr__(self) -> str:

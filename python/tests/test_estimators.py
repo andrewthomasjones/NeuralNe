@@ -983,3 +983,18 @@ def test_suggest_cap_points_to_idle_cores_before_the_cap(caplog):
         caplog.clear()
         suggest_cap(0.9, capped=False, budget=CoreBudget(4, 4), cores=8)
         assert "--sim-workers" not in caplog.text and "Next time, --max-simulations" in caplog.text
+
+
+def test_suggest_cap_warns_on_one_core_at_a_lower_share(caplog):
+    """One core runs simulations and training one after another, so a lower share still counts."""
+    from neuralne.train.fit import SIMULATION_BOUND, suggest_cap
+    from neuralne.train.loop import CoreBudget
+
+    with caplog.at_level("WARNING"):
+        assert suggest_cap(0.3, capped=False, budget=CoreBudget(0, 1), cores=1)
+        assert "more cores" in caplog.text and "cores: 1" in caplog.text
+        assert "--sim-workers" not in caplog.text and "--max-simulations" not in caplog.text
+        caplog.clear()
+        assert not suggest_cap(0.1, capped=False, budget=CoreBudget(0, 1), cores=1)
+        assert not suggest_cap(0.3, capped=True, budget=CoreBudget(0, 1), cores=1)
+    assert SIMULATION_BOUND > 0.3

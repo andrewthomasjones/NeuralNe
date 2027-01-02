@@ -1,4 +1,4 @@
-"""Prior over Ne for training simulations."""
+"""Prior over Ne for fitting simulations."""
 
 import math
 from dataclasses import dataclass

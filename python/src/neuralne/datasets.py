@@ -46,7 +46,7 @@ class Dataset:
         label: What the estimate is of, for messages and results.
         data: One population block per sample, in time order.
         generations: When each sample was taken (empty for one sample).
-        maf: Minor-allele frequency filter the model trains with and the data are held to.
+        maf: Minor-allele frequency filter the model is fitted with and the data are held to.
         dropped: Per sample, the names of individuals left out for missing genotypes.
         missing_cutoff: The missing fraction above which they were.
         files: The files the data came from.

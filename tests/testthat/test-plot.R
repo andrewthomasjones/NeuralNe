@@ -9,6 +9,9 @@ test_that("the curve is the density of Ne over the whole posterior", {
   expect_equal(shape$ne, 10.0^at, tolerance = 1e-12)
   density <- 0.25 * dnorm(at, 2.0, 0.25) + 0.75 * dnorm(at, 2.5, 0.125)
   expect_equal(shape$density, density / 10.0^at, tolerance = 1e-12)
+  # Interval ends are on the grid, so the shaded part ends where the interval does.
+  with_ends <- posterior_curve(mixture, points = 5L, ends = c(80.0, 300.0))
+  expect_true(all(c(80.0, 300.0) %in% with_ends$ne))
 })
 
 test_that("each estimate is drawn with its name, its median and its intervals", {
@@ -28,7 +31,11 @@ test_that("each estimate is drawn with its name, its median and its intervals", 
   expect_identical(axis$labels, c("c.gen, population 2", "a.gen, b.gen"))
   expect_s3_class(axis$secondary.axis, "waiver") # no numbers on the right
   expect_identical(drawn$labels$title, "Effective population size")
-  expect_match(drawn$labels$subtitle, "99.5% credible interval", fixed = TRUE)
+  expect_match(
+    drawn$labels$subtitle, "Posterior distribution, with its median and 99.5% credible interval", fixed = TRUE
+  )
+  expect_identical(as.integer(points$shape), rep(18L, 2L)) # a plain diamond
+  expect_identical(unique(as.character(points$colour)), colours[["main"]])
   x_axis <- drawn$scales$get_scales("x")
   expect_identical(x_axis$trans$name, "identity") # not logged
 })
@@ -50,37 +57,66 @@ test_that("curves follow the whole posterior, beyond the prior, and are darker i
   expect_gt(of(whole, first)[2L], 500.0)
   expect_lt(of(whole, second)[1L], 20.0)
   expect_gt(of(whole, second)[2L], 500.0)
-  limits <- drawn$scales$get_scales("x")$limits
+  limits <- ggplot2::ggplot_build(drawn)$layout$panel_params[[1L]]$x.range
   expect_lte(limits[1L], min(of(whole, first)[1L], 20.0))
   expect_gte(limits[2L], max(of(whole, first)[2L], 500.0))
   expect_equal(max(whole$ymax[whole$group == second]), 1.7, tolerance = 1e-12)
-  expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 0.02)
+  expect_equal(of(dark, second), c(50.0, 120.0), tolerance = 1e-10)
+  expect_equal(of(dark, first), c(12.74, 1431.2), tolerance = 1e-10)
 })
 
 test_that("a curve is drawn even when the whole posterior is outside the prior", {
   result <- estimates()
   result$mixtures$mean <- 4.0
   result$mixtures$sd <- 0.1 # every curve is above the prior's upper limit of 2000
+  result$estimates$lower_99.5 <- 5000.0
+  result$estimates$upper_99.5 <- 90000.0
   drawn <- plot(result)
   whole <- ggplot2::layer_data(drawn, 1L)
   expect_length(drawn$layers, 5L)
   expect_gt(nrow(whole), 0L)
   expect_gt(min(whole$x), 2000.0)
-  limits <- drawn$scales$get_scales("x")$limits
+  limits <- ggplot2::ggplot_build(drawn)$layout$panel_params[[1L]]$x.range
   expect_gte(limits[2L], max(whole$x))
   expect_no_warning(ggplot2::ggplotGrob(drawn))
 })
 
-test_that("the x axis covers the estimates and intervals beyond the curves and priors", {
+test_that("the x axis covers the estimates and intervals beyond the curves", {
   result <- estimates()
   result$mixtures$mean <- 2.0
-  result$mixtures$sd <- 0.1 # curves from 25 to 400, inside the prior of 10 to 2000
+  result$mixtures$sd <- 0.1 # curves from 25 to 400
   result$estimates$estimate[2L] <- 5.0
   result$estimates$upper_99.5[1L] <- 50000.0
   drawn <- plot(result)
-  limits <- drawn$scales$get_scales("x")$limits
-  expect_equal(limits, c(5.0, 50000.0), tolerance = 1e-12)
+  limits <- ggplot2::ggplot_build(drawn)$layout$panel_params[[1L]]$x.range
+  expect_lte(limits[1L], 5.0)
+  expect_gte(limits[2L], 50000.0)
   expect_no_warning(ggplot2::ggplotGrob(drawn))
+})
+
+test_that("the shaded interval keeps its ends when they fall in a flat tail", {
+  result <- estimates()
+  mixture <- data.frame(weight = c(0.9, 0.1), mean = c(2.0, 2.5), sd = c(0.08, 0.3))
+  result$mixtures <- do.call(rbind, lapply(1L:2L, function(i) {
+    return(data.frame(dataset = result$estimates$dataset[i], population = result$estimates$population[i], mixture))
+  }))
+  result$estimates$lower_99.5 <- 58.8
+  result$estimates$upper_99.5 <- 1224.6
+  drawn <- plot(result)
+  dark <- ggplot2::layer_data(drawn, 2L)
+  of <- function(table, row) range(table$x[table$group == row])
+  first <- unique(dark$group[dark$ymin == 2.0])
+  expect_equal(of(dark, first), c(58.8, 1224.6), tolerance = 1e-10)
+})
+
+test_that("the x axis uses the drawn data, not the prior", {
+  result <- estimates()
+  result$models[[1L]]$settings$prior <- c(1.0, 100000.0)
+  result$models[[2L]]$settings$prior <- c(1.0, 100000.0)
+  drawn <- plot(result)
+  limits <- ggplot2::ggplot_build(drawn)$layout$panel_params[[1L]]$x.range
+  expect_lt(limits[2L], 10000.0)
+  expect_lt(diff(limits), 10000.0) # not stretched to the prior's 1 to 100,000
 })
 
 test_that("a model's losses are drawn as the progress shows them", {
@@ -89,7 +125,7 @@ test_that("a model's losses are drawn as the progress shows them", {
   drawn <- plot(model)
   expect_equal(drawn$data$loss, exp(c(1.5, 1.25, 1.0)), tolerance = 1e-12)
   expect_identical(drawn$data$step, c(10.0, 20.0, 20.0))
-  expect_identical(as.character(drawn$data$kind), c("Validation data", "Validation data", "Training data"))
+  expect_identical(as.character(drawn$data$kind), c("Validation data", "Validation data", "Fitting data"))
   expect_no_warning(ggplot2::ggplot_build(drawn))
   model$history$loss <- NaN
   expect_error(plot(model), "no record", class = "NeuralNe_error_invalid_input")

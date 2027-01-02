@@ -1,4 +1,4 @@
-"""Reusing trained models: what each was asked for, and which suits the data at hand."""
+"""Reusing fitted models: what each was asked for, and which suits the data at hand."""
 
 import contextlib
 import json
@@ -42,8 +42,8 @@ def describe_request(
 
     Args:
         plan: The model.
-        options: Training options.
-        max_time: Longest training time in seconds, or None.
+        options: Fitting options.
+        max_time: Longest fitting time in seconds, or None.
         seed: The run's seed.
 
     Returns:
@@ -74,7 +74,7 @@ def save_request(home: Path, request: dict[str, Any]) -> None:
 
 
 def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
-    """The trained model that suits a request best, if one does.
+    """The fitted model that suits a request best, if one does.
 
     Args:
         root: The cache folder.
@@ -119,14 +119,14 @@ def find_model(root: Path, request: dict[str, Any]) -> NeModel | None:
 
 
 def differences(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, Any]) -> list[str]:
-    """What stops a trained model from doing for a request.
+    """What stops a fitted model from doing for a request.
 
     All that shapes the model must be the same, except where a model is known to work over a
-    range: sample sizes (if it was trained over a range of them) and the rate of missing genotypes.
+    range: sample sizes (if it was fitted over a range of them) and the rate of missing genotypes.
 
     Args:
-        kept: What the trained model was asked for.
-        meta: The trained model's own record.
+        kept: What the fitted model was asked for.
+        meta: The fitted model's own record.
         wanted: What is asked for now.
 
     Returns:
@@ -140,7 +140,7 @@ def differences(kept: dict[str, Any], meta: dict[str, Any], wanted: dict[str, An
     if not _covers_missing(kept["plan"]["simulator"], wanted["plan"]["simulator"]):
         out.append("missing rate")
     if not _trained_enough(meta, wanted):
-        out.append("training budget")
+        out.append("fitting budget")
     return list(dict.fromkeys(out))  # each once, in order
 
 
@@ -201,7 +201,7 @@ def _covers_sizes(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
     """Whether a model takes these sample sizes, over at least the range asked for.
 
     Args:
-        kept: The trained model's plan.
+        kept: The fitted model's plan.
         wanted: The plan asked for.
 
     Returns:
@@ -214,10 +214,10 @@ def _covers_sizes(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
 
 
 def _covers_missing(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a model was trained for this rate, or range of rates, of missing genotypes.
+    """Whether a model was fitted for this rate, or range of rates, of missing genotypes.
 
     Args:
-        kept: The trained model's simulator settings.
+        kept: The fitted model's simulator settings.
         wanted: The simulator settings asked for.
 
     Returns:
@@ -235,13 +235,13 @@ def _covers_missing(kept: dict[str, Any], wanted: dict[str, Any]) -> bool:
 
 
 def _trained_enough(meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
-    """Whether a model's training finished, or had at least the budget now allowed.
+    """Whether a model's fitting finished, or had at least the budget now allowed.
 
     The budget is read from the model's own record, not from `request.json`, which can be older
-    than the model if training it again was interrupted.
+    than the model if fitting it again was interrupted.
 
     Args:
-        meta: The trained model's own record.
+        meta: The fitted model's own record.
         wanted: What is asked for now.
 
     Returns:
@@ -256,7 +256,7 @@ def _trained_enough(meta: dict[str, Any], wanted: dict[str, Any]) -> bool:
 
 
 def load_network(directory: str | Path) -> TrainedModel:
-    """Load a trained network, saying plainly if its files are damaged.
+    """Load a fitted network, saying plainly if its files are damaged.
 
     Args:
         directory: The model's folder.
@@ -277,9 +277,9 @@ def load_network(directory: str | Path) -> TrainedModel:
         if ran_out_of_memory(error):
             raise
         why = str(error).split("\n")[0] or type(error).__name__
-        message = f"the model in {directory} is damaged: train it again ({why})"
+        message = f"the model in {directory} is damaged: fit it again ({why})"
         raise ValueError(message) from error
     if model.meta.get("compatibility") != COMPATIBILITY:
         raise ValueError(f"the model in {directory} was made by a version of this package whose "
-                         "simulations or networks differ: train it again")  # fmt: skip
+                         "simulations or networks differ: fit it again")  # fmt: skip
     return model

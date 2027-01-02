@@ -61,8 +61,8 @@ most of all when they are only one to three generations apart.}
 \item{missing_cutoff}{Leave out individuals missing more than this fraction
 of their loci.}
 
-\item{missing_range}{Lowest and highest rate of missing genotypes to train
-over. By default the model is trained at the data's own rate.}
+\item{missing_range}{Lowest and highest rate of missing genotypes to fit
+over. By default the model is fitted at the data's own rate.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, the lowest and
 highest number it may be, or the path of a linkage map: a comma- or
@@ -77,17 +77,17 @@ which loci share a chromosome counts, and each chromosome is taken to be
 default 0.05 for SNPs, and no filter for microsatellites.}
 
 \item{min_sample_size}{Smallest sample size that the model should also cover,
-or \code{"exact"} to train for the data's own sizes only.}
+or \code{"exact"} to fit for the data's own sizes only.}
 
-\item{max_sims}{Most datasets to simulate for training, \code{NULL} for no limit,
+\item{max_sims}{Most datasets to simulate for fitting, \code{NULL} for no limit,
 or \code{"auto"}.}
 
 \item{founders}{Allele frequencies of the simulated founders:
 \code{"independent"}, or \code{"coalescent"} for linked loci. Chosen to suit
 \code{linkage} by default.}
 
-\item{max_time}{Longest training time for each population, in seconds, or
-\code{NULL} for no limit. Some datasets are simulated before training starts,
+\item{max_time}{Longest fitting time for each population, in seconds, or
+\code{NULL} for no limit. Some datasets are simulated before fitting starts,
 which takes extra time: most for microsatellites and linked loci, unless
 \code{max_sims} is a number.}
 
@@ -97,22 +97,22 @@ which takes extra time: most for microsatellites and linked loci, unless
 2147483647. R's own random numbers are neither used nor changed. 1000003
 and 1000033 are kept for testing models, and refused.}
 
-\item{training}{Other training options, from \code{\link[=train_control]{train_control()}}.}
+\item{training}{Other fitting options, from \code{\link[=train_control]{train_control()}}.}
 
-\item{cache}{Use a model already trained with these settings, if one suits
-the data? \code{FALSE} trains again.}
+\item{cache}{Use a model already fitted with these settings, if one suits
+the data? \code{FALSE} fits again.}
 
 \item{cache_dir}{Folder for models and simulations: by default
 \code{\link[=ne_cache_dir]{ne_cache_dir()}}.}
 
-\item{model}{Trained models to use in place of training: those of
+\item{model}{Fitted models to use in place of fitting: those of
 \code{\link[=train_ne_model]{train_ne_model()}}, the \code{models} of an earlier result, or the folders they
 are in. Give one for everything, or one for each estimate. Settings that
-describe training are then checked, but not used, except that a model
-trained on a linkage map needs the same map as \code{linkage}.}
+describe fitting are then checked, but not used, except that a model
+fitted on a linkage map needs the same map as \code{linkage}.}
 
 \item{check}{Compare the data with simulations too, as \code{\link[=check_data]{check_data()}} does,
-before any training? It takes from a second to a few minutes, more with
+before any fitting? It takes from a second to a few minutes, more with
 more loci. If \code{model} is given, the simulations have that model's settings.}
 
 \item{verbose}{Show progress?}
@@ -122,10 +122,11 @@ A list of class \code{ne_estimates}, with one estimate for each population
 or, if \code{generations} is given, one in all:
 \itemize{
 \item \code{estimates}: a data frame with a row for each: the \code{dataset} and
-\code{population}; \code{estimate}, the posterior median of Ne; the ends of each
-credible interval, such as \code{lower_95} and \code{upper_95}; and \code{below_prior}
-and \code{above_prior}, the shares of the posterior below and above the
-prior's limits.
+\code{population}; \code{estimate}, the posterior median of Ne; and the ends of
+each credible interval, such as \code{lower_95} and \code{upper_95}.
+\item \code{outside_prior}: a data frame with a row for each estimate: the
+\code{dataset} and \code{population}, and \code{below_prior} and \code{above_prior}, the
+shares of the posterior below and above the prior's limits.
 \item \code{posteriors}: a data frame of the posterior of Ne in steps of half a
 percent, with columns \code{dataset}, \code{population}, \code{probability} and \code{ne}.
 \item \code{mixtures}: a data frame of the posterior as the network gives it, for
@@ -140,8 +141,8 @@ estimate together, and the \code{missing_cutoff} the one that was applied.
 Else \code{NULL}.
 \item \code{dropped}: two data frames, the \code{individuals} and the \code{loci} left out.
 \item \code{models}: for each estimate, the model that made it: its \code{directory},
-whether it was \code{reused}, the \code{settings} it was trained for, its
-\code{calibration} on simulated data, the \code{history} of its training, and the
+whether it was \code{reused}, the \code{settings} it was fitted for, its
+\code{calibration} on simulated data, the \code{history} of its fitting, and the
 \code{stop_reason}. The network kept is the one with the best \code{loss} in the
 \code{history}, not the last one; differences of 0.001 or less may not count.
 \item \code{call}: the call.
@@ -150,15 +151,15 @@ whether it was \code{reused}, the \code{settings} it was trained for, its
 \description{
 \strong{AI-written draft, awaiting review.}
 \code{estimate_ne()} estimates effective population size (Ne) from genepop files.
-A model is trained on simulations that match the data's sample sizes, loci
-and missing genotypes, then gives a posterior for Ne. The posterior is not
-cut off at the limits of \code{prior}: a warning says when a visible part of it
-lies outside them, or when it has more than one peak.
+An NPE model is fitted on simulations that match the data's sample sizes,
+loci and missing genotypes, then gives a posterior for Ne. The posterior is
+not cut off at the limits of \code{prior}: a warning says when a visible part of
+it lies outside them, or when it has more than one peak.
 }
 \details{
-Training takes up to \code{max_time} for each population. The model is kept, and
-used again for data and settings that it suits. If a run is interrupted, the
-same call continues it.
+Fitting an NPE model takes up to \code{max_time} for each population. The model is
+kept, and used again for data and settings that it suits. If a run is
+interrupted, the same call continues it.
 
 The computing is done in 'Python': run \code{\link[=install_neuralne]{install_neuralne()}} once first.
 }
@@ -172,7 +173,7 @@ model <- system.file("extdata", "model", package = "NeuralNe")
 estimate_ne(file, model = model)
 
 \donttest{
-# As for data of your own: this trains a model, but far too short a time
+# As for data of your own: this fits a model, but far too short a time
 estimate_ne(file, max_time = 5, cores = 1, cache_dir = tempfile())
 }
 \dontshow{\}) # examplesIf}
@@ -180,5 +181,5 @@ estimate_ne(file, max_time = 5, cores = 1, cache_dir = tempfile())
 \seealso{
 \link[=summary.ne_estimates]{summary()} and
 \link[=plot.ne_estimates]{plot()} for the result, \code{\link[=diagnostics]{diagnostics()}} for how well
-its models were trained, and \code{\link[=train_control]{train_control()}} for more training options.
+its models were fitted, and \code{\link[=train_control]{train_control()}} for more fitting options.
 }

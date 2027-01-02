@@ -4,9 +4,9 @@
       invisible(estimate_ne(c("a.gen", "b.gen"), generations = c(0L, 4L)))
     Message
       i `sampling` is "unknown". If you know how the samples were taken, "I" or "II" is better: see `?NeuralNe::estimate_ne()`.
-      i 2 estimates, each with a model of its own, and up to 1 h to train it.
-      v c.gen, population 2: trained in 1 min 5 s (300 steps).
-      i a.gen, b.gen: used a model already trained.
+      i 2 estimates, each with a model of its own, and up to 1 h to fit it.
+      v c.gen, population 2: fitted an NPE model in 1 min 5 s (300 steps).
+      i a.gen, b.gen: used a model already fitted.
 
 # training options print one to a line
 

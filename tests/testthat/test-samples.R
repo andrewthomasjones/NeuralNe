@@ -91,13 +91,18 @@ test_that("genotypes whose names are out of step with the samples' are refused",
   )
 })
 
+test_that("an older Python's ne key still gives target_ne", {
+  older <- new_ne_samples(list(ne = 100L, realized_ne = 91.744, markers = "snps"))
+  expect_identical(c(older$target_ne, older$realized_ne), c(100.0, 91.744))
+})
+
 test_that("a simulation gives the size asked for and the realized one", {
   local_stand_in()
   made <- simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L))
   expect_null(made$genotypes)
   expect_null(made$path)
   expect_identical(made$generations, c(0L, 4L))
-  expect_identical(c(made$ne, made$realized_ne), c(100.0, 91.744))
+  expect_identical(c(made$target_ne, made$realized_ne), c(100.0, 91.744))
   sent <- request_of(simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L), missing_rate = 0.1))
   expect_setequal(names(sent), setdiff(names(formals(simulate_pop)), "verbose"))
   expect_identical(
@@ -138,6 +143,7 @@ test_that("the real Python package writes what it reads", {
     ne = 100L, sample_size = c(4L, 3L), n_loci = 5L, generations = c(0L, 2L), missing_rate = 0.3, seed = 3L
   )
   simulated <- do.call(simulate_pop, settings)
+  expect_identical(simulated$target_ne, 100.0)
   expect_true(anyNA(simulated$genotypes[[1L]]))
   expect_identical(basename(write_genepop(simulated, file)), basename(file))
   expect_identical(lapply(read_genepop(file)$genotypes, unname), lapply(simulated$genotypes, unname))
@@ -161,7 +167,7 @@ test_that("a simulation without its size, sample or loci is refused", {
 })
 
 test_that("a large size is written out", {
-  large <- new_ne_samples(list(ne = 100000L, realized_ne = 99999.96, markers = "snps"))
+  large <- new_ne_samples(list(target_ne = 100000L, realized_ne = 99999.96, markers = "snps"))
   expect_output(print(large), "Ne 100,000, realized as 100,000")
 })
 

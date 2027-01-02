@@ -42,6 +42,8 @@ MAP_FIELDS = ("map_chromosome", "map_position", "map_lengths")
 # cap is called simulation-bound and `--max-simulations` is suggested. Cheap designs (unlinked
 # SNPs) wait little; for the slow ones (linked loci, microsatellites) a capped pool is faster.
 SIMULATION_BOUND = 0.5
+# On one core simulations run one after another with training, so a smaller share still slows it.
+SINGLE_CORE_BOUND = 0.2
 SUGGESTED_CAP = 10_000
 
 
@@ -154,7 +156,8 @@ def suggest_cap(
     Returns:
         Whether the suggestion was logged.
     """
-    if capped or starvation <= SIMULATION_BOUND:
+    single = budget is not None and budget.sim_workers == 0 and budget.trainer_threads == 1
+    if capped or starvation <= (SINGLE_CORE_BOUND if single else SIMULATION_BOUND):
         return False
     split, first = "", ""
     if budget is not None:
@@ -162,6 +165,15 @@ def suggest_cap(
         spare = cores - budget.sim_workers - budget.trainer_threads
         split = (f" (simulator workers: {budget.sim_workers}, trainer threads: "
                  f"{budget.trainer_threads}, cores: {cores})")  # fmt: skip
+        if single:
+            logger.warning(
+                "Training waited for simulations %.0f%% of the time%s. Next time, more cores "
+                "would likely train faster: on one core simulations and training run one after "
+                "the other",
+                100 * starvation,
+                split,
+            )
+            return True
         if spare > 0:
             # More workers help only up to the idle cores (a few times faster at most), far
             # short of what a cap gives on slow designs, so the cap is still offered after.

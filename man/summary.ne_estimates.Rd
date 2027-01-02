@@ -21,6 +21,7 @@
 \value{
 \code{summary()} returns a data frame of class \code{summary.ne_estimates},
 with a row for each estimate. It has the columns of \code{object$estimates},
+the shares \code{below_prior} and \code{above_prior} from \code{object$outside_prior},
 and:
 \itemize{
 \item \code{individuals} and \code{generations}: for each sample, as text with commas

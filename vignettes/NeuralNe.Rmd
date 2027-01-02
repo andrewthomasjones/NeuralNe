@@ -25,6 +25,6 @@ vignette: >
 
 *To be written.*
 
-## Use a trained model again
+## Use a fitted model again
 
 *To be written.*
