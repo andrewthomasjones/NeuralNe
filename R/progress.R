@@ -59,12 +59,9 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
       }
     }
     if (identical(event$available, FALSE) || !is.null(event$differs)) {
-      # Sent once, before a model is trained: no model in the cache could be used.
-      said <- "no available trained models"
-      if (!is.null(event$differs)) {
-        said <- paste0(said, ". The closest differs in: ", event$differs)
-      }
-      cli::cli_inform(c(i = "{event$label}: {said}."))
+      # Sent once, before a model is fitted: no model in the cache could be used. Python logs
+      # what the closest one differs in; the user only needs to know a new model is fitted.
+      cli::cli_inform(c(i = "{event$label}: No available trained models. Fitting an NPE model..."))
     }
     stage <- paste(event$number, event$stage)
     if (event$stage == "trained" && !is.null(event$elapsed)) {
@@ -97,19 +94,20 @@ show_progress <- function(max_time, frame = parent.frame(), dynamic = cli::is_dy
 
 each_up_to <- function(max_time) {
   known <- is.numeric(max_time) && length(max_time) == 1L && is.finite(max_time)
-  return(if (known) paste(", and up to", as_duration(max_time), "to train it") else "")
+  return(if (known) paste(", and up to", as_duration(max_time), "to fit it") else "")
 }
 
 # The lines that stay on the screen.
 say_stage <- function(event, dynamic, show_loss = TRUE) {
   if (event$stage == "trained") {
     told <- paste0(
-      "{event$label}: trained in {as_duration(event$elapsed)} ({event$done} steps",
+      "{event$label}: fitted an NPE model in {as_duration(event$elapsed)} ({event$done} steps",
       "{which_kept(event$loss, show_loss)})."
     )
     cli::cli_inform(c(v = told))
   } else if (!dynamic) {
-    cli::cli_inform(c(i = "{event$label}: {event$stage}."))
+    stage_name <- if (event$stage == "training") "fitting an NPE model" else event$stage
+    cli::cli_inform(c(i = paste0(event$label, ": ", stage_name, ".")))
   }
   return(invisible(NULL))
 }
@@ -143,11 +141,17 @@ as_progress <- function(state, max_time) {
     ),
     trained = ", testing the model"
   )
-  doing <- if (event$stage %in% c("checking", "simulating")) event$stage else "training"
+  doing <- if (event$stage %in% c("checking", "simulating")) event$stage else "fitting an NPE model"
   if (event$stage == "simulating" && !is.null(event$data)) {
     doing <- paste("simulating", event$data, "data")
   }
-  return(paste0(doing, place, detail, ": ", event$label))
+  # The name is not needed during fitting, where the bar has the step; elsewhere it is shown.
+  where <- if (event$stage %in% c("training", "trained") || !nzchar(event$label)) {
+    ""
+  } else {
+    paste0(", file: ", event$label)
+  }
+  return(paste0(doing, place, detail, where))
 }
 
 # The loss as text. Python's is the mean of -log(density), often below 0, so it is shown without the log.

@@ -2,8 +2,8 @@
 #' Location of the NeuralNe cache
 #'
 #' **AI-written draft, awaiting review.**
-#' Trained models, simulation pools and training checkpoints are kept in one
-#' per-user cache directory so that a model trained once can be reused.
+#' Fitted models, simulation pools and fitting checkpoints are kept in one
+#' per-user cache directory so that a model fitted once can be reused.
 #' `ne_cache_dir()` reports where that directory is. It does not create it.
 #'
 #' The location follows [tools::R_user_dir()], so it can be moved by setting
@@ -21,26 +21,26 @@ ne_cache_dir <- function() {
 #' See and clear what NeuralNe keeps
 #'
 #' **AI-written draft, awaiting review.**
-#' Trained models are kept until you delete them. Simulations and the state of
-#' unfinished training only save time if a run is repeated, so they are kept
+#' Fitted models are kept until you delete them. Simulations and the state of
+#' unfinished fitting only save time if a run is repeated, so they are kept
 #' for 30 days after they were last written. So is everything, models too, that
 #' was left by a version of NeuralNe whose files this one can't use. What is
 #' older is deleted whenever [estimate_ne()] or [train_ne_model()] looks for a
 #' model.
 #'
-#' `ne_cache_models()` lists the trained models. Those made by a version of
+#' `ne_cache_models()` lists the fitted models. Those made by a version of
 #' NeuralNe whose simulations or networks differ are left out, as they are not
 #' used again. `ne_cache_size()` gives the disk space used, theirs included.
 #' `ne_cache_clear()` deletes, without asking. Other files in the folder are
-#' left alone. Don't use it while a model is being trained.
+#' left alone. Don't use it while a model is being fitted.
 #'
 #' @param cache_dir Folder for models and simulations: by default
 #'   [ne_cache_dir()].
 #' @param what What to delete: any of `"models"`, `"simulations"` and
-#'   `"checkpoints"` (unfinished training).
+#'   `"checkpoints"` (unfinished fitting).
 #' @return `ne_cache_models()` returns a data frame with a row for each model,
-#'   oldest first: its `directory`, when it was `created` (in UTC), what it was trained
-#'   for, the `stop_reason` of its training, and its size in `bytes`. A setting
+#'   oldest first: its `directory`, when it was `created` (in UTC), what it was fitted
+#'   for, the `stop_reason` of its fitting, and its size in `bytes`. A setting
 #'   with several values, such as `sample_sizes`, is text with commas between
 #'   them. `ne_cache_size()` returns the bytes used by each kind, a named
 #'   vector. `ne_cache_clear()` returns the bytes freed, invisibly.

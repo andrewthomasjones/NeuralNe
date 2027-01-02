@@ -141,8 +141,8 @@ fits_names <- function(own, wanted) {
 #'   kept for testing models, and refused.
 #' @param verbose Show a progress bar?
 #' @return A list of class `ne_samples`, as [read_genepop()] gives, and in it
-#'   also `ne`, the size asked for, and `realized_ne`, the Ne of the population
-#'   that was simulated, which is what an estimate should recover.
+#'   also `target_ne`, the size asked for, and `realized_ne`, the Ne of the
+#'   population that was simulated, which is what an estimate should recover.
 #' @seealso [write_genepop()] to save the samples.
 #' @examplesIf NeuralNe:::has_neuralne()
 #' simulate_pop(ne = 100, sample_size = 20, n_loci = 50)
@@ -184,7 +184,9 @@ new_ne_samples <- function(value) {
       Map(as_genotypes, value$genotypes, individuals, MoreArgs = list(loci = loci))
     },
     individuals = individuals, loci = loci, markers = value$markers,
-    generations = as_numbers(value$generations, integer(1L)), path = value$path, ne = value$ne,
+    generations = as_numbers(value$generations, integer(1L)), path = value$path,
+    # neuralne 0.1.0a3 and older sent the target as `ne`.
+    target_ne = if (length(value$target_ne)) value$target_ne else value$ne,
     realized_ne = value$realized_ne
   )
   result <- result[!vapply(result, is.null, logical(1L))]
@@ -220,8 +222,8 @@ print.ne_samples <- function(x, ...) {
     cat("Generations: ", toString(x$generations), "\n", sep = "")
   }
   if (!is.null(x$realized_ne)) {
-    sizes <- vapply(c(x$ne, round(x$realized_ne, 1L)), as_plain, character(1L), big.mark = ",")
-    cat("Simulated: Ne ", sizes[1L], ", realized as ", sizes[2L], "\n", sep = "")
+    sizes <- vapply(c(x$target_ne, round(x$realized_ne, 1L)), as_plain, character(1L), big.mark = ",")
+    cat("Simulated: target Ne ", sizes[1L], ", realized as ", sizes[2L], "\n", sep = "")
   }
   if (!is.null(x$path)) {
     cat("File: ", x$path, "\n", sep = "")

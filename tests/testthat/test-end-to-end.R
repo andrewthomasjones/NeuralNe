@@ -27,15 +27,15 @@ test_that("a model is trained, warned of, kept, and used again", {
     return(watch(estimate_ne(example(), training = quick(), cores = 1L, cache_dir = cache, ...)))
   }
   first <- ask(check = TRUE)
-  expect_match(first$said, "simulated.gen: training", fixed = TRUE, all = FALSE)
-  expect_match(first$said, "simulated.gen: trained in", fixed = TRUE, all = FALSE)
+  expect_match(first$said, "simulated.gen: fitting an NPE model", fixed = TRUE, all = FALSE)
+  expect_match(first$said, "simulated.gen: fitted an NPE model in", fixed = TRUE, all = FALSE)
   expect_contains(first$warned, "training_cut_short")
   expect_gt(nrow(first$result$checks), 0L)
   expect_false(first$result$models[[1L]]$reused)
 
   again <- ask()
-  expect_no_match(again$said, "training")
-  expect_match(again$said, "already trained", all = FALSE)
+  expect_no_match(again$said, "fitting an NPE model")
+  expect_match(again$said, "already fitted", all = FALSE)
   expect_true(again$result$models[[1L]]$reused)
   expect_identical(again$result$estimates, first$result$estimates)
 
@@ -47,7 +47,8 @@ test_that("a model is trained, warned of, kept, and used again", {
 
   # Another prior needs another model, and why is said.
   other <- ask(prior = c(20.0, 500.0))
-  expect_match(other$said, "The closest differs in: prior", fixed = TRUE, all = FALSE)
+  expect_match(other$said, "No available trained models. Fitting an NPE model...", fixed = TRUE, all = FALSE)
+  expect_no_match(other$said, "differs")
 })
 
 test_that("two sessions can train the same model in one cache at once", {
@@ -93,7 +94,7 @@ test_that("a linkage map is used in full, and must have every locus", {
   expect_identical(ne_cache_models(folder)$linkage, "map")
   expect_identical(ask(model = model)$estimates, trained$estimates)
   refused <- "NeuralNe_error_invalid_input"
-  expect_error(estimate_ne(example(), model = model), "trained on a linkage map", class = refused)
+  expect_error(estimate_ne(example(), model = model), "fitted on a linkage map", class = refused)
 
   place$chromosome[[3L]] <- NA
   utils::write.csv(place, map, row.names = FALSE)

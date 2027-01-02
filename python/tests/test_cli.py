@@ -289,10 +289,14 @@ def test_estimate_on_the_command_line(folder, capsys):
     directory = shown.out.strip()
     # In a log, a line for each stage.
     said = [line.removeprefix("neuralne: a.gen: ") for line in shown.err.splitlines()]
-    assert [line for line in said if " " not in line] == ["simulating", "training", "trained"]
+    assert [
+        line
+        for line in said
+        if line in ("simulating", "fitting an NPE model", "fitted an NPE model")
+    ] == ["simulating", "fitting an NPE model", "fitted an NPE model"]
     assert main(["estimate", str(folder / "a.gen"), "--ci", "0.5", "0.95", *shared]) == 0
     shown = capsys.readouterr()
-    assert "neuralne: a.gen: used a model already trained" in shown.err
+    assert "neuralne: a.gen: used a model already fitted" in shown.err
     header, row = (line.split("\t") for line in shown.out.splitlines())
     assert header == [
         "dataset",
@@ -323,7 +327,7 @@ def test_simulate_and_check_on_the_command_line(folder, capsys):
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
                  "--linkage", "2-4"]) == 0  # fmt: skip
     header, row = (line.split("\t") for line in capsys.readouterr().out.splitlines())
-    assert (header, row[:2]) == (["path", "ne", "realized_ne"], [path, "50"])
+    assert (header, row[:2]) == (["path", "target_ne", "realized_ne"], [path, "50"])
     assert 20 < float(row[2]) < 120
     assert main(["simulate", path, "--ne", "50", "--sample-size", "6", "--n-loci", "12",
                  "--markers", "microsatellites"]) == 0  # fmt: skip
@@ -545,8 +549,8 @@ def test_a_log_says_once_why_no_trained_model_fits(capsys):
     ):
         cli._show_progress(event)
     assert capsys.readouterr().err.splitlines() == [
-        "neuralne: a.gen: no available trained models, the closest differs in: prior, linkage",
-        "neuralne: a.gen: no available trained models",
+        "neuralne: a.gen: No available trained models. Fitting an NPE model...",
+        "neuralne: a.gen: No available trained models. Fitting an NPE model...",
         "neuralne: a.gen: simulating",
     ]
 
@@ -565,9 +569,9 @@ def test_progress_on_a_terminal_names_the_set_and_may_hide_the_loss(capsys, monk
     cli._show_progress(events[2])
     assert capsys.readouterr().err == (
         f"{clear}a.gen: simulating validation data, 3 of 16 batches"
-        f"{clear}a.gen: training, 20 steps, 4 s, current loss -0.500"
-        f"{clear}a.gen: training, 20 steps, 4 s"
-        f"{clear}a.gen: trained, 20 steps, 4 s, kept the best network, loss -0.600\n"
+        f"{clear}a.gen: fitting an NPE model, 20 steps, 4 s, current loss -0.500"
+        f"{clear}a.gen: fitting an NPE model, 20 steps, 4 s"
+        f"{clear}a.gen: fitted an NPE model, 20 steps, 4 s, kept the best network, loss -0.600\n"
     )
 
 
@@ -578,7 +582,7 @@ def test_no_available_models_on_a_terminal(capsys, monkeypatch):
         neuralne.Progress("a.gen", "simulating", 0, available=False, differs="prior")
     )
     assert capsys.readouterr().err == (
-        f"{clear}neuralne: a.gen: no available trained models, the closest differs in: prior\n"
+        f"{clear}neuralne: a.gen: No available trained models. Fitting an NPE model...\n"
         f"{clear}a.gen: simulating, 0"
     )
 
@@ -626,7 +630,7 @@ def test_a_model_is_loaded_by_request(folder, capsys, tmp_path):
     meta = json.loads(record.read_text())
     record.write_text(json.dumps({**meta, "calibration": {}}))
     error = ask(folder, capsys, "load_model", directory=trained["directory"])[1]["error"]
-    assert (error["code"], "train it again" in error["message"]) == ("invalid_input", True)
+    assert (error["code"], "fit it again" in error["message"]) == ("invalid_input", True)
     error = ask(folder, capsys, "load_model", directory=str(tmp_path / "none"))[1]["error"]
     assert error["code"] == "file_not_found"
 

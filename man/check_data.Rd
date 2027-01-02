@@ -49,8 +49,8 @@ most of all when they are only one to three generations apart.}
 \item{missing_cutoff}{Leave out individuals missing more than this fraction
 of their loci.}
 
-\item{missing_range}{Lowest and highest rate of missing genotypes to train
-over. By default the model is trained at the data's own rate.}
+\item{missing_range}{Lowest and highest rate of missing genotypes to fit
+over. By default the model is fitted at the data's own rate.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, the lowest and
 highest number it may be, or the path of a linkage map: a comma- or
@@ -98,7 +98,7 @@ the two compared, follows the name of the statistic, as in \code{he[1]} and
 \strong{AI-written draft, awaiting review.}
 An estimate is only as good as the match between the data and the
 simulations. \code{check_data()} simulates data like yours and shows where yours
-fall among them. It needs no training, and takes about a minute or less.
+fall among them. It needs no fitted model, and takes about a minute or less.
 }
 \details{
 Several statistics are compared, so one or two outside the range are common

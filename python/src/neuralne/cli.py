@@ -1,4 +1,4 @@
-"""The `neuralne` command: estimate, train, check, simulate and look after the cache."""
+"""The `neuralne` command: estimate, fit a model, check, simulate and look after the cache."""
 
 import argparse
 import inspect
@@ -13,6 +13,13 @@ from typing import Any
 
 import neuralne
 from neuralne.codes import MESSAGE_FORMAT
+
+_STAGE_WORDS = {
+    "checking": "checking",
+    "simulating": "simulating",
+    "training": "fitting an NPE model",
+    "trained": "fitted an NPE model",
+}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -92,11 +99,11 @@ def _show_reused(models: Sequence[neuralne.NeModel], labels: Sequence[str]) -> N
     """
     for model, label in zip(models, labels, strict=True):
         if model.reused:
-            print(f"neuralne: {label}: used a model already trained", file=sys.stderr)
+            print(f"neuralne: {label}: used a model already fitted", file=sys.stderr)
 
 
 def _train(options: dict[str, Any]) -> None:
-    """Print the folders of trained models.
+    """Print the folders of fitted models.
 
     Args:
         options: Arguments of `train_ne_model`.
@@ -124,8 +131,8 @@ def _simulate(options: dict[str, Any]) -> None:
     options["sample_size"] = sizes[0] if len(sizes) == 1 else sizes
     path = options.pop("path")
     simulated = neuralne.simulate_pop(**options)
-    print("path\tne\trealized_ne")
-    print(f"{simulated.write_genepop(path)}\t{simulated.ne:g}\t{simulated.realized_ne:.1f}")
+    print("path\ttarget_ne\trealized_ne")
+    print(f"{simulated.write_genepop(path)}\t{simulated.target_ne:g}\t{simulated.realized_ne:.1f}")
 
 
 def _cache(options: dict[str, Any]) -> None:
@@ -223,7 +230,7 @@ def _show_progress(progress: neuralne.Progress, show_loss: bool = True) -> None:
     Args:
         progress: The progress.
         show_loss: Whether to show the validation loss. False while estimating, so that the
-            loss is shown only when a model is trained.
+            loss is shown only when a model is fitted.
 
     Raises:
         KeyboardInterrupt: If the run was interrupted before.
@@ -232,21 +239,21 @@ def _show_progress(progress: neuralne.Progress, show_loss: bool = True) -> None:
 
     stop_if_interrupted()
     if progress.available is False:
-        said = "no available trained models"
-        if progress.differs:
-            said += f", the closest differs in: {progress.differs}"
+        said = "No available trained models. Fitting an NPE model..."
         print(f"{_clear_line()}neuralne: {progress.label}: {said}", file=sys.stderr, flush=True)
         if not sys.stderr.isatty():
             return
     if not sys.stderr.isatty():
         first = not progress.done and progress.total is None
         if progress.stage == "trained" or first:
-            print(f"neuralne: {progress.label}: {progress.stage}", file=sys.stderr, flush=True)
+            word = _STAGE_WORDS[progress.stage]
+            print(f"neuralne: {progress.label}: {word}", file=sys.stderr, flush=True)
         return
+    word = _STAGE_WORDS[progress.stage]
     if progress.data:
-        line = f"{progress.label}: {progress.stage} {progress.data} data, {progress.done}"
+        line = f"{progress.label}: {word} {progress.data} data, {progress.done}"
     else:
-        line = f"{progress.label}: {progress.stage}, {progress.done}"
+        line = f"{progress.label}: {word}, {progress.done}"
     line += f" of {progress.total} batches" if progress.total else ""
     if progress.elapsed is not None:
         line += f" steps, {progress.elapsed:.0f} s"
@@ -366,7 +373,7 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     data.add_argument("--missing-cutoff", type=float, metavar="F",
                       help="leave out individuals missing more than this fraction")  # fmt: skip
     data.add_argument("--missing-range", nargs=2, type=float, metavar=("LOW", "HIGH"),
-                      help="rates of missing genotypes to train over")  # fmt: skip
+                      help="rates of missing genotypes to fit over")  # fmt: skip
     data.add_argument("--linkage", type=_linkage,
                       help="unlinked, chromosomes (20 or 8-30), or a file with the columns "
                       "locus, chromosome and, if known, position in cM")  # fmt: skip
@@ -383,10 +390,10 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
     train.add_argument("--max-sims", type=_most, metavar="N",
                        help="most datasets to simulate, auto or none")  # fmt: skip
     train.add_argument("--max-time", type=_limit, metavar="SECONDS",
-                       help="longest training, not counting what is simulated first")  # fmt: skip
-    train.add_argument("--max-steps", type=int, metavar="N", help="most training steps")
+                       help="longest fitting, not counting what is simulated first")  # fmt: skip
+    train.add_argument("--max-steps", type=int, metavar="N", help="most fitting steps")
     train.add_argument("--batch-size", type=int, metavar="N",
-                       help="simulated datasets for each training step")  # fmt: skip
+                       help="simulated datasets for each fitting step")  # fmt: skip
     train.add_argument("--network", choices=("small", "default", "large"), help="network size")
     train.add_argument(
         "--device", help="cpu, cuda, mps, or one of several graphics cards, as cuda:1"
@@ -396,15 +403,17 @@ def _parser(with_defaults: bool = False) -> argparse.ArgumentParser:
                        help="continue an interrupted run that had the same settings, or start "
                        "afresh and keep nothing to continue from (default: --resume)")  # fmt: skip
     train.add_argument("--no-cache", dest="cache", action="store_false",
-                       help="train even if a model that suits the data is saved")  # fmt: skip
+                       help="fit even if a model that suits the data is saved")  # fmt: skip
     train.add_argument("--cache-dir", type=Path, metavar="FOLDER", help="where models are kept")
 
     estimate = commands.add_parser("estimate", parents=[data, train], help="estimate Ne", **unset)
     estimate.add_argument("--ci", nargs="+", type=float, metavar="LEVEL",
                           help="levels of the credible intervals (default: 0.95)")  # fmt: skip
     estimate.add_argument("--model", nargs="+", type=Path, metavar="FOLDER",
-                          help="trained models to use")  # fmt: skip
-    commands.add_parser("train", parents=[data, train], help="train a model and keep it", **unset)
+                          help="fitted models to use")  # fmt: skip
+    commands.add_parser(
+        "train", parents=[data, train], help="fit an NPE model and keep it", **unset
+    )
     check = commands.add_parser(
         "check", parents=[data], help="compare data with simulations", **unset
     )

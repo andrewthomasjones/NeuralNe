@@ -28,7 +28,7 @@ import neuralne
 simulated = neuralne.simulate_pop(ne=100, sample_size=30, n_loci=500)
 simulated.write_genepop("example.gen")
 
-# Trains a model that suits the data, for at most 10 minutes, then estimates Ne
+# Fits an NPE model that suits the data, for at most 10 minutes, then estimates Ne
 (result,) = neuralne.estimate_ne("example.gen", max_time=600)
 print(result.estimate, result.intervals)
 ```
@@ -42,5 +42,5 @@ The same from the command line:
 neuralne estimate example.gen --max-time 600
 ```
 
-A trained model is kept, and used again for data and settings that it suits. `help(neuralne.estimate_ne)`
+A fitted model is kept, and used again for data and settings that it suits. `help(neuralne.estimate_ne)`
 describes every setting.

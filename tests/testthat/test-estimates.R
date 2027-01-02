@@ -3,10 +3,13 @@ test_that("a visible part outside the prior is from one percent", {
   expect_true(visibly_outside_prior(data.frame(below_prior = 0.0, above_prior = 0.01)))
 })
 
-test_that("each estimate is a row, with its intervals and what lies outside the prior", {
+test_that("each estimate is a row, with its intervals, and its shares outside the prior apart", {
   expect_identical(estimates()$estimates, data.frame(
     dataset = c("c.gen, population 2", "a.gen, b.gen"), population = c(2L, NA), estimate = c(125.55, 80.0),
-    lower_50 = c(47.25, 60.0), upper_50 = c(336.9, 100.5), lower_99.5 = c(12.74, 20.5), upper_99.5 = c(1431.2, 300.0),
+    lower_50 = c(47.25, 60.0), upper_50 = c(336.9, 100.5), lower_99.5 = c(12.74, 20.5), upper_99.5 = c(1431.2, 300.0)
+  ))
+  expect_identical(estimates()$outside_prior, data.frame(
+    dataset = c("c.gen, population 2", "a.gen, b.gen"), population = c(2L, NA),
     below_prior = c(0.0, 0.0002), above_prior = c(0.04, 0.0)
   ))
   expect_identical(as.data.frame(estimates()), estimates()$estimates)

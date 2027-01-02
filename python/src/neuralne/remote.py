@@ -144,7 +144,7 @@ def _call(request: dict[str, Any]) -> Any:
 
 
 def _load_model(directory: str) -> dict[str, Any]:
-    """A trained model's record, from its folder: `NeModel.load` for another program.
+    """A fitted model's record, from its folder: `NeModel.load` for another program.
 
     Args:
         directory: The folder.
@@ -160,7 +160,7 @@ def _load_model(directory: str) -> dict[str, Any]:
         return plain(model)
     except (KeyError, TypeError) as error:
         raise ValueError(f"the model in {directory} is damaged, or was made by another version "
-                         "of neuralne: train it again") from error  # fmt: skip
+                         "of neuralne: fit it again") from error  # fmt: skip
 
 
 def _write_genepop(

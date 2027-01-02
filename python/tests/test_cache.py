@@ -201,11 +201,11 @@ def test_a_damaged_model_that_was_given_is_named(tmp_path):
     assert load_network(directory).design.n_loci == 50
     record = (directory / "meta.json").read_text()
     (directory / "meta.json").write_text(record[:200])
-    with pytest.raises(ValueError, match=r"small is damaged: train it again \("):
+    with pytest.raises(ValueError, match=r"small is damaged: fit it again \("):
         neuralne.NeModel.load(directory)
     (directory / "meta.json").write_text(record)
     damaged(directory, "another network")
-    with pytest.raises(ValueError, match=r"small is damaged: train it again \([^\n]+\)$"):
+    with pytest.raises(ValueError, match=r"small is damaged: fit it again \([^\n]+\)$"):
         load_network(directory)
 
 
@@ -506,7 +506,7 @@ def test_a_damaged_checkpoint_is_passed_over(tmp_path, monkeypatch):
         neuralne.train_ne_model(simulated.path, **settings, cores=1)
     (checkpoint,) = (current_cache(tmp_path) / "checkpoints").glob("*.pt")
     checkpoint.write_bytes(checkpoint.read_bytes()[:3000])
-    with pytest.warns(neuralne.NeWarning, match="could not read the unfinished training"):
+    with pytest.warns(neuralne.NeWarning, match="could not read the unfinished fitting"):
         (model,) = neuralne.train_ne_model(simulated.path, **settings, cores=1)
     assert model.history["step"] == [2]
     assert not checkpoint.exists()

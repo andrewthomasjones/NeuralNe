@@ -13,6 +13,7 @@
 #' @param ... Not used.
 #' @return `summary()` returns a data frame of class `summary.ne_estimates`,
 #'   with a row for each estimate. It has the columns of `object$estimates`,
+#'   the shares `below_prior` and `above_prior` from `object$outside_prior`,
 #'   and:
 #'   - `individuals` and `generations`: for each sample, as text with commas
 #'     between them
@@ -28,7 +29,7 @@
 #' summary(result)
 #' @export
 summary.ne_estimates <- function(object, ...) {
-  found <- object$estimates
+  found <- cbind(object$estimates, object$outside_prior[c("below_prior", "above_prior")])
   rows <- lapply(seq_len(nrow(found)), function(i) {
     of_this <- function(table) table[same_estimate(table, found[i, ]), ]
     samples <- of_this(object$samples)
@@ -101,7 +102,7 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
     shown["model"] <- paste0(
       "95 % intervals held the true Ne in ", as_percent(each$coverage_95), " of simulated data"
     )
-    shown["training ended by"] <- each$stop_reason
+    shown["fitting ended by"] <- each$stop_reason
     cat("\n", each$dataset, "\n", sep = "")
     cat(paste0("  ", format(paste0(names(shown), ":")), " ", shown), sep = "\n")
   }
@@ -109,11 +110,11 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 }
 
 #FIXME_AI
-#' How well models were trained
+#' How well models were fitted
 #'
 #' **AI-written draft, awaiting review.**
-#' Shows how the training of a model ended, and how accurate it is on simulated
-#' data that it never trained on. This says how good the model is for data like
+#' Shows how the fitting of a model ended, and how accurate it is on simulated
+#' data that it was not fitted on. This says how good the model is for data like
 #' its simulations. Whether yours are like them is for [check_data()].
 #'
 #' The accuracy is measured on the posteriors as the network gives them, with
@@ -125,9 +126,10 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #' @return A data frame with a row for each model:
 #'   - `dataset`, `population`: the estimate it was used for, if `x` is a result
 #'     of `estimate_ne()`
-#'   - `stop_reason`: `"plateau"` (it no longer improved), `"max_time"` or
-#'     `"max_steps"`. If it is not `"plateau"`, longer training may help.
-#'   - `steps`, `minutes`: how long it trained
+#'   - `stop_reason`: how fitting ended, in words: `"stopped improving"`,
+#'     `"time limit"` or `"step limit"`. If it did not stop by itself, fitting
+#'     longer may help.
+#'   - `steps`, `minutes`: how long fitting took
 #'   - `kept_step`: the step whose network was kept, the best on the validation
 #'     data. `NA` with version 0.1.0a1 of the Python package, which doesn't say.
 #'   - `lowest_loss`: the lowest `exp(loss)` on the validation data
@@ -143,7 +145,7 @@ print.summary.ne_estimates <- function(x, digits = 3L, ...) {
 #'     95 times in 100. The largest of all gaps goes beyond it more often, even
 #'     for a sound model.
 #'   - `directory`: the model's folder
-#' @seealso [plot()][plot.ne_model()] of a model for its course of training.
+#' @seealso [plot()][plot.ne_model()] of a model for its course of fitting.
 #' @examples
 #' # A result that comes with the package
 #' result <- readRDS(system.file("extdata", "estimates.rds", package = "NeuralNe"))
@@ -168,12 +170,31 @@ diagnostics <- function(x) {
 
 one_diagnosis <- function(model) {
   checks <- model$history
-  trained <- nrow(checks) > 0L
+  has_history <- nrow(checks) > 0L
   return(data.frame(
-    stop_reason = model$stop_reason, steps = if (trained) max(checks$step) else 0.0,
-    minutes = if (trained) max(checks$elapsed) / 60.0 else 0.0,
+    stop_reason = stop_reason_words(model$stop_reason), steps = if (has_history) max(checks$step) else 0.0,
+    minutes = if (has_history) max(checks$elapsed) / 60.0 else 0.0,
     kept_step = if (is.null(model$kept_step)) NA_real_ else as.numeric(model$kept_step),
     lowest_loss = if (any(is.finite(checks$loss))) exp(min(checks$loss, na.rm = TRUE)) else NA_real_,
     as.list(model$calibration), directory = model$directory
+  ))
+}
+
+# How fitting ended, in words for a table or a printed line.
+stop_reason_words <- function(reason) {
+  if (is.null(reason)) {
+    return(NA_character_)
+  }
+  return(switch(reason, plateau = "stopped improving", max_time = "time limit", max_steps = "step limit", reason))
+}
+
+# The same as a sentence in a model's print.
+stop_reason_sentence <- function(reason) {
+  return(switch(
+    reason,
+    plateau = "stopped when the validation loss stopped improving",
+    max_time = "stopped at the time limit",
+    max_steps = "stopped at the step limit",
+    paste0("stopped (", reason, ")")
   ))
 }

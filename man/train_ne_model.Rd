@@ -2,7 +2,7 @@
 % Please edit documentation in R/train.R
 \name{train_ne_model}
 \alias{train_ne_model}
-\title{Train the model that an estimate would use}
+\title{Fit the NPE model that an estimate would use}
 \usage{
 train_ne_model(
   files,
@@ -56,8 +56,8 @@ most of all when they are only one to three generations apart.}
 \item{missing_cutoff}{Leave out individuals missing more than this fraction
 of their loci.}
 
-\item{missing_range}{Lowest and highest rate of missing genotypes to train
-over. By default the model is trained at the data's own rate.}
+\item{missing_range}{Lowest and highest rate of missing genotypes to fit
+over. By default the model is fitted at the data's own rate.}
 
 \item{linkage}{\code{"unlinked"}, the number of chromosomes, the lowest and
 highest number it may be, or the path of a linkage map: a comma- or
@@ -72,17 +72,17 @@ which loci share a chromosome counts, and each chromosome is taken to be
 default 0.05 for SNPs, and no filter for microsatellites.}
 
 \item{min_sample_size}{Smallest sample size that the model should also cover,
-or \code{"exact"} to train for the data's own sizes only.}
+or \code{"exact"} to fit for the data's own sizes only.}
 
-\item{max_sims}{Most datasets to simulate for training, \code{NULL} for no limit,
+\item{max_sims}{Most datasets to simulate for fitting, \code{NULL} for no limit,
 or \code{"auto"}.}
 
 \item{founders}{Allele frequencies of the simulated founders:
 \code{"independent"}, or \code{"coalescent"} for linked loci. Chosen to suit
 \code{linkage} by default.}
 
-\item{max_time}{Longest training time for each population, in seconds, or
-\code{NULL} for no limit. Some datasets are simulated before training starts,
+\item{max_time}{Longest fitting time for each population, in seconds, or
+\code{NULL} for no limit. Some datasets are simulated before fitting starts,
 which takes extra time: most for microsatellites and linked loci, unless
 \code{max_sims} is a number.}
 
@@ -92,10 +92,10 @@ which takes extra time: most for microsatellites and linked loci, unless
 2147483647. R's own random numbers are neither used nor changed. 1000003
 and 1000033 are kept for testing models, and refused.}
 
-\item{training}{Other training options, from \code{\link[=train_control]{train_control()}}.}
+\item{training}{Other fitting options, from \code{\link[=train_control]{train_control()}}.}
 
-\item{cache}{Use a model already trained with these settings, if one suits
-the data? \code{FALSE} trains again.}
+\item{cache}{Use a model already fitted with these settings, if one suits
+the data? \code{FALSE} fits again.}
 
 \item{cache_dir}{Folder for models and simulations: by default
 \code{\link[=ne_cache_dir]{ne_cache_dir()}}.}
@@ -103,25 +103,25 @@ the data? \code{FALSE} trains again.}
 \item{verbose}{Show progress?}
 }
 \value{
-A list of trained models, one for each population or, if
+A list of fitted models, one for each population or, if
 \code{generations} is given, one in all. Each is a list of class \code{ne_model}: its
-\code{directory}, whether it was \code{reused}, the \code{settings} it was trained for,
-its \code{calibration} on simulated data, the \code{history} of its training, the
+\code{directory}, whether it was \code{reused}, the \code{settings} it was fitted for,
+its \code{calibration} on simulated data, the \code{history} of its fitting, the
 \code{kept_step}, whose network was kept as the best on the validation data, and
 the \code{stop_reason}. The progress shows \code{exp(loss)}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-\code{train_ne_model()} trains the model that \code{\link[=estimate_ne]{estimate_ne()}} would use for these
-data, without estimating. The model is kept, so a later \code{estimate_ne()} with
-the same settings uses it at once. It can also be given to \code{estimate_ne()}
-as \code{model}.
+\code{train_ne_model()} fits the NPE model that \code{\link[=estimate_ne]{estimate_ne()}} would use for
+these data, without estimating. The model is kept, so a later
+\code{estimate_ne()} with the same settings uses it at once. It can also be given
+to \code{estimate_ne()} as \code{model}.
 }
 \examples{
 \dontshow{if (NeuralNe:::has_neuralne()) withAutoprint(\{ # examplesIf}
 file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
 \donttest{
-# Far too short a training for real data, which takes some minutes or more
+# Far too short a fitting for real data, which takes some minutes or more
 models <- train_ne_model(file, max_time = 5, cores = 1, cache_dir = tempfile())
 estimate_ne(file, model = models)
 }

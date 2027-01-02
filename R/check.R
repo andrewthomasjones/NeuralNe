@@ -4,7 +4,7 @@
 #' **AI-written draft, awaiting review.**
 #' An estimate is only as good as the match between the data and the
 #' simulations. `check_data()` simulates data like yours and shows where yours
-#' fall among them. It needs no training, and takes about a minute or less.
+#' fall among them. It needs no fitted model, and takes about a minute or less.
 #'
 #' Several statistics are compared, so one or two outside the range are common
 #' even when nothing is wrong. Many outside, or one far outside, suggest that

@@ -1,4 +1,4 @@
-"""The public functions: estimate Ne, train a model, check data against it, and simulate."""
+"""The public functions: estimate Ne, fit a model, check data against it, and simulate."""
 
 import logging
 import math
@@ -110,9 +110,9 @@ def estimate_ne(
 
     **AI-written draft, awaiting review.**
 
-    A model is trained on simulations that match the data's sample sizes, loci and missing
-    genotypes, then gives a posterior for Ne. Training can take up to `max_time` for each
-    population. A model already trained with the same settings is used again.
+    An NPE model is fitted on simulations that match the data's sample sizes, loci and missing
+    genotypes, then gives a posterior for Ne. Fitting an NPE model can take up to `max_time` for
+    each population. A model already fitted with the same settings is used again.
 
     The posterior is not cut off at the limits of `prior`: a warning says when a visible part of
     it lies outside them, or when it has more than one peak.
@@ -136,8 +136,8 @@ def estimate_ne(
             Ne may come out too high, most of all when the samples are only one to three
             generations apart.
         missing_cutoff: Leave out individuals missing more than this fraction of their loci.
-        missing_range: Lowest and highest rate of missing genotypes to train over. By default the
-            model is trained at the data's own rate.
+        missing_range: Lowest and highest rate of missing genotypes to fit over. By default the
+            model is fitted at the data's own rate.
         linkage: "unlinked", the number of chromosomes, a (low, high) range for that number, or a
             linkage map: a comma- or tab-separated file with columns `locus`, `chromosome` and, if
             known, `position` in cM, at most 1000. The map must have every locus in the data, and
@@ -151,30 +151,30 @@ def estimate_ne(
             likely. A larger upper limit takes more time and memory.
         maf: Leave out loci with a rarer allele below this frequency: by default 0.05 for SNPs,
             and no filter for microsatellites.
-        min_sample_size: Smallest sample size the model should also cover, or "exact" to train
+        min_sample_size: Smallest sample size the model should also cover, or "exact" to fit
             for the data's own sizes only.
-        max_sims: Most datasets to simulate for training, None for no limit, or "auto".
+        max_sims: Most datasets to simulate for fitting, None for no limit, or "auto".
         founders: Allele frequencies of the simulated founders: "independent", or "coalescent"
             for linked loci. Chosen to suit `linkage` by default.
-        max_time: Longest training time in seconds, or None for no limit. Some datasets are
-            simulated before training starts, which takes extra time: those that test the model
+        max_time: Longest fitting time in seconds, or None for no limit. Some datasets are
+            simulated before fitting starts, which takes extra time: those that test the model
             (`n_validation` and `n_calibration` in `training`) and, for microsatellites and linked
             loci while `max_sims` is "auto", a fixed set that it learns from.
         cores: Processor cores to use.
         seed: Seed of the simulations and the network, a whole number from 0 to 2147483647.
-        training: Other training options.
-        cache: Use a model already trained with these settings, if one suits the data. A model
-            trained with `min_sample_size` also suits smaller samples, down to that size, in
-            later calls that give the same `min_sample_size`. False trains again.
+        training: Other fitting options.
+        cache: Use a model already fitted with these settings, if one suits the data. A model
+            fitted with `min_sample_size` also suits smaller samples, down to that size, in
+            later calls that give the same `min_sample_size`. False fits again.
         cache_dir: Folder for models and simulations. By default the user's cache folder.
-        model: Models from `train_ne_model`, or their folders, to use in place of training: one
-            for everything, or one for each estimate. Settings that describe training are then
-            checked, but not used, except that a model trained on a linkage map needs the same map
+        model: Models from `train_ne_model`, or their folders, to use in place of fitting: one
+            for everything, or one for each estimate. Settings that describe fitting are then
+            checked, but not used, except that a model fitted on a linkage map needs the same map
             as `linkage`.
-        check: Compare the data with simulations too, as `check_data` does, before any training.
+        check: Compare the data with simulations too, as `check_data` does, before any fitting.
             The table is each estimate's `checks`. It takes from a second to a few minutes, more
             with more loci. If `model` is given, the simulations have that model's settings.
-        progress: A function to call with a `Progress` as simulation and training go on.
+        progress: A function to call with a `Progress` as simulation and fitting go on.
 
     Returns:
         One estimate over time if `generations` is given, else one for each population.
@@ -241,7 +241,7 @@ def train_ne_model(
     cache_dir: str | Path | None = None,
     progress: Listener | None = None,
 ) -> list[NeModel]:
-    """Train the model that `estimate_ne` would use, without estimating.
+    """Fit the NPE model that `estimate_ne` would use, without estimating.
 
     **AI-written draft, awaiting review.**
 
@@ -303,12 +303,12 @@ def check_data(
     n: int = 200,
     seed: int = 0,
 ) -> pd.DataFrame:
-    """Compare the data with the simulations a model would be trained on.
+    """Compare the data with the simulations a model would be fitted on.
 
     **AI-written draft, awaiting review.**
 
     An estimate is only as good as the match between data and simulations. This needs no
-    training. Several statistics are compared, so one or two outside the range are common even
+    fitted model. Several statistics are compared, so one or two outside the range are common even
     when nothing is wrong.
 
     Args:
@@ -394,12 +394,12 @@ def _as_trained(dataset: Dataset, model: NeModel) -> Simulations:
 
     Raises:
         ValueError: If this version of the package can't use the model, or can't simulate as it
-            was trained.
+            was fitted.
     """
     load_network(model.directory)  # a model that is no use is refused before the simulations
     recorded = model.meta["simulator"]
     if unknown := recorded.keys() - {field.name for field in fields(SimulatorConfig)}:
-        raise ValueError(f"the model in {model.directory} was trained with settings that this "
+        raise ValueError(f"the model in {model.directory} was fitted with settings that this "
                          f"version of the package doesn't have ({', '.join(sorted(unknown))}): "
                          "update it, or estimate without the check")  # fmt: skip
     design = describe(dataset.data, dataset.gaps, maf=dataset.maf).design
@@ -564,7 +564,7 @@ def simulate_pop(
         loci=tuple(data.loci),
         markers=markers,
         generations=times,
-        ne=ne,
+        target_ne=ne,
         realized_ne=dataset.ne,
     )
 
@@ -577,7 +577,7 @@ def _refuse_in_worker() -> None:
     """
     if getattr(multiprocessing.current_process(), "_inheriting", False):
         raise RuntimeError(
-            "training starts other processes, and each reads your script first. Put the calls in "
+            "fitting starts other processes, and each reads your script first. Put the calls in "
             'it under `if __name__ == "__main__":`, so that only the script itself runs them'
         )
 
@@ -608,7 +608,7 @@ def _matched(
     missing_cutoff: float,
     linkage: Linkage,
 ) -> list[tuple[Dataset, NeModel]]:
-    """Read data for models already trained, and check that they suit them.
+    """Read data for models already fitted, and check that they suit them.
 
     Args:
         model: One model or folder, or one for each dataset.
@@ -616,7 +616,7 @@ def _matched(
         generations: When each sample was taken, or None.
         markers: What the loci are, or "auto".
         missing_cutoff: Largest missing fraction kept.
-        linkage: What is said about linkage, for models trained on a map.
+        linkage: What is said about linkage, for models fitted on a map.
 
     Returns:
         Each dataset with its model.
@@ -636,12 +636,12 @@ def _matched(
 def _estimate_with(
     ready: Sequence[tuple[Dataset, NeModel]], levels: tuple[float, ...], linkage: Linkage
 ) -> list[NeEstimate]:
-    """Estimate Ne with models already trained.
+    """Estimate Ne with models already fitted.
 
     Args:
         ready: Each dataset with its model.
         levels: Interval levels.
-        linkage: What is said about linkage, for models trained on a map.
+        linkage: What is said about linkage, for models fitted on a map.
 
     Returns:
         One estimate for each dataset.
@@ -655,7 +655,7 @@ def _estimate_with(
 
 
 def _same_markers(dataset: Dataset, model: NeModel) -> None:
-    """Refuse a model trained on the other type of marker.
+    """Refuse a model fitted on the other type of marker.
 
     Args:
         dataset: The data, their marker type settled.
@@ -668,14 +668,14 @@ def _same_markers(dataset: Dataset, model: NeModel) -> None:
     data, trained = is_microsat(dataset.data), bool(model.meta["design"].get("alleles"))
     if data != trained:
         raise ValueError(
-            f"{dataset.label}: the loci are taken to be {kinds[data]}, but the model was trained "
+            f"{dataset.label}: the loci are taken to be {kinds[data]}, but the model was fitted "
             f"on {kinds[trained]}: use another model or, if the loci are {kinds[trained]}, set "
             "markers"
         )
 
 
 def _same_design(dataset: Dataset, model: NeModel) -> None:
-    """Refuse a model trained for other sample sizes, loci or sampling times.
+    """Refuse a model fitted for other sample sizes, loci or sampling times.
 
     Args:
         dataset: The data, filtered as the model's simulations were.
@@ -699,17 +699,17 @@ def _same_design(dataset: Dataset, model: NeModel) -> None:
             wrong.append(f"samples {_listed(trained['gaps'])} generations apart, "
                          f"not {_listed(data.gaps)}")  # fmt: skip
         if wrong:
-            raise ValueError(f"{dataset.label}: the model was trained for {'; '.join(wrong)}: "
-                             "train a model for these data")  # fmt: skip
+            raise ValueError(f"{dataset.label}: the model was fitted for {'; '.join(wrong)}: "
+                             "fit a model for these data")  # fmt: skip
         pairs = zip(data.alleles, trained["alleles"], strict=True)
         if fewer := sum(k < expected for k, expected in pairs):
             warn("fewer_alleles", f"{fewer} of {data.n_loci} loci have fewer alleles than the "
-                 "model was trained for: if it was trained for other loci, train a model for "
+                 "model was fitted for: if it was fitted for other loci, fit a model for "
                  "these data")  # fmt: skip
 
 
 def _same_map(dataset: Dataset, model: NeModel, linkage: Linkage) -> None:
-    """Refuse a model trained on a linkage map if the data's own is another, or not given.
+    """Refuse a model fitted on a linkage map if the data's own is another, or not given.
 
     Args:
         dataset: The data, filtered as the model's simulations were.
@@ -722,13 +722,13 @@ def _same_map(dataset: Dataset, model: NeModel, linkage: Linkage) -> None:
     if not model.uses_map:
         return
     if not isinstance(linkage, Path):
-        raise ValueError(f"{dataset.label}: the model was trained on a linkage map: give the map "
+        raise ValueError(f"{dataset.label}: the model was fitted on a linkage map: give the map "
                          "of these data as linkage")  # fmt: skip
     simulator = model.meta["simulator"]
     given = linkage_fields(linkage, dataset.data.loci, dataset.seen)
     if any(list(value) != simulator[name] for name, value in given.items()):
-        raise ValueError(f"{dataset.label}: the model was trained on another linkage map than "
-                         f"{linkage}: train a model for these data")  # fmt: skip
+        raise ValueError(f"{dataset.label}: the model was fitted on another linkage map than "
+                         f"{linkage}: fit a model for these data")  # fmt: skip
 
 
 def _listed(numbers: Sequence[int]) -> str:
@@ -794,14 +794,14 @@ def _train_each(
     run: RunSettings,
     use: Callable[[Dataset, NeModel], T],
 ) -> list[T]:
-    """Train a model for each dataset, and use it.
+    """Fit an NPE model for each dataset, and use it.
 
     Args:
         datasets: The datasets.
-        plans: The model to train for each. All are made before any training, so that a mistake in
+        plans: The model to fit for each. All are made before any fitting, so that a mistake in
             the last file shows up at once.
-        run: How to train, and where models are kept.
-        use: What to do with a dataset and its model, before the next one is trained.
+        run: How to fit, and where models are kept.
+        use: What to do with a dataset and its model, before the next one is fitted.
 
     Returns:
         What `use` gives, for each dataset.
@@ -818,12 +818,12 @@ def _train(
     plan: ModelPlan,
     run: RunSettings,
 ) -> NeModel:
-    """Train the planned model, or find it already trained.
+    """Fit the planned model, or find it already fitted.
 
     Args:
         dataset: The dataset, for messages.
         plan: The model to train.
-        run: How to train, and where models are kept.
+        run: How to fit, and where models are kept.
 
     Returns:
         The model.
@@ -835,13 +835,13 @@ def _train(
     request = describe_request(plan, options, run.max_time, run.seed)
     remove_outdated(root)
     if run.cache and (found := find_model(root, request)):
-        logger.info("%s: using the model already trained in %s", dataset.label, found.directory)
+        logger.info("%s: using the model already fitted in %s", dataset.label, found.directory)
         _warn_if_cut_short(found)
         return found
     check_computer(options, run.cores)
     kept = current_cache(root)
     home = kept / "models" / plan.key(options, run.seed)
-    logger.info("%s: training a model", dataset.label)
+    logger.info("%s: fitting a model", dataset.label)
     try:
         fit = fit_design(
             plan.design,
@@ -875,14 +875,14 @@ def _train(
 
 
 def _warn_if_cut_short(model: NeModel) -> None:
-    """Warn if a limit stopped a model's training before it had finished by itself.
+    """Warn if a limit stopped a model's fitting before it had finished by itself.
 
     Args:
         model: The model.
     """
     if model.stop_reason in CUT_SHORT:
-        warn("training_cut_short", f"training reached {model.stop_reason} before its loss "
-             "levelled off: allowing more may make the estimate more precise")  # fmt: skip
+        warn("training_cut_short", f"fitting an NPE model reached {model.stop_reason} before its "
+             "loss levelled off: allowing more may make the estimate more precise")  # fmt: skip
 
 
 def _warn_if_outside_prior(shares: tuple[float, float], prior: tuple[float, float]) -> None:
@@ -943,7 +943,7 @@ def _warn_if_not_unimodal(posterior: dict[str, list[float]]) -> None:
 def _estimate(
     dataset: Dataset, model: NeModel, levels: tuple[float, ...], linkage: Linkage
 ) -> NeEstimate:
-    """Estimate Ne for one dataset with a trained model.
+    """Estimate Ne for one dataset with a fitted model.
 
     Args:
         dataset: The dataset.
@@ -971,7 +971,7 @@ def _estimate(
     simulator = model.meta["simulator"]
     if described.missing_rate and not simulator["missing_rate"] and not simulator["missing_range"]:
         warn("missing_rate_outside_model", f"{described.missing_rate:.1%} of genotypes are "
-             "missing, but the model was trained on complete data: treat the estimate with "
+             "missing, but the model was fitted on complete data: treat the estimate with "
              "caution")  # fmt: skip
     return NeEstimate(
         label=dataset.label,

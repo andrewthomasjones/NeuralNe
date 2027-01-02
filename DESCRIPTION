@@ -4,7 +4,7 @@ Version: 0.0.0.9000
 Authors@R: 
     person("Andrew", "Jones", , "andrewthomasjones@gmail.com", role = c("aut", "cre", "cph"))
 Description: Estimates effective population size (Ne) from
-    genepop files by neural posterior estimation. A model is trained on
+    genepop files by neural posterior estimation. An NPE model is fitted on
     simulations matched to the sampling design of the data, and returns a
     posterior for Ne with credible intervals. The computation is done by the
     'neuralne' 'Python' package, which is installed on request in an

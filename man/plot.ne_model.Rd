@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot.R
 \name{plot.ne_model}
 \alias{plot.ne_model}
-\title{Plot the training of a model}
+\title{Plot the fitting of a model}
 \usage{
 \method{plot}{ne_model}(x, ...)
 }
@@ -17,16 +17,16 @@ A ggplot object, as from \code{\link[=plot.ne_estimates]{plot.ne_estimates()}}.
 }
 \description{
 \strong{AI-written draft, awaiting review.}
-Draws the loss at each check during training, on the validation data that
-decide when to stop and on the data being trained on. Lower is better. As in
-the progress shown while training, it is \code{exp(loss)} that is drawn, here on a
+Draws the loss at each check during fitting, on the validation data that
+decide when to stop and on the data it is fitted on. Lower is better. As in
+the progress shown while fitting, it is \code{exp(loss)} that is drawn, here on a
 log scale. The model kept is the best one on the validation data, not the
 last, so a rise at the end does no harm. A ring marks it. A slightly lower
 loss can follow it, as a later model must be better by more than 0.001,
 before \code{exp()}, to replace it.
 }
 \details{
-If the validation loss was still falling when training stopped, a longer
+If the validation loss was still falling when fitting stopped, a longer
 \code{max_time} may give a better model.
 }
 \examples{

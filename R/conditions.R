@@ -12,13 +12,13 @@
 #' - `NeuralNe_warning_all_biallelic`: said to be microsatellites, but no locus
 #'   has more than two alleles
 #' - `NeuralNe_warning_alleles_lumped`: a locus has more alleles than the model
-#'   was trained for
+#'   was fitted for
 #' - `NeuralNe_warning_cache_damaged`: a saved model, simulations or unfinished
-#'   training could not be read
+#'   fitting could not be read
 #' - `NeuralNe_warning_cache_unwritable`: the cache could not be written to, or
 #'   cleared
 #' - `NeuralNe_warning_fewer_alleles`: a locus has fewer alleles than the model
-#'   was trained for
+#'   was fitted for
 #' - `NeuralNe_warning_few_homozygotes`: far fewer SNP genotypes are homozygous
 #'   than random mating would give
 #' - `NeuralNe_warning_individuals_dropped`: individuals were left out for
@@ -39,10 +39,11 @@
 #'   outside the prior's limits
 #' - `NeuralNe_warning_simulations_skipped`: some datasets could not be
 #'   simulated, and were left out
-#' - `NeuralNe_warning_slow_simulation`: training had to wait for simulations
-#' - `NeuralNe_warning_training_cut_short`: training reached a limit before its
-#'   loss levelled off
-#' - `NeuralNe_warning_training_resumed`: an interrupted training run was
+#' - `NeuralNe_warning_slow_simulation`: fitting an NPE model had to wait for
+#'   simulations
+#' - `NeuralNe_warning_training_cut_short`: fitting an NPE model reached a limit
+#'   before its loss levelled off
+#' - `NeuralNe_warning_training_resumed`: an interrupted fitting run was
 #'   continued
 #'
 #' A warning also holds its `code` (the class without `NeuralNe_warning_`), and

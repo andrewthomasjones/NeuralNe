@@ -3,14 +3,14 @@
 #'
 #' **AI-written draft, awaiting review.**
 #' `estimate_ne()` estimates effective population size (Ne) from genepop files.
-#' A model is trained on simulations that match the data's sample sizes, loci
-#' and missing genotypes, then gives a posterior for Ne. The posterior is not
-#' cut off at the limits of `prior`: a warning says when a visible part of it
-#' lies outside them, or when it has more than one peak.
+#' An NPE model is fitted on simulations that match the data's sample sizes,
+#' loci and missing genotypes, then gives a posterior for Ne. The posterior is
+#' not cut off at the limits of `prior`: a warning says when a visible part of
+#' it lies outside them, or when it has more than one peak.
 #'
-#' Training takes up to `max_time` for each population. The model is kept, and
-#' used again for data and settings that it suits. If a run is interrupted, the
-#' same call continues it.
+#' Fitting an NPE model takes up to `max_time` for each population. The model is
+#' kept, and used again for data and settings that it suits. If a run is
+#' interrupted, the same call continues it.
 #'
 #' The computing is done in 'Python': run [install_neuralne()] once first.
 #'
@@ -38,8 +38,8 @@
 #'   most of all when they are only one to three generations apart.
 #' @param missing_cutoff Leave out individuals missing more than this fraction
 #'   of their loci.
-#' @param missing_range Lowest and highest rate of missing genotypes to train
-#'   over. By default the model is trained at the data's own rate.
+#' @param missing_range Lowest and highest rate of missing genotypes to fit
+#'   over. By default the model is fitted at the data's own rate.
 #' @param linkage `"unlinked"`, the number of chromosomes, the lowest and
 #'   highest number it may be, or the path of a linkage map: a comma- or
 #'   tab-separated file with columns `locus`, `chromosome` and, if known,
@@ -51,41 +51,42 @@
 #' @param maf Leave out loci with a rarer allele below this frequency: by
 #'   default 0.05 for SNPs, and no filter for microsatellites.
 #' @param min_sample_size Smallest sample size that the model should also cover,
-#'   or `"exact"` to train for the data's own sizes only.
-#' @param max_sims Most datasets to simulate for training, `NULL` for no limit,
+#'   or `"exact"` to fit for the data's own sizes only.
+#' @param max_sims Most datasets to simulate for fitting, `NULL` for no limit,
 #'   or `"auto"`.
 #' @param founders Allele frequencies of the simulated founders:
 #'   `"independent"`, or `"coalescent"` for linked loci. Chosen to suit
 #'   `linkage` by default.
-#' @param max_time Longest training time for each population, in seconds, or
-#'   `NULL` for no limit. Some datasets are simulated before training starts,
+#' @param max_time Longest fitting time for each population, in seconds, or
+#'   `NULL` for no limit. Some datasets are simulated before fitting starts,
 #'   which takes extra time: most for microsatellites and linked loci, unless
 #'   `max_sims` is a number.
 #' @param cores Processor cores to use.
 #' @param seed Seed of the simulations and the network, a whole number from 0 to
 #'   2147483647. R's own random numbers are neither used nor changed. 1000003
 #'   and 1000033 are kept for testing models, and refused.
-#' @param training Other training options, from [train_control()].
-#' @param cache Use a model already trained with these settings, if one suits
-#'   the data? `FALSE` trains again.
+#' @param training Other fitting options, from [train_control()].
+#' @param cache Use a model already fitted with these settings, if one suits
+#'   the data? `FALSE` fits again.
 #' @param cache_dir Folder for models and simulations: by default
 #'   [ne_cache_dir()].
-#' @param model Trained models to use in place of training: those of
+#' @param model Fitted models to use in place of fitting: those of
 #'   [train_ne_model()], the `models` of an earlier result, or the folders they
 #'   are in. Give one for everything, or one for each estimate. Settings that
-#'   describe training are then checked, but not used, except that a model
-#'   trained on a linkage map needs the same map as `linkage`.
+#'   describe fitting are then checked, but not used, except that a model
+#'   fitted on a linkage map needs the same map as `linkage`.
 #' @param check Compare the data with simulations too, as [check_data()] does,
-#'   before any training? It takes from a second to a few minutes, more with
+#'   before any fitting? It takes from a second to a few minutes, more with
 #'   more loci. If `model` is given, the simulations have that model's settings.
 #' @param verbose Show progress?
 #' @return A list of class `ne_estimates`, with one estimate for each population
 #'   or, if `generations` is given, one in all:
 #'   - `estimates`: a data frame with a row for each: the `dataset` and
-#'     `population`; `estimate`, the posterior median of Ne; the ends of each
-#'     credible interval, such as `lower_95` and `upper_95`; and `below_prior`
-#'     and `above_prior`, the shares of the posterior below and above the
-#'     prior's limits.
+#'     `population`; `estimate`, the posterior median of Ne; and the ends of
+#'     each credible interval, such as `lower_95` and `upper_95`.
+#'   - `outside_prior`: a data frame with a row for each estimate: the
+#'     `dataset` and `population`, and `below_prior` and `above_prior`, the
+#'     shares of the posterior below and above the prior's limits.
 #'   - `posteriors`: a data frame of the posterior of Ne in steps of half a
 #'     percent, with columns `dataset`, `population`, `probability` and `ne`.
 #'   - `mixtures`: a data frame of the posterior as the network gives it, for
@@ -100,14 +101,14 @@
 #'     Else `NULL`.
 #'   - `dropped`: two data frames, the `individuals` and the `loci` left out.
 #'   - `models`: for each estimate, the model that made it: its `directory`,
-#'     whether it was `reused`, the `settings` it was trained for, its
-#'     `calibration` on simulated data, the `history` of its training, and the
+#'     whether it was `reused`, the `settings` it was fitted for, its
+#'     `calibration` on simulated data, the `history` of its fitting, and the
 #'     `stop_reason`. The network kept is the one with the best `loss` in the
 #'     `history`, not the last one; differences of 0.001 or less may not count.
 #'   - `call`: the call.
 #' @seealso [summary()][summary.ne_estimates()] and
 #'   [plot()][plot.ne_estimates()] for the result, [diagnostics()] for how well
-#'   its models were trained, and [train_control()] for more training options.
+#'   its models were fitted, and [train_control()] for more fitting options.
 #' @examplesIf NeuralNe:::has_neuralne()
 #' # Simulated data, of a population with an Ne of about 100
 #' file <- system.file("extdata", "simulated.gen", package = "NeuralNe")
@@ -117,7 +118,7 @@
 #' estimate_ne(file, model = model)
 #'
 #' \donttest{
-#' # As for data of your own: this trains a model, but far too short a time
+#' # As for data of your own: this fits a model, but far too short a time
 #' estimate_ne(file, max_time = 5, cores = 1, cache_dir = tempfile())
 #' }
 #' @export
@@ -156,28 +157,28 @@ advise_on_sampling <- function(generations, sampling) {
 say_reused <- function(result) {
   reused <- vapply(result$models, function(each) isTRUE(each$reused), logical(1L))
   for (dataset in result$estimates$dataset[reused]) {
-    cli::cli_inform(c(i = "{dataset}: used a model already trained."))
+    cli::cli_inform(c(i = "{dataset}: used a model already fitted."))
   }
   return(invisible(NULL))
 }
 
 #FIXME_AI
-#' Options for training a model
+#' Options for fitting an NPE model
 #'
 #' **AI-written draft, awaiting review.**
-#' How the network is trained, for the `training` argument of [estimate_ne()]
+#' How the network is fitted, for the `training` argument of [estimate_ne()]
 #' and [train_ne_model()].
 #' The defaults suit most data.
 #'
 #' @param network Network size: `"small"`, `"default"` or `"large"`.
 #' @param learning_rate Starting learning rate.
-#' @param lr_cuts Times the learning rate is cut before a plateau ends training.
+#' @param lr_cuts Times the learning rate is cut before a plateau ends fitting.
 #' @param lr_factor What each cut multiplies the learning rate by.
 #' @param patience Checks without improvement before a cut, or before stopping.
-#' @param eval_every Training steps between checks on the validation data.
-#' @param max_steps Most training steps, or `NULL` for no limit but time.
+#' @param eval_every Fitting steps between checks on the validation data.
+#' @param max_steps Most fitting steps, or `NULL` for no limit but time.
 #' @param grad_clip Largest gradient norm, or `NULL` for no limit.
-#' @param batch_size Simulated datasets per training step.
+#' @param batch_size Simulated datasets per fitting step.
 #' @param n_validation Simulated datasets that decide when to stop.
 #' @param n_calibration Simulated datasets kept back to measure accuracy and
 #'   coverage.
@@ -186,7 +187,7 @@ say_reused <- function(result) {
 #' @param device `"cpu"`, `"cuda"` (an NVIDIA graphics card) or `"mps"` (one of
 #'   Apple's).
 #' @param resume Continue an interrupted run that had the same settings? If
-#'   `FALSE`, training starts afresh, and nothing is kept to continue it from if
+#'   `FALSE`, fitting starts afresh, and nothing is kept to continue it from if
 #'   it is interrupted.
 #' @return A list of class `ne_train_control`. The options are checked when they
 #'   are used.
@@ -271,7 +272,7 @@ model_folders <- function(model, call = rlang::caller_env()) {
   folders <- if (is.list(model)) unlist(lapply(model, model_folders, call = call)) else model
   if (!is.character(folders) || length(folders) == 0L || anyNA(folders)) {
     abort_neuralne("invalid_input", c(
-      "{.arg model} must be trained models, or the folders they are in.",
+      "{.arg model} must be fitted models, or the folders they are in.",
       i = "For those of an earlier result {.code x}, use {.code x$models}."
     ), call)
   }

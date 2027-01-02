@@ -14,7 +14,7 @@
         loci:              40 (1 left out)
         missing genotypes: 12 %
         model:             95 % intervals held the true Ne in 88 % of simulated data
-        training ended by: plateau
+        fitting ended by:  stopped improving
       
       a.gen, b.gen
         posterior median:  80
@@ -25,5 +25,5 @@
         loci:              39 (0 left out)
         missing genotypes: 0 %
         model:             95 % intervals held the true Ne in 96 % of simulated data
-        training ended by: max_time
+        fitting ended by:  time limit
 

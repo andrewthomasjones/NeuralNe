@@ -8,12 +8,12 @@ colours <- c(
 #' Plot estimates of effective population size
 #'
 #' **AI-written draft, awaiting review.**
-#' Draws the posterior of each estimate, one above another, with the median as a
-#' point. The darker part of a curve is the widest credible interval, and the
-#' line under it shows every interval, narrower ones thicker. Each curve is
-#' drawn to the same height, so heights are not comparable. Ne is on a linear
-#' axis that covers the posteriors, their intervals and the models' priors; the
-#' posterior is not cut off at the prior.
+#' Draws the posterior distribution of each estimate, one above another, with
+#' the median as a diamond. The darker part of a curve is the widest credible
+#' interval, and the line under it shows every interval, narrower ones thicker.
+#' Each curve is drawn to the same height, so heights are not comparable. Ne is
+#' on a linear axis, with bounds from the drawn curves, intervals and medians;
+#' the posterior is not cut off at the prior.
 #'
 #' With many estimates, use a taller plot.
 #'
@@ -40,10 +40,6 @@ plot.ne_estimates <- function(x, ...) {
     ends <- interval_ends(rows, shown[k])
     return(data.frame(row = rows$row, lower = ends[[1L]], upper = ends[[2L]], width = widths[k]))
   }))
-  limits <- range(
-    unlist(lapply(x$models, function(model) model$settings$prior)),
-    curves$ne, rows$estimate, intervals$lower, intervals$upper
-  )
   return(
     ggplot2::ggplot() +
       draw_curves(curves) +
@@ -53,16 +49,16 @@ plot.ne_estimates <- function(x, ...) {
       ) +
       ggplot2::geom_point(
         ggplot2::aes(.data$estimate, .data$row), rows,
-        shape = 21L, size = 3.5, stroke = 1.1, fill = colours[["main"]], colour = "white"
+        shape = 18L, size = 3.2, colour = colours[["main"]]
       ) +
       ggplot2::scale_linewidth_identity() +
-      ggplot2::scale_x_continuous(limits = limits, labels = as_plain_each, expand = c(0.02, 0.0)) +
+      ggplot2::scale_x_continuous(labels = as_plain_each) +
       ggplot2::scale_y_continuous(
         breaks = rows$row, labels = wrapped(rows$dataset), limits = c(0.85, nrow(rows) + 0.85), expand = c(0.0, 0.0)
       ) +
       ggplot2::labs(
         title = "Effective population size", x = expression(N[e]), y = NULL,
-        subtitle = paste0("Posterior, with its median and ", shown[1L], "% credible interval")
+        subtitle = paste0("Posterior distribution, with its median and ", shown[1L], "% credible interval")
       ) +
       plot_theme() +
       ggplot2::theme(
@@ -87,9 +83,9 @@ draw_curves <- function(curves) {
 posterior_curves <- function(x, rows, level) {
   return(do.call(rbind, lapply(seq_len(nrow(rows)), function(i) {
     found <- rows[i, ]
-    shape <- posterior_curve(x$mixtures[same_estimate(x$mixtures, found), ])
-    highest <- max(shape$density)
     ends <- interval_ends(found, level)
+    shape <- posterior_curve(x$mixtures[same_estimate(x$mixtures, found), ], ends = unlist(ends))
+    highest <- max(shape$density)
     shape$row <- found$row
     shape$top <- found$row + 0.7 * shape$density / highest
     shape$inside <- shape$ne >= ends[[1L]] & shape$ne <= ends[[2L]]
@@ -100,8 +96,9 @@ posterior_curves <- function(x, rows, level) {
 # The density of Ne over the whole posterior, up to a factor. Components with under 0.1 % of the
 # weight are left out of the range, which they could stretch far for no visible gain. Components
 # are chosen by weight, not peak height: a narrow component at the network's smallest sd could be
-# tall yet clipped, which realistic posteriors avoid.
-posterior_curve <- function(mixture, points = 512L) {
+# tall yet clipped, which realistic posteriors avoid. The ends are added to the grid so that the
+# shaded interval ends exactly where the interval does.
+posterior_curve <- function(mixture, points = 512L, ends = NULL) {
   shown <- mixture[mixture$weight >= 0.001 * sum(mixture$weight), , drop = FALSE]
   if (nrow(shown) == 0L) {
     shown <- mixture
@@ -109,11 +106,23 @@ posterior_curve <- function(mixture, points = 512L) {
   low <- min(shown$mean - 6.0 * shown$sd)
   high <- max(shown$mean + 6.0 * shown$sd)
   log10_ne <- seq(low, high, length.out = points)
-  total <- numeric(points)
+  if (length(ends)) {
+    log10_ne <- sort(unique(c(log10_ne, log10(ends[is.finite(ends) & ends > 0.0]))))
+  }
+  total <- numeric(length(log10_ne))
   for (k in seq_len(nrow(mixture))) {
     total <- total + mixture$weight[k] * stats::dnorm(log10_ne, mixture$mean[k], mixture$sd[k])
   }
   ne <- 10.0^log10_ne
+  if (length(ends)) {
+    # 10^log10(end) can fall just short of end, which would leave the end outside the shaded part.
+    for (end in ends[is.finite(ends) & ends > 0.0]) {
+      nearest <- which.min(abs(ne - end))
+      if (abs(ne[nearest] - end) <= 1e-12 * max(1.0, end)) {
+        ne[nearest] <- end
+      }
+    }
+  }
   # As a density of Ne: that of log10 Ne divided by Ne (the 1 / ln 10 cancels in the heights).
   return(data.frame(ne = ne, density = total / ne))
 }
@@ -170,18 +179,18 @@ plot_theme <- function() {
 }
 
 #FIXME_AI
-#' Plot the training of a model
+#' Plot the fitting of a model
 #'
 #' **AI-written draft, awaiting review.**
-#' Draws the loss at each check during training, on the validation data that
-#' decide when to stop and on the data being trained on. Lower is better. As in
-#' the progress shown while training, it is `exp(loss)` that is drawn, here on a
+#' Draws the loss at each check during fitting, on the validation data that
+#' decide when to stop and on the data it is fitted on. Lower is better. As in
+#' the progress shown while fitting, it is `exp(loss)` that is drawn, here on a
 #' log scale. The model kept is the best one on the validation data, not the
 #' last, so a rise at the end does no harm. A ring marks it. A slightly lower
 #' loss can follow it, as a later model must be better by more than 0.001,
 #' before `exp()`, to replace it.
 #'
-#' If the validation loss was still falling when training stopped, a longer
+#' If the validation loss was still falling when fitting stopped, a longer
 #' `max_time` may give a better model.
 #'
 #' @param x A model, from [train_ne_model()], [load_ne_model()] or the `models` of a result of
@@ -197,9 +206,9 @@ plot_theme <- function() {
 plot.ne_model <- function(x, ...) {
   checks <- x$history
   if (!any(is.finite(checks$loss))) {
-    abort_neuralne("invalid_input", "This model has no record of its training to plot.")
+    abort_neuralne("invalid_input", "This model has no record of its fitting to plot.")
   }
-  kinds <- c("Validation data", "Training data")
+  kinds <- c("Validation data", "Fitting data")
   losses <- data.frame(
     step = rep(checks$step, 2L), loss = exp(c(checks$loss, checks$training_loss)),
     kind = factor(rep(kinds, each = nrow(checks)), kinds)
@@ -217,7 +226,7 @@ plot.ne_model <- function(x, ...) {
       ggplot2::scale_y_log10(breaks = log_breaks, labels = as_plain_each) +
       ggplot2::scale_colour_manual(values = stats::setNames(colours[c("main", "second")], kinds)) +
       ggplot2::labs(
-        title = "Training of the model", subtitle = explained, x = "Training step",
+        title = "Fitting the NPE model", subtitle = explained, x = "Fitting step",
         y = "exp(loss), log scale", colour = NULL
       ) +
       plot_theme() +

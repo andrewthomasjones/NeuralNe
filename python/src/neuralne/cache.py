@@ -1,4 +1,4 @@
-"""The cache of trained models: where it is, what is kept, and tidying it up.
+"""The cache of fitted models: where it is, what is kept, and tidying it up.
 
 Layout under the cache folder: `v<COMPATIBILITY>/`, and in it `models/<key>/` (a model, with the
 settings it was asked for in `request.json`), `simulations/` and `checkpoints/`. The folder can be
@@ -57,7 +57,7 @@ def cache_root(cache_dir: str | Path | None = None) -> Path:
 
 # FIXME_AI
 def cache_dir() -> Path:
-    """Where trained models are kept, unless a `cache_dir` is given.
+    """Where fitted models are kept, unless a `cache_dir` is given.
 
     **AI-written draft, awaiting review.**
 
@@ -124,7 +124,7 @@ def remove_outdated(root: Path) -> int:
 
 # FIXME_AI
 def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
-    """List the trained models that are kept for reuse.
+    """List the fitted models that are kept for reuse.
 
     **AI-written draft, awaiting review.**
 
@@ -135,8 +135,8 @@ def cached_models(cache_dir: str | Path | None = None) -> pd.DataFrame:
         cache_dir: Folder for models and simulations. By default the user's cache folder.
 
     Returns:
-        A row for each model, oldest first: its folder, when it was trained, what it was trained
-        for (generations count from the first sample), why training stopped, and its size in bytes.
+        A row for each model, oldest first: its folder, when it was fitted, what it was fitted
+        for (generations count from the first sample), why fitting stopped, and its size in bytes.
     """
     asked = ["created", "sample_sizes", "min_sample_size", "n_loci", "markers", "generations",
              "sampling", "linkage", "prior", "missing_rate", "missing_range", "seed"]  # fmt: skip
@@ -163,7 +163,7 @@ def cache_size(cache_dir: str | Path | None = None) -> dict[str, int]:
         cache_dir: Folder for models and simulations. By default the user's cache folder.
 
     Returns:
-        Bytes used by "models", "simulations" and "checkpoints" (of unfinished training), those of
+        Bytes used by "models", "simulations" and "checkpoints" (of unfinished fitting), those of
         other versions of the package included.
     """
     folders = _versions(cache_root(cache_dir))
@@ -175,11 +175,11 @@ def cache_size(cache_dir: str | Path | None = None) -> dict[str, int]:
 
 # FIXME_AI
 def clear_cache(cache_dir: str | Path | None = None, what: Sequence[str] = KINDS) -> int:
-    """Delete trained models, simulations and unfinished training from the cache.
+    """Delete fitted models, simulations and unfinished fitting from the cache.
 
     **AI-written draft, awaiting review.**
 
-    Other files in the folder are left alone. Don't use it while a model is being trained.
+    Other files in the folder are left alone. Don't use it while a model is being fitted.
 
     Args:
         cache_dir: Folder for models and simulations. By default the user's cache folder.

@@ -25,7 +25,7 @@ _given: ContextVar[set[tuple[str, str]] | None] = ContextVar("given", default=No
 
 # FIXME_AI
 class NeWarning(Warning):
-    """Something about the data or the training that a user should know.
+    """Something about the data or the fitting that a user should know.
 
     **AI-written draft, awaiting review.**
 
@@ -65,22 +65,22 @@ class Progress:
         label: The file or population being worked on.
         population: The population's number in its file, from 1; None for samples over time.
         number: Which of the models that the call needs this is, from 1.
-        count: How many models the call needs, with any that are already trained.
+        count: How many models the call needs, with any that are already fitted.
         stage: "checking" (the data, if asked for), "simulating" (before training), "training" or
             "trained".
-        done: Batches simulated so far, or training steps. Before training, the datasets that
+        done: Batches simulated so far, or fitting steps. Before fitting, the datasets that
             test the model are simulated, in two sets, and for some data then those it learns from:
             each set is counted from the start.
-        total: Batches to simulate, or None if that is not known yet. None in training, which ends
+        total: Batches to simulate, or None if that is not known yet. None while fitting, which ends
             when it stops improving.
-        elapsed: Seconds of training so far, or None.
+        elapsed: Seconds of fitting so far, or None.
         loss: The latest validation loss (lower is better), or None.
-        differs: Before a model is trained although others are kept: the settings that stop the
+        differs: Before a model is fitted although others are kept: the settings that stop the
             closest of them from being used, with commas between them. Set only when `available`
             is False and a cached model exists; else None.
         data: Which datasets are being simulated: "validation" or "calibration" (those that test
-            the model), or "training" (those it learns from); None otherwise, such as during a
-            check.
+            the model), or "training" (those it learns from; the API value keeps its name); None
+            otherwise, such as during a check.
         available: False when the cache was looked in for a model to reuse and none could be
             used; None otherwise.
     """
@@ -139,25 +139,25 @@ WARNINGS: dict[str, tuple[str, Callable[..., str]]] = {
         "with no variation, or with a rarer allele below the frequency filter")),
     "Dropped %d monomorphic or uncalled": ("loci_dropped", _dropped("with no variation")),
     "%d locus/loci have more alleles": ("alleles_lumped", lambda n: (
-        f"more alleles at {_count(n, 'locus', 'loci')} than the model was trained for: "
+        f"more alleles at {_count(n, 'locus', 'loci')} than the model was fitted for: "
         "the rarest are counted as one")),
     "Missing-call rate %.3f is outside": ("missing_rate_outside_model", lambda rate, _: (
-        f"{rate:.1%} of genotypes are missing, too far from the rate the model was trained for: "
-        "train a model for these data")),
+        f"{rate:.1%} of genotypes are missing, too far from the rate the model was fitted for: "
+        "fit a model for these data")),
     "Could not simulate %d of %d": ("simulations_skipped", lambda skipped, n: (
         f"could not simulate {skipped} of {n} datasets, most of them with a small Ne, as too few "
         "of their loci varied enough: they were left out")),
     "Training waited for simulations": ("slow_simulation", lambda percent, *_: (
-        f"training waited for simulations {percent:.0f}% of the time: more cores, or a number for "
-        "max_sims, would make it faster")),
+        f"fitting an NPE model waited for simulations {percent:.0f}% of the time: more cores, or "
+        "a number for max_sims, would make it faster")),
     "Resuming training from %s": ("training_resumed", lambda path, steps, seconds: (
-        f"continuing an interrupted training run from step {steps}")),
+        f"continuing an interrupted fitting run from step {steps}")),
     "Cached batches %s are unreadable": ("cache_damaged", lambda path, _: (
         f"could not read the saved simulations in {path}; simulating them again")),
     "Pool part %s is unreadable": ("cache_damaged", lambda path, _: (
         f"could not read the saved simulations in {path}; simulating them again")),
     "Checkpoint %s is unreadable": ("cache_damaged", lambda path, _: (
-        f"could not read the unfinished training in {path}; starting it again")),
+        f"could not read the unfinished fitting in {path}; starting it again")),
     "No frequency-change statistic": ("no_change_statistic", lambda: (
         "the check has no statistic for change between samples of microsatellites")),
     "Ignoring the cached model in %s": ("cache_damaged", lambda path, error: (

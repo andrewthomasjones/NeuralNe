@@ -97,7 +97,7 @@ test_that("a simulation gives the size asked for and the realized one", {
   expect_null(made$genotypes)
   expect_null(made$path)
   expect_identical(made$generations, c(0L, 4L))
-  expect_identical(c(made$ne, made$realized_ne), c(100.0, 91.744))
+  expect_identical(c(made$target_ne, made$realized_ne), c(100.0, 91.744))
   sent <- request_of(simulate_pop(100L, c(2L, 1L), 3L, generations = c(0L, 4L), missing_rate = 0.1))
   expect_setequal(names(sent), setdiff(names(formals(simulate_pop)), "verbose"))
   expect_identical(
@@ -161,7 +161,7 @@ test_that("a simulation without its size, sample or loci is refused", {
 })
 
 test_that("a large size is written out", {
-  large <- new_ne_samples(list(ne = 100000L, realized_ne = 99999.96, markers = "snps"))
+  large <- new_ne_samples(list(target_ne = 100000L, realized_ne = 99999.96, markers = "snps"))
   expect_output(print(large), "Ne 100,000, realized as 100,000")
 })
 

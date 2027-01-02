@@ -7,10 +7,10 @@ MESSAGE_FORMAT = 1
 # What a `NeWarning` can be about. A code stays the same when the wording of its message changes.
 WARNING_CODES = {
     "all_biallelic": "said to be microsatellites, but no locus has more than two alleles",
-    "alleles_lumped": "a locus has more alleles than the model was trained for",
-    "cache_damaged": "a saved model, simulations or unfinished training could not be read",
+    "alleles_lumped": "a locus has more alleles than the model was fitted for",
+    "cache_damaged": "a saved model, simulations or unfinished fitting could not be read",
     "cache_unwritable": "the cache could not be written to, or cleared",
-    "fewer_alleles": "a locus has fewer alleles than the model was trained for",
+    "fewer_alleles": "a locus has fewer alleles than the model was fitted for",
     "few_homozygotes": "far fewer SNP genotypes are homozygous than random mating would give",
     "individuals_dropped": "individuals were left out for missing genotypes",
     "loci_dropped": "loci were left out: no variation, or a rare allele below the filter",
@@ -21,9 +21,9 @@ WARNING_CODES = {
     "posterior_not_unimodal": "the posterior has more than one peak",
     "posterior_outside_prior": "part of the posterior lies outside the prior's limits",
     "simulations_skipped": "some datasets could not be simulated, and were left out",
-    "slow_simulation": "training had to wait for simulations",
-    "training_cut_short": "training reached a limit before its loss levelled off",
-    "training_resumed": "an interrupted training run was continued",
+    "slow_simulation": "fitting an NPE model had to wait for simulations",
+    "training_cut_short": "fitting an NPE model reached a limit before its loss levelled off",
+    "training_resumed": "an interrupted fitting run was continued",
 }
 
 # What can go wrong in a request from another program (`neuralne run`).

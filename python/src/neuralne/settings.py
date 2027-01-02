@@ -1,4 +1,4 @@
-"""What model to train for a dataset, and how: one typed place for the public API's settings."""
+"""What model to fit for a dataset, and how: one typed place for the public API's settings."""
 
 import hashlib
 import json
@@ -67,25 +67,25 @@ BUDGETS = ("max_steps", "device", "resume")
 # FIXME_AI
 @dataclass(frozen=True)
 class TrainingOptions:
-    """How the network is trained. The defaults suit most data.
+    """How the network is fitted. The defaults suit most data.
 
     **AI-written draft, awaiting review.**
 
     Attributes:
         network: Network size: "small", "default" or "large".
         learning_rate: Starting learning rate.
-        lr_cuts: Times the learning rate is cut before a plateau ends training.
+        lr_cuts: Times the learning rate is cut before a plateau ends fitting.
         lr_factor: What each cut multiplies the learning rate by.
         patience: Checks without improvement before a cut, or before stopping.
-        eval_every: Training steps between checks on the validation data.
-        max_steps: Most training steps, or None for no limit but time.
+        eval_every: Fitting steps between checks on the validation data.
+        max_steps: Most fitting steps, or None for no limit but time.
         grad_clip: Largest gradient norm, or None for no limit.
-        batch_size: Simulated datasets per training step.
+        batch_size: Simulated datasets per fitting step.
         n_validation: Simulated datasets that decide when to stop.
         n_calibration: Simulated datasets kept back to measure accuracy and coverage.
         augment: Changes to replayed simulations that leave Ne as it is: "flip", "permute".
         device: "cpu", "cuda" or "mps".
-        resume: Continue an interrupted run that had the same settings. If False, training starts
+        resume: Continue an interrupted run that had the same settings. If False, fitting starts
             afresh, and nothing is kept to continue it from if it is interrupted.
     """
 
@@ -134,10 +134,10 @@ class TrainingOptions:
         object.__setattr__(self, "augment", augment)
 
     def train_config(self, max_time: float | None, seed: int) -> TrainConfig:
-        """The training loop's own settings.
+        """The fitting loop's own settings.
 
         Args:
-            max_time: Longest training time in seconds, or None.
+            max_time: Longest fitting time in seconds, or None.
             seed: Seed of the network's starting weights.
 
         Returns:
@@ -162,13 +162,13 @@ class ModelSettings:
     """The public API's choices about the simulations a model learns from.
 
     Attributes:
-        sampling: Temporal data's sampling plan; "unknown" trains on Plan II simulations, with a
+        sampling: Temporal data's sampling plan; "unknown" fits on Plan II simulations, with a
             network that has no branch for relatives between the samples.
-        missing_range: Lowest and highest missing rate to train over; None is the data's own rate.
+        missing_range: Lowest and highest missing rate to fit over; None is the data's own rate.
         linkage: "unlinked", a chromosome number, a (low, high) range of them, or a map file.
         prior: Smallest and largest Ne considered.
         min_sample_size: "exact" for the data's own sample sizes, or the smallest size to cover.
-        max_sims: "auto", the most datasets to simulate for training, or None for no limit.
+        max_sims: "auto", the most datasets to simulate for fitting, or None for no limit.
         founders: Founders' allele frequencies: "independent", "coalescent", or None to choose.
     """
 
@@ -218,14 +218,14 @@ class ModelSettings:
 
 @dataclass(frozen=True)
 class RunSettings:
-    """How models are trained and kept, whatever the data.
+    """How models are fitted and kept, whatever the data.
 
     Attributes:
-        options: Training options.
-        max_time: Longest training time in seconds, or None for no limit.
+        options: Fitting options.
+        max_time: Longest fitting time in seconds, or None for no limit.
         cores: Processor cores to use.
         seed: Seed of the simulations and the network.
-        cache: Whether a model already trained will do.
+        cache: Whether a model already fitted will do.
         cache_dir: Folder for models and simulations, or None for the user's cache folder.
     """
 
@@ -264,10 +264,10 @@ class ModelPlan:
     Attributes:
         design: Sample sizes, loci and gaps.
         network: The network.
-        simulator: The simulations it trains on.
+        simulator: The simulations it fits on.
         prior: Prior on Ne.
         pool: Datasets to simulate once and replay, or None.
-        simulation_cap: Datasets after which training replays what it has seen, or None.
+        simulation_cap: Datasets after which fitting replays what it has seen, or None.
     """
 
     design: SamplingDesign
@@ -280,11 +280,11 @@ class ModelPlan:
     def key(self, options: TrainingOptions, seed: int) -> str:
         """A name for the model these settings give.
 
-        Budgets (time, steps) and the device are left out: a model trained again with a larger
+        Budgets (time, steps) and the device are left out: a model fitted again with a larger
         budget replaces the earlier one.
 
         Args:
-            options: Training options.
+            options: Fitting options.
             seed: The run's seed.
 
         Returns:
@@ -361,12 +361,12 @@ def linkage_fields(
 def plan_model(
     dataset: Dataset, settings: ModelSettings, options: TrainingOptions | None = None
 ) -> ModelPlan:
-    """The model to train for a dataset.
+    """The model to fit for a dataset.
 
     Args:
         dataset: The dataset.
         settings: The user's choices.
-        options: Training options.
+        options: Fitting options.
 
     Returns:
         The plan.
@@ -387,7 +387,7 @@ def plan_model(
             raise ValueError("linkage is for SNPs: microsatellites are treated as unlinked")
         any_missing = any((block[:, seen, 0] == 0).any() for block in dataset.data.populations)
         if any_missing and not described.missing_rate and not settings.missing_range:
-            warn("missing_rate_rounded", "very few genotypes are missing, so the model is trained "
+            warn("missing_rate_rounded", "very few genotypes are missing, so the model is fitted "
                  "on complete data")  # fmt: skip
     design = described.design
     if settings.missing_range:
@@ -433,7 +433,7 @@ def plan_model(
     cap = None if automatic else settings.max_sims
     if cap is not None and cap < options.batch_size:
         raise ValueError(f"max_sims must be at least {options.batch_size}, the datasets simulated "
-                         f"for each training step, got {cap}")  # fmt: skip
+                         f"for each fitting step, got {cap}")  # fmt: skip
     return ModelPlan(
         design=design,
         network=net,
@@ -464,10 +464,10 @@ def check_seed(seed: int) -> int:
 
 
 def check_computer(options: TrainingOptions, cores: int) -> None:
-    """Check that this computer can train a model as asked, before it starts.
+    """Check that this computer can fit a model as asked, before it starts.
 
     Args:
-        options: Training options.
+        options: Fitting options.
         cores: Processor cores to use.
 
     Raises:

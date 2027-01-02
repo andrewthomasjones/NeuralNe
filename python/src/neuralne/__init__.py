@@ -3,7 +3,7 @@
 
 **AI-written draft, awaiting review.**
 
-A network trained on data simulated from the prior gives an approximation of the posterior of Ne
+A network fitted on data simulated from the prior gives an approximation of the posterior of Ne
 (Papamakarios & Murray 2016; Min et al. 2026 for population genetics).
 
 `estimate_ne` goes from genepop files to estimates. `read_genepop`, `train_ne_model`, `check_data`
