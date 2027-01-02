@@ -14,7 +14,7 @@
   },
   "simulate_pop": {
     "individuals": [["i1", "i2"], ["i3"]], "loci": ["x", "y", "z"], "markers": "snps", "generations": [0, 4],
-    "ne": 100, "realized_ne": 91.744
+    "target_ne": 100, "realized_ne": 91.744
   },
   "cached_models": {
     "directory": ["/c/one", "/c/two"], "created": ["2026-12-30T03:35:48+00:00", "2026-12-31T00:00:01+00:00"],

@@ -89,7 +89,8 @@ posterior_curves <- function(x, rows, level) {
     shape$row <- found$row
     shape$top <- found$row + 0.7 * shape$density / highest
     shape$inside <- shape$ne >= ends[[1L]] & shape$ne <= ends[[2L]]
-    return(shape[shape$density > 0.002 * highest, ]) # not where it is flat, which would look like an interval
+    visible <- shape$density > 0.002 * highest | shape$ne == ends[[1L]] | shape$ne == ends[[2L]]
+    return(shape[visible, ]) # not where it is flat, which would look like an interval, but keep the ends
   })))
 }
 

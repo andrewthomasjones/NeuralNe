@@ -66,7 +66,7 @@ class Progress:
         population: The population's number in its file, from 1; None for samples over time.
         number: Which of the models that the call needs this is, from 1.
         count: How many models the call needs, with any that are already fitted.
-        stage: "checking" (the data, if asked for), "simulating" (before training), "training" or
+        stage: "checking" (the data, if asked for), "simulating" (before fitting), "training" or
             "trained".
         done: Batches simulated so far, or fitting steps. Before fitting, the datasets that
             test the model are simulated, in two sets, and for some data then those it learns from:

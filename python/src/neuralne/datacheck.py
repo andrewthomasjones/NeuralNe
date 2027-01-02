@@ -1,8 +1,8 @@
-"""Prior-predictive check: does a real dataset look like the training simulations?
+"""Prior-predictive check: does a real dataset look like the fitting simulations?
 
-An NPE model is only trustworthy on data inside the distribution it was trained on. Before a
+An NPE model is only trustworthy on data inside the distribution it was fitted on. Before a
 model's estimate for real data is reported, the data's summary statistics are compared with the
-same statistics of simulations from the training prior and simulator at the data's own design
+same statistics of simulations from the fitting prior and simulator at the data's own design
 (sample sizes, loci passing the MAF, gaps, missing rate). A statistic far outside the
 simulated range (e.g. heterozygosity, FIS from population structure or inbreeding, LD r² from
 linkage or admixture) flags a model misspecification the posterior cannot reveal by itself.
@@ -25,7 +25,7 @@ Statistics, per sample k (suffix `[k]`, 1-based; a single sample's statistics ha
   with any individual of the earlier sample, averaged over the later sample (`cross_kinship`).
   A parent-offspring pair is about 0.5 (less in a small population), so data sampled under Plan I
   (sampled individuals breed) from a small population score high and Plan II data (sampled
-  individuals never breed) lower: a model trained under the wrong sampling plan shows here.
+  individuals never breed) lower: a model fitted under the wrong sampling plan shows here.
   Not computed for microsatellites (alleles would need matching across samples).
 
 The simulations depend only on the design and settings, so several datasets of one design (e.g.
@@ -231,7 +231,7 @@ def simulated_statistics(
     n: int = 200,
     seed: int = 0,
 ) -> pd.DataFrame:
-    """Statistics of simulations of a design from the training prior and simulator.
+    """Statistics of simulations of a design from the fitting prior and simulator.
 
     They depend only on the design and settings, so several datasets of one design (e.g. the
     years of a study) can be compared with one set (`compare_statistics`): linked simulations
@@ -239,8 +239,8 @@ def simulated_statistics(
 
     Args:
         design: The data's design, which the simulations share.
-        prior: Training prior (default: the package default).
-        config: Training simulator settings, with the data's MAF and missing rate.
+        prior: Fitting prior (default: the package default).
+        config: Fitting simulator settings, with the data's MAF and missing rate.
         n: Simulated datasets.
         seed: Seed of the simulations.
 
@@ -319,14 +319,14 @@ def prior_predictive_check(
     n: int = 200,
     seed: int = 0,
 ) -> pd.DataFrame:
-    """Compare a dataset's statistics with simulations of its design from the training prior.
+    """Compare a dataset's statistics with simulations of its design from the fitting prior.
 
     Args:
         samples: The real samples, already filtered as the model will see them (loci passing
             the MAF; see `io.describe`), in time order.
         design: Their design (`io.describe`), which the simulations share.
-        prior: Training prior (default: the package default).
-        config: Training simulator settings, with the data's MAF and missing rate.
+        prior: Fitting prior (default: the package default).
+        config: Fitting simulator settings, with the data's MAF and missing rate.
         n: Simulated datasets.
         seed: Seed of the simulations.
 

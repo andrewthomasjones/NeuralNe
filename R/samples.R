@@ -223,7 +223,7 @@ print.ne_samples <- function(x, ...) {
   }
   if (!is.null(x$realized_ne)) {
     sizes <- vapply(c(x$target_ne, round(x$realized_ne, 1L)), as_plain, character(1L), big.mark = ",")
-    cat("Simulated: target Ne ", sizes[1L], ", realized as ", sizes[2L], "\n", sep = "")
+    cat("Simulated: Ne ", sizes[1L], ", realized as ", sizes[2L], "\n", sep = "")
   }
   if (!is.null(x$path)) {
     cat("File: ", x$path, "\n", sep = "")

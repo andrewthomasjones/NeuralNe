@@ -94,7 +94,7 @@ test_that("a linkage map is used in full, and must have every locus", {
   expect_identical(ne_cache_models(folder)$linkage, "map")
   expect_identical(ask(model = model)$estimates, trained$estimates)
   refused <- "NeuralNe_error_invalid_input"
-  expect_error(estimate_ne(example(), model = model), "fitted on a linkage map", class = refused)
+  expect_error(estimate_ne(example(), model = model), "(fitted|trained) on a linkage map", class = refused)
 
   place$chromosome[[3L]] <- NA
   utils::write.csv(place, map, row.names = FALSE)

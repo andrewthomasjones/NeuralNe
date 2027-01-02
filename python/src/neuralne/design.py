@@ -1,4 +1,4 @@
-"""Sampling designs: the key that simulations, trained models and benchmark cells share.
+"""Sampling designs: the key that simulations, fitted models and benchmark cells share.
 
 There is one NPE model per sampling design: the sample sizes, the number of loci and the
 generation gaps between samples.

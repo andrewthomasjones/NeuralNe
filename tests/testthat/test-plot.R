@@ -69,6 +69,8 @@ test_that("a curve is drawn even when the whole posterior is outside the prior",
   result <- estimates()
   result$mixtures$mean <- 4.0
   result$mixtures$sd <- 0.1 # every curve is above the prior's upper limit of 2000
+  result$estimates$lower_99.5 <- 5000.0
+  result$estimates$upper_99.5 <- 90000.0
   drawn <- plot(result)
   whole <- ggplot2::layer_data(drawn, 1L)
   expect_length(drawn$layers, 5L)
@@ -90,6 +92,21 @@ test_that("the x axis covers the estimates and intervals beyond the curves", {
   expect_lte(limits[1L], 5.0)
   expect_gte(limits[2L], 50000.0)
   expect_no_warning(ggplot2::ggplotGrob(drawn))
+})
+
+test_that("the shaded interval keeps its ends when they fall in a flat tail", {
+  result <- estimates()
+  mixture <- data.frame(weight = c(0.9, 0.1), mean = c(2.0, 2.5), sd = c(0.08, 0.3))
+  result$mixtures <- do.call(rbind, lapply(1L:2L, function(i) {
+    return(data.frame(dataset = result$estimates$dataset[i], population = result$estimates$population[i], mixture))
+  }))
+  result$estimates$lower_99.5 <- 58.8
+  result$estimates$upper_99.5 <- 1224.6
+  drawn <- plot(result)
+  dark <- ggplot2::layer_data(drawn, 2L)
+  of <- function(table, row) range(table$x[table$group == row])
+  first <- unique(dark$group[dark$ymin == 2.0])
+  expect_equal(of(dark, first), c(58.8, 1224.6), tolerance = 1e-10)
 })
 
 test_that("the x axis uses the drawn data, not the prior", {

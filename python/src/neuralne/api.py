@@ -822,7 +822,7 @@ def _train(
 
     Args:
         dataset: The dataset, for messages.
-        plan: The model to train.
+        plan: The model to fit.
         run: How to fit, and where models are kept.
 
     Returns:
