@@ -21,11 +21,11 @@ on:
     # A docs-only PR runs no CI at all (AGENTS.md §5): the git hooks ran the secrets and documents
     # checks. The list matches DOCS_RE in .github/scripts/ci-changes.sh (the maintainer's guard
     # tests check), except that Markdown under .github/ counts as docs here.
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "**.Rmd"]
   push:
     branches: [main]
     # Only to refresh the package cache (see the setup steps), so not after a docs-only merge.
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "**.Rmd"]
   workflow_dispatch:
 
 permissions:

@@ -38,6 +38,7 @@ check "r=true python=false" inst/CITATION
 check "r=true python=true" .github/workflows/ci.yml
 check "r=true python=true" .github/scripts/x.sh README.md
 check "r=false python=false" README.md
+check "r=false python=false" README.md README.Rmd
 [[ "$(halves "")" == "r=true python=true " ]] || { echo "FAIL: no base should run both halves"; failed=1; }
 
 # A docs-only push after a run on the push before it: the code steps are skipped only if GitHub
