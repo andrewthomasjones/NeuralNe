@@ -175,6 +175,8 @@ with open inbox requests (`dev/hooks/inbox.sh list`).
   examples run or which packages the code calls, and the last one before a release.
 - A **personal** package (not for CRAN; `decisions.md` says which) meets the same standards where
   possible, without the submission items: `cran-comments.md`, `NEWS.md`, win-builder, R-hub.
+- **`README.md` is generated from `README.Rmd`** with `devtools::build_readme()`; both are committed,
+  and CI's `check-readme.R` fails when they disagree.
 - usethis/devtools workflows; testthat 3rd edition; roxygen2 with markdown.
 - **`#FIXME_AI`**: any roxygen block (`#'`) written by an AI gets a plain `#FIXME_AI` line directly
   above it, and its description starts with "**AI-written draft, awaiting review.**" so that users
